@@ -36,13 +36,11 @@ package("swift-foundation")
         local swiftc_host = os.iorunv("xcrun", {"--find", "swiftc"}):trim()
 
         local macros = path.absolute("build_revenant-macros")
-        os.vrunv(cmake.program, {"-G", "Ninja", "-S", source, "-B", macros,
+        os.vrunv(cmake.program, {"-G", "Ninja", "-S", path.join(source, "Sources", "FoundationMacros"), "-B", macros,
                                  "-DCMAKE_MAKE_PROGRAM=" .. ninja.program,
                                  "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_OSX_SYSROOT=" .. sdk_host,
                                  "-DCMAKE_Swift_COMPILER=" .. swiftc_host,
-                                 "-DSwiftSyntax_DIR=" .. syntax,
-                                 "-D_SwiftFoundationICU_SourceDIR=" .. icu,
-                                 "-D_SwiftCollections_SourceDIR=" .. collections})
+                                 "-DSwiftSyntax_DIR=" .. syntax})
         os.vrunv(cmake.program, {"--build", macros, "--target", "FoundationMacros"})
         local plugins = path.join(macros, "lib")
 
