@@ -82,9 +82,9 @@ public struct _PaddingLayout: NodeViewModifier {
     func makeModifierNode(_ content: any View, _ env: EnvironmentValues) -> Node { PaddingNodeM() }
 }
 
-final class PaddingNodeM: ContainerNode {
+final class PaddingNodeM: Node {
     let inner = PaddingNode()
-    override var flattened: [LayoutNode] { [inner] }
+    override var inlineChildren: [Node] { [inner] }
     override var disposableChildren: [Node] { [inner] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         self.env = env
@@ -108,9 +108,9 @@ public struct _FrameLayout: NodeViewModifier {
     func makeModifierNode(_ content: any View, _ env: EnvironmentValues) -> Node { FrameNodeM() }
 }
 
-final class FrameNodeM: ContainerNode {
+final class FrameNodeM: Node {
     let inner = FrameNode()
-    override var flattened: [LayoutNode] { [inner] }
+    override var inlineChildren: [Node] { [inner] }
     override var disposableChildren: [Node] { [inner] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         self.env = env
@@ -135,9 +135,9 @@ struct BackgroundModifier: NodeModifier {
     func makeModifierNode(_ content: any View, _ env: EnvironmentValues) -> Node { BackgroundNodeM() }
 }
 
-final class BackgroundNodeM: ContainerNode {
+final class BackgroundNodeM: Node {
     let inner = PaddingNode()
-    override var flattened: [LayoutNode] { [inner] }
+    override var inlineChildren: [Node] { [inner] }
     override var disposableChildren: [Node] { [inner] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         self.env = env
