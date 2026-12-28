@@ -485,9 +485,8 @@ extension ForEach: View, PrimitiveView, ForEachLike where Content: View {
     public init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) {
         self.init(data: data, id: id, content: content)
     }
-    var identifiedViews: [(AnyHashable, any View)] {
-        data.map { (AnyHashable($0[keyPath: id]), content($0) as any View) }
-    }
+    var identities: [AnyHashable] { data.map { AnyHashable($0[keyPath: id]) } }
+    func element(at index: Int) -> any View { content(data[data.index(data.startIndex, offsetBy: index)]) }
     func makeNode(_ env: EnvironmentValues) -> Node {
         let node = ForEachNode()
         node.update(self, env)
@@ -496,32 +495,69 @@ extension ForEach: View, PrimitiveView, ForEachLike where Content: View {
 }
 
 protocol ForEachLike {
-    var identifiedViews: [(AnyHashable, any View)] { get }
+    var identities: [AnyHashable] { get }
+    func element(at index: Int) -> any View
+}
+
+extension ForEachLike {
+    var identifiedViews: [(AnyHashable, any View)] {
+        identities.enumerated().map { ($0.element, element(at: $0.offset)) }
+    }
 }
 
 final class ForEachNode: Node {
-    var children: [(AnyHashable, Node)] = []
+    private var identities: [AnyHashable] = []
+    private var built: [Node?] = []
+    private var elementEnv = EnvironmentValues()
     var source: (any View)?
-    override var disposableChildren: [Node] { children.map { $0.1 } }
-    override var flattened: [LayoutNode] { children.flatMap { $0.1.flattened } }
+
+    override var disposableChildren: [Node] { built.compactMap { $0 } }
+    override var builtInlineChildren: [Node] { disposableChildren }
+    override var inlineChildren: [Node] { identities.indices.map(element) }
+
+    override func appendCells(to cells: inout [LazyCell]) {
+        for (index, node) in built.enumerated() {
+            if let node { node.appendCells(to: &cells) } else { cells.append(.pending(self, index)) }
+        }
+    }
+
+    func element(_ index: Int) -> Node {
+        if let node = built[index] { return node }
+        let node = adopt(reconcile(nil, (source as! ForEachLike).element(at: index), elementEnv))
+        built[index] = node
+        return node
+    }
+
+    func isBuilt(_ index: Int) -> Bool { built[index] != nil }
+
+    func element(identified id: AnyHashable) -> Node? { identities.firstIndex(of: id).map(element) }
+
+    func identity(of node: Node) -> AnyHashable? {
+        built.firstIndex { $0 === node }.map { identities[$0] }
+    }
+
     override func update(_ view: any View, _ env: EnvironmentValues) {
         self.env = env
-        self.source = view
+        source = view
+        elementEnv = env
+        elementEnv.buildsElementsOnDemand = false
         guard let source = view as? ForEachLike else { return }
-        let previousOrder = children.map { $0.0 }
+        let next = source.identities
         var previous: [AnyHashable: Node] = [:]
-        for (id, node) in children { previous[id] = node }
-        var structureChanged = previous.count != source.identifiedViews.count
-        children = source.identifiedViews.map { id, child in
-            let old = previous.removeValue(forKey: id)
-            if old == nil || old!.viewType != type(of: child) { structureChanged = true }
-            return (id, adopt(reconcile(old, child, env)))
+        for (id, node) in zip(identities, built) { if let node { previous[id] = node } }
+        var structureChanged = next != identities
+        identities = next
+        built = next.enumerated().map { index, id in
+            guard let old = previous.removeValue(forKey: id) else { return nil }
+            let node = adopt(reconcile(old, source.element(at: index), elementEnv))
+            if node !== old { structureChanged = true }
+            return node
         }
-        if !previous.isEmpty { structureChanged = true }
         previous.values.forEach { $0.dispose() }
-        if structureChanged || previousOrder != children.map({ $0.0 }) { invalidateLayout() }
+        if !env.buildsElementsOnDemand { next.indices.forEach { _ = element($0) } }
+        if structureChanged { invalidateLayout() }
     }
-    override func mountContents() { children.forEach { $0.1.mount() } }
+    override func mountContents() { disposableChildren.forEach { $0.mount() } }
 }
 
 extension ForEach where ID == Data.Element.ID, Content: View, Data.Element: Identifiable {

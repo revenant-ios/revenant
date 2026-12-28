@@ -73,7 +73,7 @@ final class DialogNode: Node {
     var described: _DialogDescription?
     var pressed: [() -> Void] = []
     var binding: Binding<Bool>?
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
 
     var isShown: Bool { alertShown != nil || sheetShown != nil || described != nil }
 

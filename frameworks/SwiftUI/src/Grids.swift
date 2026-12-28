@@ -61,25 +61,28 @@ extension LazyHGrid: GridLike {
     var gridContent: any View { content }
 }
 
-final class GridNode: ContainerNode {
-    let vertical: Bool
+final class GridNode: LazyContainerNode {
     var items: [GridItem] = []
-    var spacing: CGFloat = 8
 
-    init(vertical: Bool) {
-        self.vertical = vertical
-        super.init()
-    }
+    init(vertical: Bool) { super.init(axis: vertical ? .vertical : .horizontal) }
 
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         guard let grid = view as? GridLike else { return }
         items = grid.gridItems
         spacing = grid.gridSpacing ?? 8
-        content = adopt(reconcile(content, grid.gridContent, env))
+        adoptContent(grid.gridContent, env)
     }
 
-    func tracks(_ available: CGFloat) -> [CGFloat] {
+    override func tracks(_ proposed: CGFloat?) -> [CGFloat?] { sizes(proposed ?? 320) }
+    override func crossOffset(_ kid: LayoutNode, _ size: CGSize, in track: CGFloat) -> CGFloat { 0 }
+    override func placedSize(_ size: CGSize, in track: CGFloat) -> CGSize {
+        var placed = size
+        placed[cross] = track
+        return placed
+    }
+
+    func sizes(_ available: CGFloat) -> [CGFloat] {
         guard !items.isEmpty else { return [] }
         var fixedTotal: CGFloat = 0
         var flexibleCount = 0
@@ -105,59 +108,6 @@ final class GridNode: ContainerNode {
             }
         }
         return sizes
-    }
-
-    override func computeSize(_ p: ProposedSize) -> CGSize {
-        let available = (vertical ? p.width : p.height) ?? 320
-        let sizes = tracks(available)
-        guard !sizes.isEmpty else { return .zero }
-        let kids = children
-        var main: CGFloat = 0
-        var index = 0
-        while index < kids.count {
-            var lineExtent: CGFloat = 0
-            for track in sizes.indices where index + track < kids.count {
-                let kid = kids[index + track]
-                let proposal = vertical ? ProposedSize(width: sizes[track], height: nil) : ProposedSize(width: nil, height: sizes[track])
-                let size = kid.sizeThatFits(proposal)
-                lineExtent = max(lineExtent, vertical ? size.height : size.width)
-            }
-            main += lineExtent + spacing
-            index += sizes.count
-        }
-        main = max(0, main - spacing)
-        let cross = sizes.reduce(0, +) + spacing * CGFloat(sizes.count - 1)
-        return vertical ? CGSize(width: p.width ?? cross, height: main) : CGSize(width: main, height: p.height ?? cross)
-    }
-
-    override func layoutContents(_ size: CGSize) {
-        let available = vertical ? size.width : size.height
-        let sizes = tracks(available)
-        guard !sizes.isEmpty else { return }
-        let kids = children
-        var offsets: [CGFloat] = []
-        var running: CGFloat = 0
-        for value in sizes {
-            offsets.append(running)
-            running += value + spacing
-        }
-        var index = 0
-        var mainOffset: CGFloat = 0
-        while index < kids.count {
-            var lineExtent: CGFloat = 0
-            for track in sizes.indices where index + track < kids.count {
-                let kid = kids[index + track]
-                let proposal = vertical ? ProposedSize(width: sizes[track], height: nil) : ProposedSize(width: nil, height: sizes[track])
-                let wanted = kid.sizeThatFits(proposal)
-                let frame = vertical
-                    ? CGRect(x: offsets[track], y: mainOffset, width: sizes[track], height: wanted.height)
-                    : CGRect(x: mainOffset, y: offsets[track], width: wanted.width, height: sizes[track])
-                kid.place(frame)
-                lineExtent = max(lineExtent, vertical ? wanted.height : wanted.width)
-            }
-            mainOffset += lineExtent + spacing
-            index += sizes.count
-        }
     }
 }
 
@@ -211,7 +161,7 @@ final class GridRowNode: Node {
     var child: Node?
     var alignment: VerticalAlignment?
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let row = view as! GridRowLike
@@ -237,7 +187,7 @@ final class GridCellNode: Node {
     var child: Node?
     var apply: (inout GridCellSettings) -> Void = { _ in }
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let m = view as! ModifiedViewLike
@@ -428,7 +378,7 @@ public struct ScrollViewProxy {
 
 func findIdentified(_ id: AnyHashable, in node: Node) -> LayoutNode? {
     if let identity = node as? IdentityNode, identity.id == id { return identity.flattened.first }
-    if let each = node as? ForEachNode, let match = each.children.first(where: { $0.0 == id }) { return match.1.flattened.first }
+    if let each = node as? ForEachNode, let found = each.element(identified: id) { return found.flattened.first }
     for child in node.childNodes {
         if let found = findIdentified(id, in: child) { return found }
     }
@@ -455,6 +405,7 @@ func scroll(to target: LayoutNode, anchor: UnitPoint?, animated: Bool) {
             return
         }
         if let scroller = node as? ScrollNode {
+            placeInLazyContainers(target)
             let view = scroller.scrollView
             let rect = target.uiView.convert(target.uiView.bounds, to: view)
             guard let anchor else {
@@ -493,7 +444,7 @@ final class ScrollReaderNode: Node {
     let box = ScrollProxyBox()
     var child: Node?
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         guard let reader = view as? ScrollReaderLike else { return }

@@ -69,6 +69,7 @@ public struct EnvironmentValues {
     var scrollAnchors: ScrollAnchors?
     var scrollClipDisabled = false
     var scrollObservers: ScrollObservers?
+    var buildsElementsOnDemand = false
     init() {}
 
     func isSame(_ other: EnvironmentValues) -> Bool {
@@ -93,7 +94,15 @@ class Node {
     var env = EnvironmentValues()
     var lastReconciledView: (any View)?
     weak var parent: Node?
-    var flattened: [LayoutNode] { [] }
+    var inlineChildren: [Node] { [] }
+    var builtInlineChildren: [Node] { inlineChildren }
+    var flattened: [LayoutNode] { inlineChildren.flatMap { $0.flattened } }
+    func appendCells(to cells: inout [LazyCell]) {
+        for child in inlineChildren { child.appendCells(to: &cells) }
+    }
+    func dropBuiltLayout() {
+        for child in builtInlineChildren { child.dropBuiltLayout() }
+    }
     func update(_ view: any View, _ env: EnvironmentValues) {
         self.env = env
         invalidateLayout()
@@ -101,10 +110,7 @@ class Node {
     func invalidateLayout() {
         needsMount = true
         (self as? LayoutNode)?.dropSizeCache()
-        for node in flattened {
-            node.dropSizeCache()
-            node.needsMount = true
-        }
+        dropBuiltLayout()
         var node = parent
         while let current = node {
             (current as? LayoutNode)?.dropSizeCache()
@@ -155,7 +161,7 @@ final class GroupNode: Node {
         super.init()
         children.forEach { $0.parent = self }
     }
-    override var flattened: [LayoutNode] { children.flatMap { $0.flattened } }
+    override var inlineChildren: [Node] { children }
     override var disposableChildren: [Node] { children }
     var branch: Bool?
     override func update(_ view: any View, _ env: EnvironmentValues) {
@@ -199,7 +205,7 @@ final class CompositeNode: Node {
         super.init()
         viewType = type(of: view)
     }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         let unchanged = env.isSame(self.env) && viewsEqual(self.view, view)

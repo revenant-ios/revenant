@@ -2095,6 +2095,115 @@ equal(tileFrames.count, 5, "an adaptive grid shows every tile")
 equal(Set(tileFrames.map { $0.origin.x }).count, 2, "in two columns, since two 30-point tiles and their gap fit in 100")
 equal(tileFrames.first?.size ?? .zero, CGSize(width: 45, height: 45), "each as wide as its share of the room")
 
+final class NamedView: UIView {
+    var name = ""
+}
+struct NamedBox: UIViewRepresentable {
+    let name: String
+    func makeUIView(context: Context) -> NamedView { NamedView() }
+    func updateUIView(_ view: NamedView, context: Context) { view.name = name }
+}
+func tops(of view: UIView) -> [String: CGFloat] {
+    var found: [String: CGFloat] = [:]
+    var stack: [UIView] = [view]
+    while let current = stack.popLast() {
+        if let named = current as? NamedView { found[named.name] = named.convert(named.bounds, to: view).minY }
+        stack.append(contentsOf: current.subviews)
+    }
+    return found
+}
+func names(of view: UIView) -> [String] {
+    tops(of: view).sorted { $0.value < $1.value }.map { $0.key }
+}
+final class RowTally {
+    var made: [Int] = []
+}
+final class RowSource: ObservableObject {
+    @Published var rows = Array(0..<500)
+}
+struct TalliedRow: View {
+    let index: Int
+    let tally: RowTally
+    var body: some View {
+        tally.made.append(index)
+        return NamedBox(name: "row \(index)").frame(height: index % 2 == 0 ? 40 : 60)
+    }
+}
+struct LazyRowsCase: View {
+    @ObservedObject var source: RowSource
+    let tally: RowTally
+    var body: some View {
+        ScrollView { LazyVStack(spacing: 10) { ForEach(source.rows, id: \.self) { TalliedRow(index: $0, tally: tally) } } }
+    }
+}
+func scroller(in view: UIView) -> UIScrollView? {
+    if let found = view as? UIScrollView { return found }
+    for child in view.subviews { if let found = scroller(in: child) { return found } }
+    return nil
+}
+let lazyTally = RowTally()
+let lazySource = RowSource()
+let lazyRows = _Probe(LazyRowsCase(source: lazySource, tally: lazyTally), width: 100, height: 300)
+check(Set(lazyTally.made).count < 12, "a lazy stack makes the rows it shows and not the others", "made \(Set(lazyTally.made).count) of 500")
+equal(Array(names(of: lazyRows.hostView).prefix(5)), ["row 0", "row 1", "row 2", "row 3", "row 4"], "the first rows are on the screen in order")
+let lazyScroll = scroller(in: lazyRows.hostView)!
+check(abs(lazyScroll.contentSize.height - 29990) < 1500, "the rows not made count with the height of those made", "\(lazyScroll.contentSize.height)")
+var lazyGap = false
+for step in 1...60 {
+    lazyScroll.contentOffset.y = CGFloat(step) * 25
+    let shown = tops(of: lazyRows.hostView)
+    if !shown.values.contains(where: { $0 <= 10 }) || !shown.values.contains(where: { $0 >= 230 }) { lazyGap = true }
+}
+check(!lazyGap, "scrolling leaves no part of the screen without rows")
+check(lazyTally.made.count == Set(lazyTally.made).count, "no row is made twice by scrolling")
+check(Set(lazyTally.made).count < 45, "and only the rows passed are made", "\(Set(lazyTally.made).count)")
+check(names(of: lazyRows.hostView).count < 12, "a row that left the screen leaves the view tree")
+lazyScroll.contentOffset.y = lazyScroll.contentSize.height - 300
+lazyRows.flush()
+lazyScroll.contentOffset.y = lazyScroll.contentSize.height - 300
+check(names(of: lazyRows.hostView).contains("row 499"), "the end of the stack is reached", names(of: lazyRows.hostView).joined(separator: ","))
+let lazyBefore = tops(of: lazyRows.hostView)
+lazyScroll.contentOffset.y -= 100
+let lazyAfter = tops(of: lazyRows.hostView)
+check(lazyBefore.allSatisfy { name, y in lazyAfter[name].map { abs($0 - y - 100) < 1.5 } ?? true }, "a row made above the screen does not push the rows on it")
+lazyScroll.contentOffset.y = 0
+lazySource.rows.removeFirst()
+lazyRows.flush()
+equal(names(of: lazyRows.hostView).first, "row 1", "a removed row leaves the lazy stack")
+
+struct LazyBoxCase: View {
+    let tally: RowTally
+    var body: some View {
+        ScrollView {
+            VStack { NamedBox(name: "head").frame(height: 20); LazyVStack { ForEach(0..<300) { TalliedRow(index: $0, tally: tally) } }.frame(height: 200); NamedBox(name: "tail").frame(height: 20) }
+        }
+    }
+}
+let boxTally = RowTally()
+let lazyBox = _Probe(LazyBoxCase(tally: boxTally), width: 100, height: 300)
+check(names(of: lazyBox.hostView).contains("tail") && Set(boxTally.made).count < 12, "a lazy stack in a fixed frame inside a stack stays lazy", "\(Set(boxTally.made).count)")
+
+let plainTally = RowTally()
+_ = _Probe(LazyVStack { ForEach(0..<20) { TalliedRow(index: $0, tally: plainTally) } }, width: 100, height: 300)
+equal(Set(plainTally.made).count, 20, "a lazy stack outside a scroll view makes every row")
+
+let gridTally = RowTally()
+let lazyGrid = _Probe(ScrollView { LazyVGrid(columns: [GridItem(), GridItem()]) { ForEach(0..<400) { TalliedRow(index: $0, tally: gridTally) } } }, width: 200, height: 300)
+check(Set(gridTally.made).count < 24, "a lazy grid makes the lines it shows", "\(Set(gridTally.made).count)")
+scroller(in: lazyGrid.hostView)!.contentOffset.y = 2000
+check(names(of: lazyGrid.hostView).count >= 8, "and the lines it is scrolled to")
+
+final class JumpBox { var proxy: ScrollViewProxy? }
+let jump = JumpBox()
+let jumpTally = RowTally()
+let jumped = _Probe(ScrollViewReader { proxy -> ScrollView<LazyVStack<ForEach<Range<Int>, Int, TalliedRow>>> in
+    jump.proxy = proxy
+    return ScrollView { LazyVStack { ForEach(0..<500) { TalliedRow(index: $0, tally: jumpTally) } } }
+}, width: 100, height: 300)
+jump.proxy?.scrollTo(300, anchor: .top)
+check(tops(of: jumped.hostView)["row 300"].map { abs($0) < 1 } ?? false, "scrollTo reaches a row not made yet", "\(tops(of: jumped.hostView))")
+check(Set(jumpTally.made).count < 24, "without making the rows between", "\(Set(jumpTally.made).count)")
+
 final class TaskStore0: ObservableObject { @Published var n = 0 }
 let taskStore0 = TaskStore0()
 struct TaskLikeCase: View { @ObservedObject var store: TaskStore0; @State var local = 1; var body: some View { Color.red.frame(width: 5, height: 5) } }

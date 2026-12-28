@@ -29,6 +29,13 @@ class LayoutNode: Node {
     init(view: UIView) { uiView = view }
     func replaceView(_ view: UIView) { uiView = view }
     override var flattened: [LayoutNode] { [self] }
+    override func appendCells(to cells: inout [LazyCell]) { cells += flattened.map { .built($0) } }
+    override func dropBuiltLayout() {
+        for node in flattened {
+            node.dropSizeCache()
+            node.needsMount = true
+        }
+    }
     private var sizeCache: [(proposal: ProposedSize, axis: Axis?, size: CGSize)] = []
     final func sizeThatFits(_ proposal: ProposedSize) -> CGSize {
         for entry in sizeCache where entry.proposal == proposal && entry.axis == stackAxis { LayoutCounters.hits += 1; return entry.size }
@@ -40,7 +47,8 @@ class LayoutNode: Node {
     }
     func computeSize(_ proposal: ProposedSize) -> CGSize { .zero }
     var needsLayout = true
-    func dropSizeCache() {
+    func dropSizeCache() { forgetSize() }
+    final func forgetSize() {
         sizeCache.removeAll(keepingCapacity: true)
         needsLayout = true
     }
@@ -502,7 +510,41 @@ final class ScrollNode: ContainerNode {
         return size
     }
 
+    private var lazyContainers: [WeakLazyContainer] = []
+    private var arranging = false
+    private var extentMoved = false
+
+    func follow(_ container: LazyContainerNode) {
+        lazyContainers.removeAll { $0.node == nil }
+        if !lazyContainers.contains(where: { $0.node === container }) { lazyContainers.append(WeakLazyContainer(node: container)) }
+    }
+
+    func contentExtentMoved() {
+        extentMoved = true
+        if !arranging { layoutContents(scrollView.bounds.size) }
+    }
+
+    func scrolled() {
+        guard !arranging else { return }
+        for held in lazyContainers { if let container = held.node, !container.disposed { container.viewportMoved() } }
+    }
+
     override func layoutContents(_ size: CGSize) {
+        arranging = true
+        repeat {
+            extentMoved = false
+            arrangeContents(size)
+        } while extentMoved
+        arranging = false
+        collectTargets()
+        reportGeometry()
+        if applied == nil, let anchors { applyAnchors(anchors) }
+        if let wanted = requested, wanted != applied, let offset = restingOffset(for: wanted) {
+            apply(offset, wanted: wanted)
+        }
+    }
+
+    private func arrangeContents(_ size: CGSize) {
         let inner = contentSize(ProposedSize(width: size.width, height: size.height))
         var y: CGFloat = 0
         for kid in children {
@@ -514,12 +556,6 @@ final class ScrollNode: ContainerNode {
             y += s.height
         }
         scrollView.contentSize = CGSize(width: max(inner.width, size.width), height: max(inner.height, size.height))
-        collectTargets()
-        reportGeometry()
-        if applied == nil, let anchors { applyAnchors(anchors) }
-        if let wanted = requested, wanted != applied, let offset = restingOffset(for: wanted) {
-            apply(offset, wanted: wanted)
-        }
     }
 
     private func collectTargets() {
@@ -564,6 +600,7 @@ final class ScrollNode: ContainerNode {
                            height: max(0, view.contentSize.height - view.bounds.size.height))
         var offset = view.contentOffset
         if let id = position.id, let target = findIdentified(id, in: self) {
+            placeInLazyContainers(target)
             let rect = target.uiView.convert(target.uiView.bounds, to: view)
             let anchor = position.anchor ?? request?.anchor ?? .top
             offset = CGPoint(x: rect.origin.x + rect.size.width * anchor.x - view.bounds.size.width * anchor.x,
@@ -589,6 +626,14 @@ final class ScrollNode: ContainerNode {
                            height: max(0, view.contentSize.height - view.bounds.size.height))
         move(to: CGPoint(x: anchors.alignment.x * limit.width, y: anchors.initialOffset.y * limit.height))
         applied = requested ?? ScrollPosition()
+    }
+
+    func shift(by distance: CGFloat, along axis: Axis) {
+        var bounds = scrollView.bounds
+        if axis == .vertical { bounds.origin.y += distance } else { bounds.origin.x += distance }
+        applying = true
+        scrollView.bounds = bounds
+        applying = false
     }
 
     private func apply(_ offset: CGPoint, wanted: ScrollPosition) {
@@ -670,7 +715,10 @@ final class ScrollNode: ContainerNode {
 
 final class ScrollNodeDelegate: NSObject, UIScrollViewDelegate {
     weak var node: ScrollNode?
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { node?.userScrolled(to: scrollView.contentOffset) }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        node?.scrolled()
+        node?.userScrolled(to: scrollView.contentOffset)
+    }
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { node?.phaseChanged(to: .tracking) }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         guard !decelerate else { return }

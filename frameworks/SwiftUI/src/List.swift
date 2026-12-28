@@ -146,7 +146,7 @@ final class SectionNode: Node {
     var title: String?
     var footer: String?
     var prominent = false
-    override var flattened: [LayoutNode] { content?.flattened ?? [] }
+    override var inlineChildren: [Node] { content.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         guard let section = view as? SectionLike else { return }
@@ -498,7 +498,7 @@ func rowTag(_ item: Node, upTo list: Node) -> AnyHashable? {
     var current: Node? = item
     while let node = current, node !== list {
         if let tagged = node as? TagNode { return tagged.tag }
-        if let each = node.parent as? ForEachNode, let match = each.children.first(where: { $0.1 === node }) { return match.0 }
+        if let each = node.parent as? ForEachNode, let id = each.identity(of: node) { return id }
         current = node.parent
     }
     return nil

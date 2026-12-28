@@ -149,7 +149,7 @@ final class BarItemsNode: Node {
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
     var slots: [String: BarSlot] = [:]
     var hadBottom = false
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func mountContents() { child?.mount() }
 
     override func update(_ view: any View, _ env: EnvironmentValues) {

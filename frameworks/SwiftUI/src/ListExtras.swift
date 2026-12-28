@@ -22,7 +22,8 @@ public struct _EditableForEach<Source: View>: View, PrimitiveView, DynamicViewCo
 }
 
 extension _EditableForEach: ForEachLike, EditableContent {
-    var identifiedViews: [(AnyHashable, any View)] { (source as? ForEachLike)?.identifiedViews ?? [] }
+    var identities: [AnyHashable] { (source as? ForEachLike)?.identities ?? [] }
+    func element(at index: Int) -> any View { (source as! ForEachLike).element(at: index) }
     var deleteAction: ((IndexSet) -> Void)? { onDelete }
     var moveAction: ((IndexSet, Int) -> Void)? { onMove }
 }
@@ -147,7 +148,7 @@ final class ListDecorationNode: Node {
     var refreshControl: UIRefreshControl?
     var searchBar: UISearchBar?
     var suggestions: _HostingViewController?
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
 
     var standalone = false
 
