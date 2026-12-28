@@ -159,12 +159,18 @@ public struct StrokeShapeView<Content: Shape, Style: ShapeStyle, Fill: ShapeStyl
     let style: Style
     let strokeStyle: StrokeStyle
     let fill: Fill
-    func makeNode(_ env: EnvironmentValues) -> Node {
-        SwiftUI.makeNode(ZStack {
-            _ShapeView(shape: shape, style: fill, fillStyle: FillStyle())
-            _ShapeView(shape: _StrokedShape(shape: shape, style: strokeStyle), style: style, fillStyle: FillStyle())
-        }, env)
-    }
+    func makeNode(_ env: EnvironmentValues) -> Node { let n = ShapeNode(); n.update(self, env); return n }
+}
+
+extension StrokeShapeView: ShapeViewLike {
+    var shapeValue: any Shape { shape }
+    var fillColor: Color? { fill._uiColor.map { Color($0) } ?? (fill._gradientPaint == nil ? Color.black : nil) }
+    var strokeColor: Color? { style._uiColor.map { Color($0) } ?? (style._gradientPaint == nil ? Color.black : nil) }
+    var strokeWidth: CGFloat { strokeStyle.lineWidth }
+    var strokeInside: Bool { false }
+    var paints: (_GradientPaint?, _GradientPaint?) { (fill._gradientPaint, style._gradientPaint) }
+    var shapeShadow: ShadowStyle? { style._shadowStyle }
+    var fillsEvenOdd: Bool { false }
 }
 
 protocol ShapeViewLike {
@@ -263,34 +269,52 @@ final class ShapeNode: LayoutNode {
         strokePaint = paints.1
         strokeStyle = style
         if fillPaint != nil { shapeLayer.fillColor = nil }
-        if strokePaint != nil { shapeLayer.strokeColor = nil }
-        if fillPaint == nil && strokePaint == nil {
-            paintLayer?.removeFromSuperlayer()
-            paintLayer = nil
-        }
+        if strokePaint != nil || fillPaint != nil { shapeLayer.strokeColor = nil }
     }
 
     var fillPaint: _GradientPaint?
     var strokePaint: _GradientPaint?
     var strokeStyle = StrokeStyle(lineWidth: 0)
-    var paintLayer: PaintLayer?
+    var fillLayer: PaintLayer?
+    var strokeLayer: PaintLayer?
+    var strokeOverlay: CAShapeLayer?
 
-    func updatePaint(_ path: CGPath, _ size: CGSize) {
-        guard let paint = fillPaint ?? strokePaint else { return }
-        let layer = paintLayer ?? PaintLayer()
-        if paintLayer == nil {
-            layer.contentsScale = UIScreen.main.scale
-            shapeLayer.addSublayer(layer)
-            paintLayer = layer
+    private func updatePaint(_ held: inout PaintLayer?, _ paint: _GradientPaint?, _ clip: @autoclosure () -> CGPath, _ size: CGSize) {
+        guard let paint else {
+            held?.removeFromSuperlayer()
+            held = nil
+            return
         }
+        let layer = held ?? PaintLayer()
+        held = layer
+        layer.contentsScale = UIScreen.main.scale
+        layer.removeFromSuperlayer()
+        shapeLayer.addSublayer(layer)
         layer.frame = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         layer.paint = paint
-        if fillPaint != nil {
-            layer.clip = path
-        } else {
-            layer.clip = path.copy(strokingWithWidth: strokeStyle.lineWidth, lineCap: strokeStyle.lineCap, lineJoin: strokeStyle.lineJoin, miterLimit: strokeStyle.miterLimit)
-        }
+        layer.clip = clip()
         layer.setNeedsDisplay()
+    }
+
+    private func updateStrokeOverlay(_ path: CGPath) {
+        guard fillPaint != nil, strokePaint == nil, let stroke else {
+            strokeOverlay?.removeFromSuperlayer()
+            strokeOverlay = nil
+            return
+        }
+        let overlay = strokeOverlay ?? CAShapeLayer()
+        strokeOverlay = overlay
+        overlay.removeFromSuperlayer()
+        shapeLayer.addSublayer(overlay)
+        overlay.path = path
+        overlay.fillColor = nil
+        overlay.strokeColor = stroke.cgColor
+        overlay.lineWidth = lineWidth
+        overlay.lineCap = shapeLayer.lineCap
+        overlay.lineJoin = shapeLayer.lineJoin
+        overlay.miterLimit = shapeLayer.miterLimit
+        overlay.lineDashPattern = shapeLayer.lineDashPattern
+        overlay.lineDashPhase = shapeLayer.lineDashPhase
     }
 
     override func computeSize(_ p: ProposedSize) -> CGSize {
@@ -305,7 +329,9 @@ final class ShapeNode: LayoutNode {
         let rect = CGRect(x: inset, y: inset, width: max(0, size.width - 2 * inset), height: max(0, size.height - 2 * inset))
         let path = shape.path(in: rect).cgPath
         shapeLayer.path = path
-        updatePaint(path, size)
+        updatePaint(&fillLayer, fillPaint, path, size)
+        updatePaint(&strokeLayer, strokePaint, Path(path).strokedPath(strokeStyle).cgPath, size)
+        updateStrokeOverlay(path)
     }
 }
 
