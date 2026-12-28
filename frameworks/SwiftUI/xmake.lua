@@ -9,13 +9,18 @@ if component ~= "" and component ~= "SwiftUI" and component ~= "SwiftUIDemo" the
 end
 
 if is_plat("iphoneos") then
-    if component == "SwiftUI" or component == "SwiftUIDemo" then
+    local MODULE_BACKPORTS = {"MapKitBackports"}
+    local APPLICATION_BACKPORTS = {"UIKitBackports", "CoreDataBackports"}
+    if component ~= "" then
+        function backports_selection()
+            return table.concat(component == "SwiftUI" and MODULE_BACKPORTS or table.join(MODULE_BACKPORTS, APPLICATION_BACKPORTS), ",")
+        end
         add_requires("revenant@swift-runtime", {alias = "swift-runtime"})
         add_requires("revenant@libcxx", {alias = "libcxx"})
         add_requires("revenant@combine", {alias = "combine"})
     end
 
-    local foundation = (os.getenv("REVENANT_BACKPORTS_LIBRARIES") or "") == ""
+    local foundation = component == ""
     if foundation then
         add_requires("revenant@backports", {alias = "backports"})
     end
@@ -52,7 +57,7 @@ if is_plat("iphoneos") then
         add_packages("combine")
         foundation_packages()
         add_files("examples/showcase/*.swift")
-        add_deps("UIKitBackports", "CoreDataBackports")
+        add_deps(table.unpack(APPLICATION_BACKPORTS))
         relink_after_backports()
         add_frameworks("UIKit", "Foundation", "CoreGraphics", "QuartzCore", "CoreData")
         set_optimize("fastest")
@@ -69,7 +74,7 @@ if is_plat("iphoneos") then
         add_packages("combine")
         foundation_packages()
         add_files(...)
-        add_deps("UIKitBackports", "CoreDataBackports")
+        add_deps(table.unpack(APPLICATION_BACKPORTS))
         relink_after_backports()
         add_frameworks("UIKit", "Foundation", "CoreGraphics", "QuartzCore", "CoreData")
         set_optimize("fastest")
@@ -86,7 +91,8 @@ if is_plat("iphoneos") then
         set_optimize("fastest")
         add_files("src/*.swift")
         set_values("swift.cxx_interop", "off")
-        add_deps("MapKitBackports")
+        set_values("apple.platform_library", true)
+        add_deps(table.unpack(MODULE_BACKPORTS))
         add_values("swift.flags", "-enforce-exclusivity=unchecked", "-suppress-warnings", "-module-link-name", "SwiftUI")
         add_frameworks("UIKit", "QuartzCore", "CoreGraphics", "CoreData", "Foundation", "CoreFoundation", "MapKit", "CoreLocation")
 

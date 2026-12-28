@@ -27,9 +27,8 @@ package("swiftui")
             "add_requires(\"revenant@swift-runtime\", {alias = \"swift-runtime\"})",
             "add_requires(\"revenant@libcxx\", {alias = \"libcxx\"})",
             "add_requires(\"revenant@combine\", {alias = \"combine\"})",
-            "add_requires(\"revenant@backports\", {alias = \"backports\"})",
-            "includes(\"" .. path.join(root, "frameworks", "Backports") .. "\")",
             "includes(\"" .. path.join(root, "frameworks", "SwiftUI") .. "\")",
+            "includes(\"" .. path.join(root, "frameworks", "Backports") .. "\")",
             "target(\"SwiftUI\")",
             "    add_values(\"swift.flags\", \"-module-cache-path\", \"" .. path.join(project, "build", "modulecache") .. "\")",
             "target_end()",
@@ -37,9 +36,8 @@ package("swiftui")
             "set_defaultarchs(\"iphoneos|" .. package:arch() .. "\")",
             ""})
         io.writefile(path.join(project, "xmake.lua"), table.concat(lines, "\n"))
-        local backports = {REVENANT_BACKPORTS_LIBRARIES = "MapKitBackports"}
-        os.vrunv(os.programfile(), {"f", "-P", project, "-p", "iphoneos", "-a", package:arch(), "-m", "release", "-y"}, {curdir = project, envs = backports})
-        os.vrunv(os.programfile(), {"build", "-P", project, "-y", "SwiftUI"}, {curdir = project, envs = table.join(backports, {REVENANT_RELEASE = "1"})})
-        os.vrunv(os.programfile(), {"install", "-P", project, "-y", "-o", package:installdir(), "SwiftUI"}, {curdir = project, envs = backports})
+        os.vrunv(os.programfile(), {"f", "-P", project, "-p", "iphoneos", "-a", package:arch(), "-m", "release", "-y"}, {curdir = project})
+        os.vrunv(os.programfile(), {"build", "-P", project, "-y", "SwiftUI"}, {curdir = project, envs = {REVENANT_RELEASE = "1"}})
+        os.vrunv(os.programfile(), {"install", "-P", project, "-y", "-o", package:installdir(), "SwiftUI"}, {curdir = project})
         package:setenv("REVENANT_SWIFT_MODULES", path.join(package:installdir("lib"), "swift", "iphoneos"))
     end)
