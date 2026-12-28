@@ -2,6 +2,7 @@ if not is_plat("iphoneos") then
     return
 end
 
+includes(path.join(os.scriptdir(), "..", "..", "..", "..", "packages", "apple_sdk.lua"))
 add_requires("revenant@boringssl", {alias = "boringssl"})
 
 local SRC = path.directory(os.scriptdir())
