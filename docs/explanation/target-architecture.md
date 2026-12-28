@@ -358,8 +358,11 @@ the ready bindings turned off:
 
 What the caches of iOS 6.0 (iPod4,1) and 6.1.3 (iPhone4,1) allow, both armv7:
 
-- **Address space.** The region ends at `0x40000000`; 56.9 MB and 54.5 MB of it are free. What the libraries take is taken
-  from the range of the cache's random slide.
+- **Address space.** dyld picks the random slide from what is left below `0x3E000000` after the last read-only mapping,
+  the signature included (`pickCacheSlide`), and a cache that ends above it gets a slide that does not fit. Free below it
+  are 23.8 MB and 21.3 MB, and what the libraries take is taken from the range of the slide. So the cache holds only the
+  libraries that a system framework re-exports and what those depend on; a framework the release does not have at all
+  stays a file at its system path, since no system image depends on it.
 - **The load command.** The public libraries have room for it after their load commands, except Accelerate, vecLib and
   `libgcc_s.1`, which were not measured.
 - **The image table** is followed directly by the paths, so a longer table goes to the added part. dyld finds it by its
