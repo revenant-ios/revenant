@@ -8,8 +8,16 @@ public struct EnvironmentValues {
     var fontValue: UIFont?
     var foregroundColor: UIColor?
     var textAlignment: NSTextAlignment = .left
-    weak var host: UIViewController?
-    weak var list: ListNode?
+    private var hostLink: ControllerLink?
+    var host: UIViewController? {
+        get { hostLink?.controller }
+        set { hostLink = newValue.map { ControllerLink($0) } }
+    }
+    private var listLink: NodeLink?
+    var list: ListNode? {
+        get { listLink?.node as? ListNode }
+        set { listLink = newValue?.link }
+    }
     var listStyleGrouped = false
     var objects: [ObjectIdentifier: AnyObject] = [:]
     var values: [ObjectIdentifier: Any] = [:]
@@ -75,7 +83,7 @@ public struct EnvironmentValues {
     func isSame(_ other: EnvironmentValues) -> Bool {
         fontValue === other.fontValue && foregroundColor === other.foregroundColor
             && textAlignment == other.textAlignment
-            && host === other.host && listStyleGrouped == other.listStyleGrouped && stackState === other.stackState
+            && (hostLink === other.hostLink || host === other.host) && listStyleGrouped == other.listStyleGrouped && stackState === other.stackState
             && objects.count == other.objects.count
             && objects.allSatisfy { key, value in other.objects[key] === value }
             && sameValues(values, other.values) && animation == other.animation
@@ -93,7 +101,19 @@ class Node {
     var viewType: Any.Type = Never.self
     var env = EnvironmentValues()
     var lastReconciledView: (any View)?
-    weak var parent: Node?
+    private var parentLink: NodeLink?
+    final var parent: Node? {
+        get { parentLink?.node }
+        set { parentLink = newValue?.link }
+    }
+    private var ownLink: NodeLink?
+    final var link: NodeLink {
+        if let ownLink { return ownLink }
+        let made = NodeLink(self)
+        ownLink = made
+        return made
+    }
+    deinit { ownLink?.sever() }
     var inlineChildren: [Node] { [] }
     var builtInlineChildren: [Node] { inlineChildren }
     var flattened: [LayoutNode] { inlineChildren.flatMap { $0.flattened } }
@@ -108,16 +128,16 @@ class Node {
         invalidateLayout()
     }
     func invalidateLayout() {
-        needsMount = true
-        (self as? LayoutNode)?.dropSizeCache()
+        forgetLayout()
         dropBuiltLayout()
         var node = parent
         while let current = node {
-            (current as? LayoutNode)?.dropSizeCache()
-            current.needsMount = true
+            current.forgetLayout()
             node = current.parent
         }
     }
+    func forgetLayout() { needsMount = true }
+    func forgetChildren() {}
     var needsMount = true
     final func mount() {
         guard needsMount else { return }
@@ -132,7 +152,16 @@ class Node {
     }
     var disposableChildren: [Node] { [] }
     var childNodes: [Node] { disposableChildren }
-    func adopt(_ node: Node) -> Node { node.parent = self; return node }
+    final func adopt(_ node: Node) -> Node {
+        guard node.parent !== self else { return node }
+        node.parent = self
+        var ancestor: Node? = self
+        while let current = ancestor {
+            current.forgetChildren()
+            ancestor = current.parent
+        }
+        return node
+    }
     var depth: Int { var d = 0; var p = parent; while let q = p { d += 1; p = q.parent }; return d }
     func isDescendant(of other: Node) -> Bool { var p = parent; while let q = p { if q === other { return true }; p = q.parent }; return false }
 }
@@ -235,9 +264,12 @@ final class CompositeNode: Node {
         return evaluateBody(view)
 #else
         guard Self.tracksObservation else { return evaluateBody(view) }
-        return withObservationTracking({ evaluateBody(view) }, onChange: { [weak self] in
-            guard let self, !self.disposed else { return }
-            if Thread.isMainThread { self.invalidate() } else { DispatchQueue.main.async { self.invalidate() } }
+        return withObservationTracking({ evaluateBody(view) }, onChange: { [link] in
+            let changed = {
+                guard let node = link.composite, !node.disposed else { return }
+                node.invalidate()
+            }
+            if Thread.isMainThread { changed() } else { DispatchQueue.main.async(execute: changed) }
         })
 #endif
     }

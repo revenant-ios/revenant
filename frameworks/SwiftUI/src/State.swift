@@ -4,7 +4,11 @@ import Combine
 
 final class StateStorage<Value> {
     var value: Value { didSet { if !bytesEqual(oldValue, value) { node?.invalidate() } } }
-    weak var node: CompositeNode?
+    var link: NodeLink?
+    var node: CompositeNode? {
+        get { link?.composite }
+        set { link = newValue?.link }
+    }
     init(_ value: Value) { self.value = value }
 }
 
@@ -87,7 +91,7 @@ func subscribe<O: ObservableObject>(_ object: O, _ node: CompositeNode, _ key: I
     node.storages[key] = sub
     if sub.object !== object {
         sub.object = object
-        sub.cancellable = object.objectWillChange.sink { [weak node] _ in node?.invalidate() }
+        sub.cancellable = object.objectWillChange.sink { [link = node.link] _ in link.composite?.invalidate() }
     }
 }
 
@@ -112,7 +116,7 @@ public struct StateObject<ObjectType: ObservableObject>: DynamicProperty, Dynami
         } else {
             s = StateObjectStorage(p.pointee.thunk())
             node.storages[key] = s
-            s.subscription.cancellable = s.object.objectWillChange.sink { [weak node] _ in node?.invalidate() }
+            s.subscription.cancellable = s.object.objectWillChange.sink { [link = node.link] _ in link.composite?.invalidate() }
         }
         p.pointee.storage = s
     }

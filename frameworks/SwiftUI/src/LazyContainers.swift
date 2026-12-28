@@ -6,8 +6,6 @@ enum LazyCell {
     case pending(ForEachNode, Int)
 }
 
-struct WeakLazyContainer { weak var node: LazyContainerNode? }
-
 class LazyContainerNode: ContainerNode {
     let axis: Axis
     var cross: Axis { axis == .vertical ? .horizontal : .vertical }

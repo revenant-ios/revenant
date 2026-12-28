@@ -6,7 +6,11 @@ final class DefaultsStorage<Value> {
     let key: String
     let defaults: UserDefaults
     let fallback: Value
-    weak var node: CompositeNode?
+    var link: NodeLink?
+    var node: CompositeNode? {
+        get { link?.composite }
+        set { link = newValue?.link }
+    }
     init(key: String, defaults: UserDefaults, fallback: Value) {
         self.key = key; self.defaults = defaults; self.fallback = fallback
     }

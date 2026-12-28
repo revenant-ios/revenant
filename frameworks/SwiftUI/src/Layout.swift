@@ -47,6 +47,10 @@ class LayoutNode: Node {
     }
     func computeSize(_ proposal: ProposedSize) -> CGSize { .zero }
     var needsLayout = true
+    override func forgetLayout() {
+        super.forgetLayout()
+        dropSizeCache()
+    }
     func dropSizeCache() { forgetSize() }
     final func forgetSize() {
         sizeCache.removeAll(keepingCapacity: true)
@@ -99,8 +103,19 @@ func syncSubviews(_ container: UIView, _ nodes: [LayoutNode]) {
 }
 
 class ContainerNode: LayoutNode {
-    var content: Node?
-    var children: [LayoutNode] { content?.flattened ?? [] }
+    var content: Node? { didSet { forgetChildren() } }
+    private var knownChildren: [LayoutNode]?
+    var children: [LayoutNode] {
+        if let knownChildren { return knownChildren }
+        let found = content?.flattened ?? []
+        knownChildren = found
+        return found
+    }
+    override func forgetChildren() { knownChildren = nil }
+    override func forgetLayout() {
+        super.forgetLayout()
+        forgetChildren()
+    }
     override var disposableChildren: [Node] { content.map { [$0] } ?? [] }
     init() { super.init(view: UIView()) ; uiView.backgroundColor = .clear }
     init(container: UIView) { super.init(view: container) ; uiView.backgroundColor = .clear }
@@ -510,13 +525,13 @@ final class ScrollNode: ContainerNode {
         return size
     }
 
-    private var lazyContainers: [WeakLazyContainer] = []
+    private var lazyContainers: [NodeLink] = []
     private var arranging = false
     private var extentMoved = false
 
     func follow(_ container: LazyContainerNode) {
         lazyContainers.removeAll { $0.node == nil }
-        if !lazyContainers.contains(where: { $0.node === container }) { lazyContainers.append(WeakLazyContainer(node: container)) }
+        if !lazyContainers.contains(where: { $0.node === container }) { lazyContainers.append(container.link) }
     }
 
     func contentExtentMoved() {
@@ -526,7 +541,7 @@ final class ScrollNode: ContainerNode {
 
     func scrolled() {
         guard !arranging else { return }
-        for held in lazyContainers { if let container = held.node, !container.disposed { container.viewportMoved() } }
+        for held in lazyContainers { if let container = held.node as? LazyContainerNode, !container.disposed { container.viewportMoved() } }
     }
 
     override func layoutContents(_ size: CGSize) {
@@ -714,7 +729,11 @@ final class ScrollNode: ContainerNode {
 }
 
 final class ScrollNodeDelegate: NSObject, UIScrollViewDelegate {
-    weak var node: ScrollNode?
+    var link: NodeLink?
+    var node: ScrollNode? {
+        get { link?.node as? ScrollNode }
+        set { link = newValue?.link }
+    }
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         node?.scrolled()
         node?.userScrolled(to: scrollView.contentOffset)

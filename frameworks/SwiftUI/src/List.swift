@@ -169,7 +169,11 @@ struct ListElement: Hashable {
 }
 
 final class ListTable: UITableView {
-    weak var node: ListNode?
+    var link: NodeLink?
+    var node: ListNode? {
+        get { link?.node as? ListNode }
+        set { link = newValue?.link }
+    }
     override func layoutSubviews() {
         node?.settleRows()
         super.layoutSubviews()
@@ -197,7 +201,11 @@ final class ListRow: ContainerNode {
 }
 
 final class ListController: NSObject, UITableViewDataSource, UITableViewDelegate {
-    weak var node: ListNode?
+    var link: NodeLink?
+    var node: ListNode? {
+        get { link?.node as? ListNode }
+        set { link = newValue?.link }
+    }
 
     func numberOfSections(in tableView: UITableView) -> Int { node?.sections.count ?? 0 }
 
