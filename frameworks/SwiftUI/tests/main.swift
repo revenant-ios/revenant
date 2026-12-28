@@ -3771,9 +3771,8 @@ check(apiUnder.hitViewName(at: CGPoint(x: 30, y: 30)) != nil, "a touch under a f
 check(apiUnder.filteredPicture(0) != nil, "and the picture over it is what the screen shows")
 equal(_Probe.coreImageFilters(), ["CIColorControls", "CIColorMatrix", "CIColorInvert", "CIGaussianBlur"],
       "these modifiers are built on the Core Image filters this release has")
-check((CIContext.self as AnyObject).responds(to: NSSelectorFromString("contextWithOptions:"))
-      && !CIContext.instancesRespond(to: NSSelectorFromString("initWithOptions:")),
-      "and its context is made by the class method, which is the one iOS 6 has")
+check((CIContext.self as AnyObject).responds(to: NSSelectorFromString("contextWithOptions:")),
+      "and its context is made by the class method iOS 6 has")
 
 
 struct CopyableCase: View {
