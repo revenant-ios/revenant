@@ -1,21 +1,21 @@
 #include "RevenantInstalld.h"
 #include "RevenantRelease.h"
-#include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
 #include <string.h>
+#include <syslog.h>
 
 #define INSTALLD_SUFFIX "/installd"
-#define IMPORT_NAME "_CFCopySystemVersionDictionary"
+#define SYSTEM_COPY_VERSION _CFCopySystemVersionDictionary
+#define TEXT_OF(name) #name
+#define SYMBOL_OF(name) "_" TEXT_OF(name)
 
-typedef CFDictionaryRef (*copy_version_function)(void);
-
-static copy_version_function system_copy_version;
+extern CFDictionaryRef SYSTEM_COPY_VERSION(void);
 
 static CFDictionaryRef revenant_copy_version(void)
 {
-    CFDictionaryRef system = system_copy_version();
+    CFDictionaryRef system = SYSTEM_COPY_VERSION();
     if (!system)
         return NULL;
     CFDictionaryRef replaced = revenant_installd_version_dictionary(system, revenant_release_product());
@@ -77,7 +77,7 @@ static int rebind_import(const struct mach_header *header, intptr_t slide, void 
                     uint32_t index = indirect[position];
                     if (index == INDIRECT_SYMBOL_LOCAL || index == INDIRECT_SYMBOL_ABS || index >= symtab->nsyms)
                         continue;
-                    if (strcmp(strings + symbols[index].n_un.n_strx, IMPORT_NAME) != 0)
+                    if (strcmp(strings + symbols[index].n_un.n_strx, SYMBOL_OF(SYSTEM_COPY_VERSION)) != 0)
                         continue;
                     slots[j] = replacement;
                     rebound++;
@@ -94,8 +94,6 @@ __attribute__((constructor)) static void revenant_installd_start(void)
     const char *path = _dyld_get_image_name(0);
     if (!path || !ends_with(path, INSTALLD_SUFFIX))
         return;
-    system_copy_version = (copy_version_function)dlsym(RTLD_DEFAULT, "CFCopySystemVersionDictionary");
-    if (!system_copy_version)
-        return;
-    rebind_import(_dyld_get_image_header(0), _dyld_get_image_vmaddr_slide(0), (void *)revenant_copy_version);
+    if (rebind_import(_dyld_get_image_header(0), _dyld_get_image_vmaddr_slide(0), (void *)revenant_copy_version) == 0)
+        syslog(LOG_ERR, "revenant-installd: installd does not import %s", SYMBOL_OF(SYSTEM_COPY_VERSION));
 }
