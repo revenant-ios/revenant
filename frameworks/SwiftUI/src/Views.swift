@@ -192,13 +192,12 @@ final class ImageNode: LayoutNode {
         resizable = image.isResizable
         mode = image.contentMode ?? .fit
         let imageView = uiView as! UIImageView
-        var picture = image.stored ?? UIImage(named: image.name)
+        var picture = image.stored ?? (image.system ? SymbolPictures.bundled(image.name) : UIImage(named: image.name))
         var template = image.template
         if picture == nil, image.system {
             let scale: CGFloat = env.imageScale == .small ? 0.8 : env.imageScale == .large ? 1.3 : 1
             let points = image.isResizable ? 64 : ceil(env.scaledSize((env.fontValue?.pointSize ?? 17) * scale))
-            picture = SymbolGlyphs.image(named: image.name, points: points, bold: env.textBold) ?? SymbolGlyphs.placeholder(points: points)
-            if let base = picture { picture = templated(base, env.foregroundColor ?? .black) }
+            picture = SymbolPictures.picture(named: image.name, points: points, bold: env.textBold, color: env.foregroundColor ?? .black)
             template = false
         }
         if let base = picture, template {
