@@ -371,9 +371,11 @@ What the caches of iOS 6.0 (iPod4,1) and 6.1.3 (iPhone4,1) allow, both armv7:
 What dyld asks of the layout (`mapSharedCache` in dyld-210.2.3; the firmware's dyld is 212.3.2, so this is to be proved by a
 boot):
 
-- **The second mapping is the only one that is slid**, and the slide information is read from the third. So revenant's
-  writable data extends the second mapping, the link-edit data moves up behind it and stays the third, and revenant's
-  code is a fourth. Only load commands and the header hold addresses of link-edit data, so it can move.
+- **The second mapping is the only one that is slid**, and the slide information is read from the third. Nothing of the old
+  cache can move, the old third mapping included: it begins with read-only segments that code reaches at their address,
+  as CoreFoundation's Unicode tables. So the second mapping grows over the old third one and revenant's writable data
+  follows it, the new third holds revenant's link-edit data and the slide information, and revenant's code is a fourth.
+  The old read-only part becomes writable for a process, which then gets its own copy of a page it writes.
 - **The mapping table** has to be within the first 8192 bytes; it grows into the place the image table leaves.
 - **The code signature** is the end of the file and is mapped after the last mapping. Whether the jailbroken kernel takes
   a cache whose pages differ from it is not known yet.

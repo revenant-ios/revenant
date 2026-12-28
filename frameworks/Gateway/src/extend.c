@@ -565,17 +565,19 @@ static void extend(const char *input, const char *output, struct library *librar
     const struct cache_header *old = (const struct cache_header *)source.bytes;
     const struct cache_mapping *was = (const struct cache_mapping *)(source.bytes + sizeof *old);
     check_cache(source, old, was);
-    uint64_t text = 0, data = 0, linkedit = was[LINKEDIT].size;
+    uint64_t text = 0, data = 0, linkedit = 0;
     for (size_t i = 0; i < library_count; i++) {
         text += round_up(libraries[i].text->vmsize, PAGE_BYTES);
         data += round_up(libraries[i].data->vmsize, PAGE_BYTES);
     }
     struct cache cache = {.header = *old};
-    memcpy(cache.mappings, was, 3 * sizeof *was);
-    cache.mappings[DATA].size += data;
-    cache.mappings[LINKEDIT].address += data;
-    cache.mappings[LINKEDIT].file_offset += data;
-    uint32_t text_address = 0, data_address = (uint32_t)(was[DATA].address + was[DATA].size);
+    const struct cache_mapping *was_last = &was[LINKEDIT];
+    uint64_t address = was_last->address + was_last->size, rest_was = was_last->file_offset + was_last->size;
+    cache.mappings[TEXT] = was[TEXT];
+    cache.mappings[DATA] = was[DATA];
+    cache.mappings[DATA].size = address + data - was[DATA].address;
+    cache.mappings[LINKEDIT] = (struct cache_mapping){address + data, 0, rest_was + data, VM_PROT_READ, VM_PROT_READ};
+    uint32_t text_address = 0, data_address = (uint32_t)address;
     for (size_t i = 0; i < library_count; i++) {
         libraries[i].text_address = text_address;
         libraries[i].data_address = data_address;
@@ -595,14 +597,13 @@ static void extend(const char *input, const char *output, struct library *librar
     cache.mappings[ADDED_TEXT] = (struct cache_mapping){end->address + end->size, text, end->file_offset + end->size,
                                                         VM_PROT_READ | VM_PROT_EXECUTE, VM_PROT_READ | VM_PROT_EXECUTE};
     for (size_t i = 0; i < library_count; i++) libraries[i].text_address += (uint32_t)cache.mappings[ADDED_TEXT].address;
-    uint64_t rest_at = cache.mappings[ADDED_TEXT].file_offset + text, rest_was = was[LINKEDIT].file_offset + was[LINKEDIT].size;
+    uint64_t rest_at = cache.mappings[ADDED_TEXT].file_offset + text;
     uint64_t rest = source.size - rest_was, signature = source.size - old->signature_offset;
     uint64_t address_end = cache.mappings[ADDED_TEXT].address + text + round_up(signature, PAGE_BYTES);
     if (address_end >= READ_ONLY_END) fail("the libraries are %llu bytes too large for the cache", (unsigned long long)(address_end - READ_ONLY_END));
 
     cache.file = create_file(output, (size_t)(rest_at + rest));
-    memcpy(cache.file.bytes, source.bytes, (size_t)was[LINKEDIT].file_offset);
-    memcpy(cache.file.bytes + cache.mappings[LINKEDIT].file_offset, source.bytes + was[LINKEDIT].file_offset, (size_t)was[LINKEDIT].size);
+    memcpy(cache.file.bytes, source.bytes, (size_t)rest_was);
     memcpy(cache.file.bytes + rest_at, source.bytes + rest_was, (size_t)rest);
 
     uint8_t *added = cache.file.bytes + cache.mappings[LINKEDIT].file_offset;
@@ -622,17 +623,6 @@ static void extend(const char *input, const char *output, struct library *librar
     cache.slides = allocate(pages * (size_t)SLIDE_ENTRY);
     read_slides(&cache, (const struct cache_slide *)(source.bytes + old->slide_offset), old->slide_size);
 
-    for (uint32_t i = 0; i < old->images_count; i++) {
-        uint8_t *image = at(&cache, images[i].address);
-        bool alias = false;
-        for (uint32_t j = 0; j < i && !alias; j++) alias = images[j].address == images[i].address;
-        if (alias) continue;
-        shift_linkedit(image, (uint32_t)data);
-        struct segment_command *segment = (struct segment_command *)find_segment(image, SEG_LINKEDIT);
-        if (!segment) continue;
-        segment->vmaddr += (uint32_t)data;
-        segment->fileoff += (uint32_t)data;
-    }
     for (size_t i = 0; i < library_count; i++) place_library(&cache, &libraries[i]);
     cache.header.images_count += (uint32_t)library_count;
     for (size_t i = 0; i < library_count; i++) {
