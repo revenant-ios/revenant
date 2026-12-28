@@ -2204,6 +2204,66 @@ jump.proxy?.scrollTo(300, anchor: .top)
 check(tops(of: jumped.hostView)["row 300"].map { abs($0) < 1 } ?? false, "scrollTo reaches a row not made yet", "\(tops(of: jumped.hostView))")
 check(Set(jumpTally.made).count < 24, "without making the rows between", "\(Set(jumpTally.made).count)")
 
+struct LazyListCase: View {
+    @ObservedObject var source: RowSource
+    let tally: RowTally
+    var body: some View {
+        List { ForEach(source.rows, id: \.self) { TalliedRow(index: $0, tally: tally) } }.listStyle(.plain)
+    }
+}
+let listTally = RowTally()
+let listSource = RowSource()
+let lazyList = _Probe(LazyListCase(source: listSource, tally: listTally), width: 200, height: 300)
+let lazyTable = scroller(in: lazyList.hostView) as! UITableView
+lazyTable.layoutIfNeeded()
+equal(lazyList.rowCount, 500, "a list knows how many rows it has")
+check(Set(listTally.made).count < 12, "and makes the ones it shows", "\(Set(listTally.made).count)")
+equal(Array(names(of: lazyTable).prefix(3)), ["row 0", "row 1", "row 2"], "in order")
+var listDrift: [String] = []
+for step in 1...80 {
+    let before = tops(of: lazyList.hostView), offset = lazyTable.contentOffset.y
+    lazyTable.contentOffset.y = offset + 20
+    lazyTable.layoutIfNeeded()
+    let after = tops(of: lazyList.hostView)
+    for (name, y) in after { if let old = before[name], abs(old - 20 - y) > 1.5 { listDrift.append("\(step) \(name) \(old) \(y)") } }
+}
+check(listDrift.isEmpty, "rows move with the finger while others are made", listDrift.prefix(3).joined(separator: ","))
+equal(listTally.made.count, Set(listTally.made).count, "no list row is made twice by scrolling")
+check(Set(listTally.made).count < 50, "and only the list rows passed are made", "\(Set(listTally.made).count)")
+lazyTable.contentOffset.y = 15000
+lazyTable.layoutIfNeeded()
+listDrift = []
+for step in 1...40 {
+    let before = tops(of: lazyList.hostView)
+    lazyTable.contentOffset.y -= 20
+    lazyTable.layoutIfNeeded()
+    let after = tops(of: lazyList.hostView)
+    for (name, y) in after { if let old = before[name], abs(old + 20 - y) > 1.5 { listDrift.append("\(step) \(name) \(old) \(y)") } }
+}
+check(listDrift.isEmpty, "nor does a row made above them move those on the screen", listDrift.prefix(3).joined(separator: ","))
+check(Set(listTally.made).count < 90, "a jump makes no row between", "\(Set(listTally.made).count)")
+lazyTable.contentOffset.y = 0
+listSource.rows.removeFirst()
+lazyList.flush()
+lazyTable.layoutIfNeeded()
+equal(lazyList.rowCount, 499, "a removed row leaves the list")
+equal(names(of: lazyTable).contains("row 1"), true, "and the next one is still there")
+
+struct UnevenListCase: View {
+    var body: some View {
+        List {
+            ForEach(0..<100) { index in
+                if index % 3 == 1 { NamedBox(name: "a \(index)").frame(height: 20); NamedBox(name: "b \(index)").frame(height: 20) }
+                if index % 3 == 2 { NamedBox(name: "c \(index)").frame(height: 20) }
+            }
+        }
+    }
+}
+let unevenList = _Probe(UnevenListCase(), width: 200, height: 300)
+let unevenTable = scroller(in: unevenList.hostView) as! UITableView
+unevenTable.layoutIfNeeded()
+equal(Array(names(of: unevenTable).prefix(5)), ["a 1", "b 1", "c 2", "a 4", "b 4"], "an element of a list is as many rows as it has views")
+
 final class TaskStore0: ObservableObject { @Published var n = 0 }
 let taskStore0 = TaskStore0()
 struct TaskLikeCase: View { @ObservedObject var store: TaskStore0; @State var local = 1; var body: some View { Color.red.frame(width: 5, height: 5) } }

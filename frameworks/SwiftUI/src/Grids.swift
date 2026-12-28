@@ -388,6 +388,7 @@ func findIdentified(_ id: AnyHashable, in node: Node) -> LayoutNode? {
 func scroll(to target: LayoutNode, anchor: UnitPoint?, animated: Bool) {
     var current = target.parent
     while let node = current {
+        (node as? ListNode)?.adoptBuiltRows()
         if let list = node as? ListNode, let index = list.rows.firstIndex(where: { $0.content === target || (target.isDescendant(of: $0)) }) {
             var section = 0, row = index
             for (i, group) in list.sections.enumerated() {

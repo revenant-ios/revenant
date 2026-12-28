@@ -528,6 +528,8 @@ final class ForEachNode: Node {
         return node
     }
 
+    func identity(at index: Int) -> AnyHashable { identities[index] }
+    func isBuilt(identified id: AnyHashable) -> Bool { identities.firstIndex(of: id).map(isBuilt) ?? false }
     func isBuilt(_ index: Int) -> Bool { built[index] != nil }
 
     func element(identified id: AnyHashable) -> Node? { identities.firstIndex(of: id).map(element) }

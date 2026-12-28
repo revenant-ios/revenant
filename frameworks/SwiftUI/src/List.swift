@@ -158,7 +158,27 @@ final class SectionNode: Node {
     override func mountContents() { content?.mount() }
 }
 
+struct ListElement: Hashable {
+    let source: ForEachNode
+    let id: AnyHashable
+    static func == (left: ListElement, right: ListElement) -> Bool { left.source === right.source && left.id == right.id }
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(ObjectIdentifier(source))
+        hasher.combine(id)
+    }
+}
+
+final class ListTable: UITableView {
+    weak var node: ListNode?
+    override func layoutSubviews() {
+        node?.settleRows()
+        super.layoutSubviews()
+    }
+}
+
 final class ListRow: ContainerNode {
+    var pending: ListElement?
+    var tableHeight: CGFloat?
     var destination: (any View)?
     var tag: AnyHashable?
     var traits = RowTraits()
@@ -270,10 +290,9 @@ final class ListController: NSObject, UITableViewDataSource, UITableViewDelegate
 
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
         let minimum = node?.env.defaultMinListRowHeight ?? 44
-        guard let node, let row = node.row(at: indexPath) else { return minimum }
-        let width = tableView.bounds.size.width - node.insetWidth
-        let height = max(minimum, row.sizeThatFits(ProposedSize(width: width, height: nil)).height + 22)
-        node.measuredHeights[ObjectIdentifier(row)] = height
+        guard let node, let row = node.unfilledRow(at: indexPath) else { return minimum }
+        let height = row.pending == nil ? node.height(of: row) : node.rowEstimate ?? minimum
+        row.tableHeight = height
         return height
     }
     func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
@@ -353,7 +372,8 @@ final class ListNode: LayoutNode {
     var insetWidth: CGFloat { grouped ? 60 : 40 }
     init(grouped: Bool) {
         self.grouped = grouped
-        super.init(view: UITableView(frame: .zero, style: grouped ? .grouped : .plain))
+        super.init(view: ListTable(frame: .zero, style: grouped ? .grouped : .plain))
+        (uiView as! ListTable).node = self
         controller.node = self
         ListController.registerSwipeActions()
         let table = uiView as! UITableView
@@ -366,6 +386,7 @@ final class ListNode: LayoutNode {
         super.update(view, env)
         var inner = env
         inner.list = self
+        inner.buildsElementsOnDemand = true
         let table = uiView as! UITableView
         if env.scrollBackgroundHidden {
             table.backgroundView = nil
@@ -398,27 +419,122 @@ final class ListNode: LayoutNode {
     }
 
     func row(at indexPath: IndexPath) -> ListRow? {
+        let row = unfilledRow(at: indexPath)
+        if let row { fill(row) }
+        return row
+    }
+
+    func fill(_ row: ListRow) {
+        guard let element = row.pending else { return }
+        row.pending = nil
+        let node = element.source.element(identified: element.id)
+        node?.mount()
+        let items = node?.flattened ?? []
+        if let item = items.first { attach(item, to: row) }
+        if items.count != 1 {
+            rowsAreStale = true
+            uiView.setNeedsLayout()
+        }
+    }
+
+    func adoptBuiltRows() {
+        for row in rows { if let element = row.pending, element.source.isBuilt(identified: element.id) { fill(row) } }
+    }
+
+    private func attach(_ item: LayoutNode, to row: ListRow) {
+        row.content = item
+        row.destination = (item as? NavigationLinkNode)?.destination
+        row.traits = rowTraits(item, upTo: self)
+        row.tag = rowTag(item, upTo: self)
+    }
+
+    func height(of row: ListRow) -> CGFloat {
+        let width = uiView.bounds.size.width - insetWidth
+        return max(env.defaultMinListRowHeight, row.sizeThatFits(ProposedSize(width: width, height: nil)).height + 22)
+    }
+
+    func settleRows() {
+        let table = uiView as! UITableView
+        guard !settling, table.bounds.size.width > 0 else { return }
+        settling = true
+        defer { settling = false }
+        while settleVisibleRows(table) {}
+    }
+
+    private func settleVisibleRows(_ table: UITableView) -> Bool {
+        let paths = (table.indexPathsForRows(in: table.bounds) ?? []).filter { unfilledRow(at: $0) != nil }
+        guard let first = paths.first else { return false }
+        let anchor = paths.first { unfilledRow(at: $0)?.pending == nil } ?? first
+        let visible = paths.compactMap { row(at: $0) }
+        if rowsAreStale {
+            rowsAreStale = false
+            withoutAnimation { syncRows() }
+            return true
+        }
+        let heights = visible.map { height(of: $0) }
+        var changed = zip(visible, heights).contains { row, height in row.tableHeight.map { abs($0 - height) > 0.5 } ?? true }
+        if rowEstimate == nil {
+            let estimate = round(heights.reduce(0, +) / CGFloat(heights.count))
+            rowEstimate = estimate
+            changed = changed || rows.contains { $0.pending != nil && $0.tableHeight != estimate }
+        }
+        guard changed else { return false }
+        let before = table.rectForRow(at: anchor).minY
+        withoutAnimation {
+            table.beginUpdates()
+            table.endUpdates()
+        }
+        let moved = table.rectForRow(at: anchor).minY - before
+        if moved != 0 { table.bounds.origin.y += moved }
+        return true
+    }
+
+    private func withoutAnimation(_ change: () -> Void) {
+        let animated = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(false)
+        change()
+        UIView.setAnimationsEnabled(animated)
+    }
+
+    func unfilledRow(at indexPath: IndexPath) -> ListRow? {
         guard indexPath.section < sections.count else { return nil }
         let rows = sections[indexPath.section].rows
         return indexPath.row < rows.count ? rows[indexPath.row] : nil
     }
 
     var movedByTable = false
-    var measuredHeights: [ObjectIdentifier: CGFloat] = [:]
+    var rowEstimate: CGFloat?
+    private var rowsAreStale = false
+    private var settling = false
 
     func syncRows() {
+        adoptBuiltRows()
         editable = firstEditable(content)
         let table = uiView as! UITableView
         let previousSections = sections
         var byContent: [ObjectIdentifier: ListRow] = [:]
-        for row in rows { if let content = row.content { byContent[ObjectIdentifier(content)] = row } }
-        func take(_ item: LayoutNode) -> ListRow {
-            let row = byContent.removeValue(forKey: ObjectIdentifier(item)) ?? ListRow()
-            row.content = item
-            row.destination = (item as? NavigationLinkNode)?.destination
-            row.traits = rowTraits(item, upTo: self)
-            row.tag = rowTag(item, upTo: self)
-            return row
+        var byElement: [ListElement: ListRow] = [:]
+        for row in rows {
+            if let element = row.pending { byElement[element] = row }
+            if let content = row.content { byContent[ObjectIdentifier(content)] = row }
+        }
+        func take(_ cell: LazyCell) -> ListRow {
+            switch cell {
+            case .built(let item):
+                let row = byContent.removeValue(forKey: ObjectIdentifier(item)) ?? ListRow()
+                attach(item, to: row)
+                return row
+            case .pending(let source, let index):
+                let element = ListElement(source: source, id: source.identity(at: index))
+                let row = byElement.removeValue(forKey: element) ?? ListRow()
+                row.pending = element
+                return row
+            }
+        }
+        func rowsOf(_ node: Node) -> [ListRow] {
+            var cells: [LazyCell] = []
+            node.appendCells(to: &cells)
+            return cells.map(take)
         }
         var groups: [(title: String?, footer: String?, rows: [ListRow])] = []
         var scales: [CGFloat] = []
@@ -427,11 +543,11 @@ final class ListNode: LayoutNode {
         for node in topLevel(content) {
             if let section = node as? SectionNode {
                 if !loose.isEmpty { groups.append((nil, nil, loose)); scales.append(env.textSizeFactor); loose = [] }
-                groups.append((section.title, section.footer, section.flattened.map(take)))
+                groups.append((section.title, section.footer, rowsOf(section)))
                 scales.append(section.env.textSizeFactor)
                 prominence[groups.count - 1] = section.prominent
             } else {
-                loose.append(contentsOf: node.flattened.map(take))
+                loose.append(contentsOf: rowsOf(node))
             }
         }
         if !loose.isEmpty || groups.isEmpty { groups.append((nil, nil, loose)); scales.append(env.textSizeFactor) }
@@ -530,10 +646,9 @@ extension ListController {
             guard let cell = table.cellForRow(at: path), let row = node.row(at: path) else { continue }
             configure(cell, row, node)
         }
-        var resized = false
-        for path in table.indexPathsForVisibleRows ?? [] {
-            guard let row = node.row(at: path), let before = node.measuredHeights[ObjectIdentifier(row)] else { continue }
-            if abs(tableView(table, heightForRowAt: path) - before) > 0.5 { resized = true }
+        let resized = (table.indexPathsForVisibleRows ?? []).contains { path in
+            guard let row = node.row(at: path), let before = row.tableHeight else { return false }
+            return abs(node.height(of: row) - before) > 0.5
         }
         if resized { table.beginUpdates(); table.endUpdates() }
     }
