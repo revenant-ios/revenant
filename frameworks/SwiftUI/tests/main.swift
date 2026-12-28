@@ -3760,6 +3760,10 @@ equal(apiBlurScale, UIScreen.main.scale, "the picture of a filtered view is draw
 equal(apiBlurred.filteredPicture(0)?.cgImage?.width, Int(40 * apiBlurScale), "and is that many pixels across")
 let apiBlurMiddle = apiBlurred.filteredPixel(0, at: CGPoint(x: 20 * apiBlurScale, y: 10 * apiBlurScale))
 check(apiBlurMiddle.map { $0.r > 30 && $0.b > 30 } ?? false, "and the middle of it is a mixture of the two colours", String(describing: apiBlurMiddle))
+check(apiBlurMiddle.map { abs($0.r - $0.b) < 24 } ?? false, "in equal parts, the edge being where it was", String(describing: apiBlurMiddle))
+let apiBlurAside = apiBlurred.filteredPixel(0, at: CGPoint(x: 14 * apiBlurScale, y: 10 * apiBlurScale))
+check(apiBlurAside.map { abs(Double($0.r) / Double(max(1, $0.a)) - 0.84) < 0.05 } ?? false,
+      "and a radius of 6 points away it is 84 parts of the near colour in 100, as a Gaussian of that deviation is", String(describing: apiBlurAside))
 let apiBlurEdge = apiBlurred.filteredPixel(0, at: CGPoint(x: 1 * apiBlurScale, y: 10 * apiBlurScale))
 check(apiBlurEdge.map { $0.r > 100 && $0.b < 20 } ?? false, "while the edge of it is the colour that was there, fading out", String(describing: apiBlurEdge))
 check(apiPixel(apiRed().blur(radius: 0)) == nil, "a blur of no radius changes nothing and is not drawn")
