@@ -438,7 +438,8 @@ static void shift_linkedit(uint8_t *header, uint32_t distance) {
     }
 }
 
-static uint32_t file_offset(const struct cache *cache, uint32_t address, int mapping) {
+static uint32_t file_offset(const struct cache *cache, const struct library *library, uint32_t address, int mapping) {
+    if (mapping == ADDED_TEXT) return address - library->text_address;
     return (uint32_t)(cache->mappings[mapping].file_offset + (address - cache->mappings[mapping].address));
 }
 
@@ -453,10 +454,10 @@ static void move_segments(struct cache *cache, const struct library *library, ui
                                    ? library->data_address + (sections[i].addr - library->data->vmaddr)
                                    : library->text_address + (sections[i].addr - library->text->vmaddr);
             sections[i].addr = address;
-            if (sections[i].offset) sections[i].offset = file_offset(cache, address, mapping);
+            if (sections[i].offset) sections[i].offset = file_offset(cache, library, address, mapping);
         }
         segment->vmaddr = moved(library, segment->vmaddr);
-        segment->fileoff = file_offset(cache, segment->vmaddr, mapping);
+        segment->fileoff = file_offset(cache, library, segment->vmaddr, mapping);
         if (mapping != LINKEDIT) segment->filesize = segment->vmsize;
     }
 }
@@ -471,7 +472,7 @@ static void place_library(struct cache *cache, const struct library *library) {
     move_exports(library, info, linkedit);
     if (symtab) move_symbols(library, symtab, linkedit);
     move_references(cache, library);
-    shift_linkedit(text, file_offset(cache, library->linkedit_address, LINKEDIT) - library->linkedit->fileoff);
+    shift_linkedit(text, file_offset(cache, library, library->linkedit_address, LINKEDIT) - library->linkedit->fileoff);
     struct segment_command *segment = (struct segment_command *)find_segment(text, SEG_LINKEDIT);
     segment->filesize = library->linkedit->filesize + info->export_size;
     segment->vmsize = (uint32_t)round_up(segment->filesize, PAGE_BYTES);
@@ -482,7 +483,8 @@ static void place_library(struct cache *cache, const struct library *library) {
 static void add_reexport(struct cache *cache, const struct reexport *reexport) {
     uint8_t *image = (uint8_t *)find_image(cache, reexport->system);
     if (!image) fail("%s is not in the cache", reexport->system);
-    if (!find_image(cache, reexport->library)) fail("%s was not added to the cache", reexport->library);
+    const uint8_t *library = find_image(cache, reexport->library);
+    if (!library) fail("%s was not added to the cache", reexport->library);
     struct mach_header *mach = (struct mach_header *)image;
     uint32_t end = sizeof *mach + mach->sizeofcmds, size = (uint32_t)round_up(sizeof(struct dylib_command) + strlen(reexport->library) + 1, 4);
     uint32_t base = image_address(image), room = UINT32_MAX;
@@ -494,13 +496,24 @@ static void add_reexport(struct cache *cache, const struct reexport *reexport) {
             if (sections[i].size && sections[i].addr - base < room) room = sections[i].addr - base;
     }
     if (room == UINT32_MAX || room < end || room - end < size) fail("%s has no room for one more load command", reexport->system);
-    struct dylib_command command = {LC_REEXPORT_DYLIB, size, {{sizeof command}, 2, 0x10000, 0x10000}};
+    struct dylib_command command = *(const struct dylib_command *)find_command(library, LC_ID_DYLIB);
+    command.cmd = LC_REEXPORT_DYLIB;
+    command.cmdsize = size;
+    command.dylib.name.offset = sizeof command;
     memset(image + end, 0, size);
     memcpy(image + end, &command, sizeof command);
     strcpy((char *)image + end + sizeof command, reexport->library);
     mach->ncmds++;
     mach->sizeofcmds += size;
     mach->flags &= ~(uint32_t)MH_NO_REEXPORTED_DYLIBS;
+}
+
+static void bound_linkedit(struct cache *cache, uint32_t end) {
+    for (uint32_t i = 0; i < cache->header.images_count; i++) {
+        struct segment_command *segment = (struct segment_command *)find_segment(at(cache, cache->images[i].address), SEG_LINKEDIT);
+        if (!segment || segment->vmaddr >= end || segment->vmsize <= end - segment->vmaddr) continue;
+        segment->vmsize = segment->filesize = end - segment->vmaddr;
+    }
 }
 
 static void read_slides(struct cache *cache, const struct cache_slide *slide, uint64_t size) {
@@ -623,6 +636,7 @@ static void extend(const char *input, const char *output, struct library *librar
     cache.slides = allocate(pages * (size_t)SLIDE_ENTRY);
     read_slides(&cache, (const struct cache_slide *)(source.bytes + old->slide_offset), old->slide_size);
 
+    bound_linkedit(&cache, (uint32_t)address);
     for (size_t i = 0; i < library_count; i++) place_library(&cache, &libraries[i]);
     cache.header.images_count += (uint32_t)library_count;
     for (size_t i = 0; i < library_count; i++) {
