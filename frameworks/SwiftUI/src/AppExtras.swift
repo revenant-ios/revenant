@@ -45,7 +45,7 @@ final class PasteButtonNode: LayoutNode {
         guard let paste = view as? PasteButton else { return }
         let action = paste.onPaste
         target.action = {
-            let board = UIPasteboard.general
+            let board = SystemPasteboard.current()
             var payload: [String] = []
             if let text = board.string { payload.append(text) }
             action(payload)

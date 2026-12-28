@@ -326,6 +326,7 @@ import CoreImage
         if index >= 0 && index < actions.count { actions[index]() }
     }
 
+    public static func usePasteboard(_ board: any _Pasteboard) { SystemPasteboard.current = { board } }
     public static func copiedText(_ payload: [String]) -> String { pasteboardText(payload) }
 
     public static func returnKeyBlocked(_ text: String, blocking: Bool) -> Bool {

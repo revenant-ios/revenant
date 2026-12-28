@@ -3779,6 +3779,17 @@ check((CIContext.self as AnyObject).responds(to: NSSelectorFromString("contextWi
       "and its context is made by the class method iOS 6 has")
 
 
+final class MemoryPasteboard: _Pasteboard {
+    var items: [[String: Any]] = []
+    var string: String? { get { first("text") } set { keep(newValue, as: "text") } }
+    var url: URL? { get { first("url") } set { keep(newValue, as: "url") } }
+    var image: UIImage? { get { first("image") } set { keep(newValue, as: "image") } }
+    private func first<T>(_ kind: String) -> T? { items.first?[kind] as? T }
+    private func keep(_ value: Any?, as kind: String) { items = value.map { [[kind: $0]] } ?? [] }
+}
+let testPasteboard = MemoryPasteboard()
+_Probe.usePasteboard(testPasteboard)
+
 struct CopyableCase: View {
     var body: some View { Color.red.frame(width: 40, height: 20).copyable(["alpha", "beta"]) }
 }
@@ -3788,10 +3799,7 @@ check(_Probe.shownMenu == ["Copy"], "a view that can be copied offers Copy on a 
 _Probe.pressMenuItem(0)
 equal(_Probe.copiedText(["alpha", "beta"]), "alpha\nbeta", "and what is copied is the payload, one item per line")
 equal(copyableProbe.gestureCount, 1, "and the long press is the one gesture it added")
-UIPasteboard.general.string = "written by the tests"
-equal(UIPasteboard.general.string, "written by the tests", "the pasteboard of this session keeps what is written to it")
-_Probe.pressMenuItem(0)
-equal(UIPasteboard.general.string, "alpha\nbeta", "and the copy is on the pasteboard of the release")
+equal(testPasteboard.string, "alpha\nbeta", "and the copy is on the pasteboard")
 
 struct CuttableCase: View {
     var body: some View {
@@ -3802,7 +3810,7 @@ let cuttableProbe = _Probe(CuttableCase(), width: 60, height: 60)
 cuttableProbe.send(.pressRecognized, toGesture: 0)
 check(_Probe.shownMenu == ["Cut"], "a view that can be cut offers Cut", String(describing: _Probe.shownMenu))
 _Probe.pressMenuItem(0)
-check(UIPasteboard.general.items.isEmpty, "and what is cut goes off the pasteboard", String(describing: UIPasteboard.general.items))
+check(testPasteboard.items.isEmpty, "and what is cut goes off the pasteboard", String(describing: testPasteboard.items))
 
 struct SubmitScopeCase: View {
     let scope: Bool
