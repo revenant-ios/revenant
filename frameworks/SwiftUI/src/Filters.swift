@@ -52,7 +52,11 @@ struct ColorFilter {
         if case .blur(let radius)? = last({ if case .blur = $0 { return true }; return false }), radius > 0 {
             input = passing("CIGaussianBlur", through: input, ["inputRadius": radius * image.scale]) ?? input
         }
-        guard let out = ColorFilter.context.createCGImage(input, from: extent) else { return nil }
+        let produced = input.extent.integral
+        let kept = CGRect(x: extent.minX - produced.minX, y: produced.maxY - extent.maxY,
+                          width: extent.width, height: extent.height)
+        guard let whole = ColorFilter.context.createCGImage(input, from: produced),
+              let out = whole.cropping(to: kept) else { return nil }
         return UIImage(cgImage: out, scale: image.scale, orientation: image.imageOrientation)
     }
 
