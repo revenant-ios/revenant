@@ -329,7 +329,7 @@ Read in dyld-210.2.3 ([source](https://github.com/apple-oss-distributions/dyld/t
 
 | Option | How | Cost and risk | Verdict |
 | --- | --- | --- | --- |
-| A. The system's own image re-exports revenant's library | revenant's installer writes a new shared cache from the device's cache in which each framework that has a backport carries an `LC_REEXPORT_DYLIB` of its library (`/usr/lib/revenant/<Framework>.dylib`); the original cache is kept and restored on removal | writing a valid cache for each firmware; a broken cache stops the boot, so it is proved on the emulator first and the original cache stays beside it; the cache is written with Apple's own `update_dyld_shared_cache` from the dyld sources, run as shipped, not re-implemented (to verify: that its iOS 6 launch-cache builder still builds and accepts re-exports) | **chosen**: lookup by Apple's rules, the system's export found first, every process, the cache's sharing kept |
+| A. The system's own image re-exports revenant's library | revenant's installer writes a new shared cache from the device's cache: every system image stays at its address, revenant's libraries are added to the free part of the shared region, and each framework that has a backport gets an `LC_REEXPORT_DYLIB` of its library; the original cache is kept and restored on removal | writing a valid cache for each firmware; a broken cache stops the boot, so it is proved on the emulator first and the original cache stays beside it | **chosen**: lookup by Apple's rules, the system's export found first, every process, the cache's sharing kept |
 | B. A framework at the system path overrides the cache | the `enable-dylibs-to-override-cache` flag plus an on-disk framework that re-exports the original image extracted from the cache under another path | the extracted original is not in the cache: its pages are not shared and it is loaded and bound in every process, which on the A5's 512 MB is memory and launch time; how the cache's pre-bound images behave when one of them is overridden is not known | rejected for the frameworks every process loads; kept as the fallback if A cannot be built |
 | C. `DYLD_INSERT_LIBRARIES` or MobileSubstrate | a library inserted into every process | cannot satisfy a two-level import (dyld-210.2.3 `resolveTwolevel`); would need hooking of dyld's lookup | rejected |
 | D. The application links revenant's libraries | today's model: the app names `libFoundationBackports` and its deb depends on `org.revenant.backports` | the app knows revenant | rejected by rule 6 |
@@ -338,6 +338,42 @@ Read in dyld-210.2.3 ([source](https://github.com/apple-oss-distributions/dyld/t
 With A, a lookup in Foundation finds the system's own export first and revenant's only where Foundation has none,
 so "the system's if present" is the loader's own order, with no forwarding code. On a release that has a member,
 revenant's copy of it is never bound.
+
+#### How the new cache is written
+
+The device's cache is extended, not rebuilt. Rebuilding needs each library as a separate file, and the firmware has none:
+a library taken out of the cache does not run elsewhere, because the cache's builder rewrote its code to reach other
+libraries' data by a distance that holds only inside the cache (in Foundation, a stub that reads a slot in the data of
+`libxpc.dylib`). `update_dyld_shared_cache` is not used for the same reason, and its licence, APSL, is not on the list.
+
+revenant's libraries are inside the cache, not files beside it. iOS 6's dyld gives up the cache's ready bindings for an
+image as soon as one of its dependents is outside the cache, and with it for every image above
+(`ImageLoader::recursiveLoadLibraries`). Measured on an iPhone 4S with iOS 6.1.3 on a program that loads 107 images, with
+the ready bindings turned off:
+
+| | Ready bindings used | Not used |
+| --- | --- | --- |
+| Launch | 25 ms | 125 to 127 ms, 353 ms the first time |
+| Pointers written by binding | 6 | 89,342 |
+
+What the caches of iOS 6.0 (iPod4,1) and 6.1.3 (iPhone4,1) allow, both armv7:
+
+- **Address space.** The region ends at `0x40000000`; 56.9 MB and 54.5 MB of it are free. What the libraries take is taken
+  from the range of the cache's random slide.
+- **The load command.** The public libraries have room for it after their load commands, except Accelerate, vecLib and
+  `libgcc_s.1`, which were not measured.
+- **The image table** is followed directly by the paths, so a longer table goes to the added part. dyld finds it by its
+  offset from the header, so there the offset in the file and in memory have to be equal.
+
+What dyld asks of the layout (`mapSharedCache` in dyld-210.2.3; the firmware's dyld is 212.3.2, so this is to be proved by a
+boot):
+
+- **The second mapping is the only one that is slid**, and the slide information is read from the third. So revenant's
+  writable data extends the second mapping, the link-edit data moves up behind it and stays the third, and revenant's
+  code is a fourth. Only load commands and the header hold addresses of link-edit data, so it can move.
+- **The mapping table** has to be within the first 8192 bytes; it grows into the place the image table leaves.
+- **The code signature** is the end of the file and is mapped after the last mapping. Whether the jailbroken kernel takes
+  a cache whose pages differ from it is not known yet.
 
 #### What stays of today's loading
 
