@@ -85,14 +85,10 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
     on_component(function (package, component)
         local ui = component:name() == "ui"
         local kind = ui and "swift-runtime-ui" or "swift-runtime"
-        if package:config("shared") then
-            local runtime = import("@addon.toolchain.revenant.apple.shared_runtime", {anonymous = true})
-            local layout = import("@addon.toolchain.revenant.apple.device_layout", {anonymous = true})
-            local staged = layout.within(path.join("share", "root"), layout.lib(runtime.package_name(kind, runtime.identity(package))))
-            component:add("linkdirs", path.join(package:installdir(), staged))
-        else
-            component:add("linkdirs", path.join(package:installdir(), "lib", "swift", "iphoneos"))
-        end
+        local runtime = import("@addon.toolchain.revenant.apple.shared_runtime", {anonymous = true})
+        local layout = import("@addon.toolchain.revenant.apple.device_layout", {anonymous = true})
+        local staged = layout.within(path.join("share", "root"), layout.lib(runtime.package_name(kind, runtime.identity(package))))
+        component:add("linkdirs", path.join(package:installdir(), staged))
         if not ui then
             component:add("links", "swiftCore")
         end
@@ -258,7 +254,7 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
         local includes = compat.force_includes(shims, renamed)
         local shim_library = os.isfile(path.join(shims:installdir("lib"), "libapple-compat.a")) and
                              {"-L" .. shims:installdir("lib"), "-lapple-compat"} or {}
-        local runtime_flags = table.join({"-clang-target", triple, "-availability-target-version", "26.2", "-Xfrontend", "-current-swift-runtime",
+        local runtime_flags = table.join({"-clang-target", triple, "-Xfrontend", "-current-swift-runtime",
                                           "-runtime-compatibility-version", "none",
                                           "-disable-autolinking-runtime-compatibility-dynamic-replacements",
                                           "-Xfrontend", "-disable-autolinking-runtime-compatibility-concurrency",
@@ -274,7 +270,7 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
                 system = "Darwin", builddir = path.absolute(path.join("build", name)),
                 cflags = includes, cxxflags = table.join(includes, extra.cxxflags or {}), ldflags = linked,
                 shflags = extra.shflags or {},
-                swift = {compiler = swiftc, flags = table.join(runtime_flags, extra.swiftflags or {})}})
+                swift = {compiler = swiftc, flags = table.join(runtime_flags, {"-availability-target-version", toolchain:config("sdk")}, extra.swiftflags or {})}})
         end
 
         local ninja = assert(import("lib.detect.find_tool")("ninja"), "ninja builds the Swift runtime").program
@@ -354,10 +350,9 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
         os.mkdir(module_cache)
         os.mkdir(generated)
         local overlay_sources = {}
-        local darwin_parts = package:is_arch("arm64") and {"Darwin"} or {"Darwin", "tgmath"}
-        for _, name in ipairs(darwin_parts) do
-            table.insert(overlay_sources, expand(path.join(platform_source, name .. ".swift.gyb"), path.join(generated, name .. ".swift")))
-        end
+        table.insert(overlay_sources, expand(path.join(platform_source, "Darwin.swift.gyb"), path.join(generated, "Darwin.swift")))
+        local math_sources = package:is_arch("arm64") and {} or
+                             {expand(path.join(platform_source, "tgmath.swift.gyb"), path.join(generated, "tgmath.swift"))}
         for _, name in ipairs({"Platform.swift", "TiocConstants.swift", "MachError.swift"}) do
             table.insert(overlay_sources, path.join(platform_source, name))
         end
@@ -372,10 +367,10 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
                                           "-Xfrontend", "-disable-implicit-string-processing-module-import",
                                           "-Xfrontend", "-disable-objc-attr-requires-foundation-module"}, use_ld,
                                          runtime_flags, swift.availability(source))
-        for _, foundation in ipairs({{"_DarwinFoundation1", {"POSIXErrorCode.swift", "_DarwinFoundation1.swift"}},
+        for _, foundation in ipairs({{"_DarwinFoundation1", {"POSIXErrorCode.swift", "_DarwinFoundation1.swift"}, math_sources},
                                      {"_DarwinFoundation2", {"_DarwinFoundation2.swift"}}}) do
             local name = foundation[1]
-            local foundation_sources = {}
+            local foundation_sources = table.join(foundation[3] or {})
             for _, file in ipairs(foundation[2]) do
                 table.insert(foundation_sources, path.join(darwin_overlay, name, file))
             end
@@ -441,6 +436,7 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
             local flags = table.join({"-target", triple, "-resource-dir", resources, "-I", install, "-module-name", name, "-module-cache-path", opt and opt.module_cache or module_cache,
                                       "-parse-as-library", "-swift-version", "5", "-O", "-wmo",
                                       "-Xfrontend", "-disable-implicit-string-processing-module-import",
+                                      "-Xfrontend", "-module-load-mode", "-Xfrontend", "only-serialized",
                                       "-Xcc", "-Rmodule-build", "-Xcc", "-Rmodule-import"}, use_ld,
                                      opt and opt.extra_flags or {},
                                      (opt and opt.concurrency) and {} or {"-Xfrontend", "-disable-implicit-concurrency-module-import"},
@@ -671,12 +667,6 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
                 build_overlay("Photos", {path.join(generated, "PHChange.swift"), path.join(photos, "PHProjectChangeRequest.swift")},
                               table.join(foundation_links, {"-lswiftCoreMedia", "-Xlinker", "-weak_framework", "-Xlinker", "Photos"}), nil,
                               {module_cache = photos_cache, extra_flags = lowered_cc})
-                local mediaplayer_cache = path.join(generated, "module-cache-mediaplayer")
-                os.mkdir(mediaplayer_cache)
-                local mediaplayer = path.join(uikit, "stdlib", "public", "Darwin", "MediaPlayer")
-                build_overlay("MediaPlayer", {path.join(mediaplayer, "MPMusicPlayerPlayParameters.swift")},
-                              table.join(foundation_links, {"-framework", "MediaPlayer"}), nil,
-                              {module_cache = mediaplayer_cache, extra_flags = lowered_cc})
                 local coreaudio_cache = path.join(generated, "module-cache-coreaudio")
                 os.mkdir(coreaudio_cache)
                 local coreaudio = path.join(uikit, "stdlib", "public", "Darwin", "CoreAudio")
@@ -707,6 +697,12 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
                                         path.join(revenant_overlay, "UIKit", "UIKitSymbolEffects.swift")},
                               table.join(foundation_links, {"-lswiftQuartzCore", "-lswiftSymbols", "-framework", "QuartzCore", "-framework", "UIKit"}), {initializers},
                               {module_cache = uikit_cache, extra_flags = {"-Xcc", "-ivfsoverlay", "-Xcc", lowered_headers, "-Xcc", "-I", "-Xcc", lowered_include}})
+                local mediaplayer_cache = path.join(generated, "module-cache-mediaplayer")
+                os.mkdir(mediaplayer_cache)
+                local mediaplayer = path.join(uikit, "stdlib", "public", "Darwin", "MediaPlayer")
+                build_overlay("MediaPlayer", {path.join(mediaplayer, "MPMusicPlayerPlayParameters.swift")},
+                              table.join(foundation_links, {"-framework", "MediaPlayer"}), nil,
+                              {module_cache = mediaplayer_cache, extra_flags = lowered_cc})
                 local photosui_cache = path.join(generated, "module-cache-photosui")
                 os.mkdir(photosui_cache)
                 build_overlay("PhotosUI", {path.join(revenant_overlay, "PhotosUI", "PhotosUI.swift")},
