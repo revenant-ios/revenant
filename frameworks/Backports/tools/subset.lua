@@ -34,7 +34,7 @@ function backports_subset(rows, selected)
     while #pending > 0 do
         local name = table.remove(pending)
         if not keep[name] then
-            local library = byname[name] or raise("REVENANT_BACKPORTS_LIBRARIES names %s, which is no Backports library", name)
+            local library = byname[name] or raise("the selection of Backports libraries names %s, which is no Backports library", name)
             keep[name] = true
             for _, dependency in ipairs(library.libraries) do
                 if dependency:endswith("Backports") then
