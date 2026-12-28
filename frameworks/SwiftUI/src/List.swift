@@ -367,7 +367,7 @@ final class ListController: NSObject, UITableViewDataSource, UITableViewDelegate
     }
 }
 
-final class ListNode: LayoutNode {
+final class ListNode: LayoutNode, PreparesRows {
     let controller = ListController()
     var content: Node?
     var rows: [ListRow] = []
@@ -467,6 +467,18 @@ final class ListNode: LayoutNode {
         settling = true
         defer { settling = false }
         while settleVisibleRows(table) {}
+        RowPreparation.request(for: self)
+    }
+
+    func prepareNextRow() -> Bool {
+        let table = uiView as! UITableView
+        let ahead = CGRect(x: 0, y: table.bounds.maxY, width: table.bounds.size.width, height: table.bounds.size.height)
+        guard ahead.size.width > 0, !rowsAreStale else { return false }
+        for path in table.indexPathsForRows(in: ahead) ?? [] {
+            guard let pending = unfilledRow(at: path)?.pending, let index = pending.source.index(of: pending.id) else { continue }
+            if pending.source.prepare(index, ProposedSize(width: ahead.size.width - insetWidth, height: nil), along: nil) { return true }
+        }
+        return false
     }
 
     private func settleVisibleRows(_ table: UITableView) -> Bool {

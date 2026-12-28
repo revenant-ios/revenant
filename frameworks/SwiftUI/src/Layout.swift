@@ -45,6 +45,9 @@ class LayoutNode: Node {
         sizeCache.append((proposal, stackAxis, size))
         return size
     }
+    final func knowsSize(for proposal: ProposedSize) -> Bool {
+        sizeCache.contains { $0.proposal == proposal && $0.axis == stackAxis }
+    }
     func computeSize(_ proposal: ProposedSize) -> CGSize { .zero }
     var needsLayout = true
     override func forgetLayout() {

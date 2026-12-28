@@ -6,7 +6,7 @@ enum LazyCell {
     case pending(ForEachNode, Int)
 }
 
-class LazyContainerNode: ContainerNode {
+class LazyContainerNode: ContainerNode, PreparesRows {
     let axis: Axis
     var cross: Axis { axis == .vertical ? .horizontal : .vertical }
     var spacing: CGFloat = 8
@@ -235,10 +235,23 @@ class LazyContainerNode: ContainerNode {
         if let scroll { holdAnchor(tracks, scroll) }
         shown = self.lines(in: window(in: scroll))
         placeShown(tracks.map { $0 ?? size[cross] })
+        if scroll != nil { RowPreparation.request(for: self) }
         if abs(total - reported) >= 1 {
             reported = total
             extentMoved(scroll)
         }
+    }
+
+    func prepareNextRow() -> Bool {
+        guard !cellsAreStale, !needsLayout, let scroll = scroller else { return false }
+        let visible = window(in: scroll)
+        let ahead = lines(in: visible.lowerBound..<(visible.upperBound + scroll.scrollView.bounds.size[axis]))
+        let tracks = self.tracks(uiView.bounds.size[cross])
+        for index in (shown.upperBound * trackCount)..<max(shown.upperBound * trackCount, min(ahead.upperBound * trackCount, cells.count)) {
+            guard case .pending(let source, let element) = cells[index] else { continue }
+            if source.prepare(element, proposal(tracks[index % trackCount] ?? uiView.bounds.size[cross]), along: kidAxis) { return true }
+        }
+        return false
     }
 
     private func holdAnchor(_ tracks: [CGFloat?], _ scroll: ScrollNode) {

@@ -2249,6 +2249,36 @@ lazyTable.layoutIfNeeded()
 equal(lazyList.rowCount, 499, "a removed row leaves the list")
 equal(names(of: lazyTable).contains("row 1"), true, "and the next one is still there")
 
+final class Ticker: NSObject {
+    @objc func tick() {}
+}
+func idle(_ seconds: Double) {
+    let end = Date().addingTimeInterval(seconds)
+    let timer = Timer.scheduledTimer(timeInterval: 0.02, target: Ticker(), selector: #selector(Ticker.tick), userInfo: nil, repeats: true)
+    while Date() < end { RunLoop.main.run(mode: .default, before: end) }
+    timer.invalidate()
+}
+idle(0.01)
+let aheadTally = RowTally()
+let aheadRows = _Probe(LazyRowsCase(source: RowSource(), tally: aheadTally), width: 100, height: 300)
+let aheadScroll = scroller(in: aheadRows.hostView)!
+idle(0.5)
+let aheadMade = Set(aheadTally.made)
+check(aheadMade.contains(8) && aheadMade.count < 20, "at rest a lazy stack makes the next screen of rows and no more", "\(aheadMade.count)")
+aheadScroll.contentOffset.y = 200
+equal(Set(aheadTally.made), aheadMade, "so scrolling to them makes none")
+equal(aheadTally.made.count, aheadMade.count, "nor makes one again")
+let aheadListTally = RowTally()
+let aheadList = _Probe(LazyListCase(source: RowSource(), tally: aheadListTally), width: 200, height: 300)
+let aheadTable = scroller(in: aheadList.hostView) as! UITableView
+aheadTable.layoutIfNeeded()
+idle(0.5)
+let aheadListMade = Set(aheadListTally.made)
+check(aheadListMade.contains(6) && aheadListMade.count < 16, "at rest a list makes the next screen of rows and no more", "\(aheadListMade.count)")
+aheadTable.contentOffset.y = 200
+aheadTable.layoutIfNeeded()
+equal(aheadListTally.made.count, aheadListMade.count, "so scrolling the list to them makes none")
+
 struct UnevenListCase: View {
     var body: some View {
         List {
