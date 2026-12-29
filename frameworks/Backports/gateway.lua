@@ -5,6 +5,7 @@ local FRAMEWORKS = "/System/Library/Frameworks/"
 
 local GATEWAYS = {
     {name = "System", folder = "libSystem", files = {"*.c|RevenantDispatchData.c"}, system = "/usr/lib/libSystem.B.dylib", frameworks = {}, links = {}},
+    {name = "objc", folder = "libobjc", files = {"*.c"}, system = "/usr/lib/libobjc.A.dylib", frameworks = {}, links = {"objc"}},
     {name = "CoreFoundation", folder = "CoreFoundation", files = {"*.m"}, attach = true, system = FRAMEWORKS .. "CoreFoundation.framework/CoreFoundation",
      frameworks = {"Foundation", "CoreFoundation"}, links = {"objc"}},
     {name = "Foundation", folder = "Foundation", files = {"*.m", "*.c"}, attach = true, system = FRAMEWORKS .. "Foundation.framework/Foundation",
