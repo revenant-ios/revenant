@@ -15,6 +15,12 @@ The component is [frameworks/Gateway](../../../frameworks/Gateway/README.md). Wh
 The program ends with an error and the reason when the cache has another layout, a library needs one that is not in the cache,
 a strong import is missing, or there is no room. The code signature of the original cache is copied as it is.
 
+Every page of `CACHE` is checked against the hashes in Apple's signature, and a page that is not Apple's ends the program.
+On a running system a read of the cache's data does not return what is on the disk: the kernel slides the pages in the file's
+own memory, and pages that are all zero come back with unrelated memory. The program copies the data first and then restores
+the copy, because the kernel can slide a page between a check and the copy. A page counts as restored only when its hash is
+the signed one. So the result on the device is the same, byte for byte, as from the firmware's file on the Mac.
+
 | Target | What it is |
 | --- | --- |
 | `revenant-cache` | the program for the device |
@@ -24,4 +30,4 @@ a strong import is missing, or there is no room. The code signature of the origi
 | Test | Where | What it checks |
 | --- | --- | --- |
 | `gateway_exports/lists` | host | export lists are written and looked up by the rules of iOS 6's dyld |
-| `gateway_cache/6.0`, `gateway_cache/6.1.3` | `-p iphoneos` | on the firmware's cache: no system image, byte, pointer or name changes, and every added name leads to a library that has it |
+| `gateway_cache/6.0`, `gateway_cache/6.1.3` | `-p iphoneos` | on the firmware's cache: no system image, byte, pointer or name changes, and every added name leads to a library that has it; an added library slides once and keeps its ready bindings; a cache as a running system returns it gives the same result, and one with a changed page is refused |

@@ -380,6 +380,11 @@ boot):
 - **The code signature** is the end of the file and is mapped after the last mapping. On a jailbroken iPhone 4S (6.1.3) a
   program that mapped such a cache for itself alone (`DYLD_SHARED_REGION=private`) ran revenant's code from it. The cache
   of the whole system goes through another kernel call and is not proved yet.
+- **The boot comes before the jailbreak.** `/etc/launchd.conf` starts the jailbreak of that phone, so `launchd` has mapped
+  the cache before the kernel stops enforcing signatures. By XNU's published source a changed signed page, or unsigned
+  code, then ends the process, and without `launchd` the phone does not start. So the file Apple installed is never
+  replaced. How the extended cache takes over after the jailbreak is open: a shared region lives as long as `launchd`
+  does, a process in a `chroot` gets none, and this jailbreak gives root no access to kernel memory.
 - **An added library has no rebase records.** dyld slides the second mapping as a whole and then rebases each slid image
   that still has records, so with them every pointer slides twice. Apple's cache has none in any image.
 - **An added library names its dependencies with their own timestamps.** Apple's cache has 0 everywhere and the linker
