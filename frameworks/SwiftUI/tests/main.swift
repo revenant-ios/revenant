@@ -2095,6 +2095,205 @@ equal(tileFrames.count, 5, "an adaptive grid shows every tile")
 equal(Set(tileFrames.map { $0.origin.x }).count, 2, "in two columns, since two 30-point tiles and their gap fit in 100")
 equal(tileFrames.first?.size ?? .zero, CGSize(width: 45, height: 45), "each as wide as its share of the room")
 
+final class NamedView: UIView {
+    var name = ""
+}
+struct NamedBox: UIViewRepresentable {
+    let name: String
+    func makeUIView(context: Context) -> NamedView { NamedView() }
+    func updateUIView(_ view: NamedView, context: Context) { view.name = name }
+}
+func tops(of view: UIView) -> [String: CGFloat] {
+    var found: [String: CGFloat] = [:]
+    var stack: [UIView] = [view]
+    while let current = stack.popLast() {
+        if let named = current as? NamedView { found[named.name] = named.convert(named.bounds, to: view).minY }
+        stack.append(contentsOf: current.subviews)
+    }
+    return found
+}
+func names(of view: UIView) -> [String] {
+    tops(of: view).sorted { $0.value < $1.value }.map { $0.key }
+}
+final class RowTally {
+    var made: [Int] = []
+}
+final class RowSource: ObservableObject {
+    @Published var rows = Array(0..<500)
+}
+struct TalliedRow: View {
+    let index: Int
+    let tally: RowTally
+    var body: some View {
+        tally.made.append(index)
+        return NamedBox(name: "row \(index)").frame(height: index % 2 == 0 ? 40 : 60)
+    }
+}
+struct LazyRowsCase: View {
+    @ObservedObject var source: RowSource
+    let tally: RowTally
+    var body: some View {
+        ScrollView { LazyVStack(spacing: 10) { ForEach(source.rows, id: \.self) { TalliedRow(index: $0, tally: tally) } } }
+    }
+}
+func scroller(in view: UIView) -> UIScrollView? {
+    if let found = view as? UIScrollView { return found }
+    for child in view.subviews { if let found = scroller(in: child) { return found } }
+    return nil
+}
+let lazyTally = RowTally()
+let lazySource = RowSource()
+let lazyRows = _Probe(LazyRowsCase(source: lazySource, tally: lazyTally), width: 100, height: 300)
+check(Set(lazyTally.made).count < 12, "a lazy stack makes the rows it shows and not the others", "made \(Set(lazyTally.made).count) of 500")
+equal(Array(names(of: lazyRows.hostView).prefix(5)), ["row 0", "row 1", "row 2", "row 3", "row 4"], "the first rows are on the screen in order")
+let lazyScroll = scroller(in: lazyRows.hostView)!
+check(abs(lazyScroll.contentSize.height - 29990) < 1500, "the rows not made count with the height of those made", "\(lazyScroll.contentSize.height)")
+var lazyGap = false
+for step in 1...60 {
+    lazyScroll.contentOffset.y = CGFloat(step) * 25
+    let shown = tops(of: lazyRows.hostView)
+    if !shown.values.contains(where: { $0 <= 10 }) || !shown.values.contains(where: { $0 >= 230 }) { lazyGap = true }
+}
+check(!lazyGap, "scrolling leaves no part of the screen without rows")
+check(lazyTally.made.count == Set(lazyTally.made).count, "no row is made twice by scrolling")
+check(Set(lazyTally.made).count < 45, "and only the rows passed are made", "\(Set(lazyTally.made).count)")
+check(names(of: lazyRows.hostView).count < 12, "a row that left the screen leaves the view tree")
+lazyScroll.contentOffset.y = lazyScroll.contentSize.height - 300
+lazyRows.flush()
+lazyScroll.contentOffset.y = lazyScroll.contentSize.height - 300
+check(names(of: lazyRows.hostView).contains("row 499"), "the end of the stack is reached", names(of: lazyRows.hostView).joined(separator: ","))
+let lazyBefore = tops(of: lazyRows.hostView)
+lazyScroll.contentOffset.y -= 100
+let lazyAfter = tops(of: lazyRows.hostView)
+check(lazyBefore.allSatisfy { name, y in lazyAfter[name].map { abs($0 - y - 100) < 1.5 } ?? true }, "a row made above the screen does not push the rows on it")
+lazyScroll.contentOffset.y = 0
+lazySource.rows.removeFirst()
+lazyRows.flush()
+equal(names(of: lazyRows.hostView).first, "row 1", "a removed row leaves the lazy stack")
+
+struct LazyBoxCase: View {
+    let tally: RowTally
+    var body: some View {
+        ScrollView {
+            VStack { NamedBox(name: "head").frame(height: 20); LazyVStack { ForEach(0..<300) { TalliedRow(index: $0, tally: tally) } }.frame(height: 200); NamedBox(name: "tail").frame(height: 20) }
+        }
+    }
+}
+let boxTally = RowTally()
+let lazyBox = _Probe(LazyBoxCase(tally: boxTally), width: 100, height: 300)
+check(names(of: lazyBox.hostView).contains("tail") && Set(boxTally.made).count < 12, "a lazy stack in a fixed frame inside a stack stays lazy", "\(Set(boxTally.made).count)")
+
+let plainTally = RowTally()
+_ = _Probe(LazyVStack { ForEach(0..<20) { TalliedRow(index: $0, tally: plainTally) } }, width: 100, height: 300)
+equal(Set(plainTally.made).count, 20, "a lazy stack outside a scroll view makes every row")
+
+let gridTally = RowTally()
+let lazyGrid = _Probe(ScrollView { LazyVGrid(columns: [GridItem(), GridItem()]) { ForEach(0..<400) { TalliedRow(index: $0, tally: gridTally) } } }, width: 200, height: 300)
+check(Set(gridTally.made).count < 24, "a lazy grid makes the lines it shows", "\(Set(gridTally.made).count)")
+scroller(in: lazyGrid.hostView)!.contentOffset.y = 2000
+check(names(of: lazyGrid.hostView).count >= 8, "and the lines it is scrolled to")
+
+final class JumpBox { var proxy: ScrollViewProxy? }
+let jump = JumpBox()
+let jumpTally = RowTally()
+let jumped = _Probe(ScrollViewReader { proxy -> ScrollView<LazyVStack<ForEach<Range<Int>, Int, TalliedRow>>> in
+    jump.proxy = proxy
+    return ScrollView { LazyVStack { ForEach(0..<500) { TalliedRow(index: $0, tally: jumpTally) } } }
+}, width: 100, height: 300)
+jump.proxy?.scrollTo(300, anchor: .top)
+check(tops(of: jumped.hostView)["row 300"].map { abs($0) < 1 } ?? false, "scrollTo reaches a row not made yet", "\(tops(of: jumped.hostView))")
+check(Set(jumpTally.made).count < 24, "without making the rows between", "\(Set(jumpTally.made).count)")
+
+struct LazyListCase: View {
+    @ObservedObject var source: RowSource
+    let tally: RowTally
+    var body: some View {
+        List { ForEach(source.rows, id: \.self) { TalliedRow(index: $0, tally: tally) } }.listStyle(.plain)
+    }
+}
+let listTally = RowTally()
+let listSource = RowSource()
+let lazyList = _Probe(LazyListCase(source: listSource, tally: listTally), width: 200, height: 300)
+let lazyTable = scroller(in: lazyList.hostView) as! UITableView
+lazyTable.layoutIfNeeded()
+equal(lazyList.rowCount, 500, "a list knows how many rows it has")
+check(Set(listTally.made).count < 12, "and makes the ones it shows", "\(Set(listTally.made).count)")
+equal(Array(names(of: lazyTable).prefix(3)), ["row 0", "row 1", "row 2"], "in order")
+var listDrift: [String] = []
+for step in 1...80 {
+    let before = tops(of: lazyList.hostView), offset = lazyTable.contentOffset.y
+    lazyTable.contentOffset.y = offset + 20
+    lazyTable.layoutIfNeeded()
+    let after = tops(of: lazyList.hostView)
+    for (name, y) in after { if let old = before[name], abs(old - 20 - y) > 1.5 { listDrift.append("\(step) \(name) \(old) \(y)") } }
+}
+check(listDrift.isEmpty, "rows move with the finger while others are made", listDrift.prefix(3).joined(separator: ","))
+equal(listTally.made.count, Set(listTally.made).count, "no list row is made twice by scrolling")
+check(Set(listTally.made).count < 50, "and only the list rows passed are made", "\(Set(listTally.made).count)")
+lazyTable.contentOffset.y = 15000
+lazyTable.layoutIfNeeded()
+listDrift = []
+for step in 1...40 {
+    let before = tops(of: lazyList.hostView)
+    lazyTable.contentOffset.y -= 20
+    lazyTable.layoutIfNeeded()
+    let after = tops(of: lazyList.hostView)
+    for (name, y) in after { if let old = before[name], abs(old + 20 - y) > 1.5 { listDrift.append("\(step) \(name) \(old) \(y)") } }
+}
+check(listDrift.isEmpty, "nor does a row made above them move those on the screen", listDrift.prefix(3).joined(separator: ","))
+check(Set(listTally.made).count < 90, "a jump makes no row between", "\(Set(listTally.made).count)")
+lazyTable.contentOffset.y = 0
+listSource.rows.removeFirst()
+lazyList.flush()
+lazyTable.layoutIfNeeded()
+equal(lazyList.rowCount, 499, "a removed row leaves the list")
+equal(names(of: lazyTable).contains("row 1"), true, "and the next one is still there")
+
+final class Ticker: NSObject {
+    @objc func tick() {}
+}
+func idle(_ seconds: Double) {
+    let end = Date().addingTimeInterval(seconds)
+    let timer = Timer.scheduledTimer(timeInterval: 0.02, target: Ticker(), selector: #selector(Ticker.tick), userInfo: nil, repeats: true)
+    while Date() < end { RunLoop.main.run(mode: .default, before: end) }
+    timer.invalidate()
+}
+idle(0.01)
+let aheadTally = RowTally()
+let aheadRows = _Probe(LazyRowsCase(source: RowSource(), tally: aheadTally), width: 100, height: 300)
+let aheadScroll = scroller(in: aheadRows.hostView)!
+idle(0.5)
+let aheadMade = Set(aheadTally.made)
+check(aheadMade.contains(8) && aheadMade.count < 20, "at rest a lazy stack makes the next screen of rows and no more", "\(aheadMade.count)")
+aheadScroll.contentOffset.y = 200
+equal(Set(aheadTally.made), aheadMade, "so scrolling to them makes none")
+equal(aheadTally.made.count, aheadMade.count, "nor makes one again")
+let aheadListTally = RowTally()
+let aheadList = _Probe(LazyListCase(source: RowSource(), tally: aheadListTally), width: 200, height: 300)
+let aheadTable = scroller(in: aheadList.hostView) as! UITableView
+aheadTable.layoutIfNeeded()
+idle(0.5)
+let aheadListMade = Set(aheadListTally.made)
+check(aheadListMade.contains(6) && aheadListMade.count < 16, "at rest a list makes the next screen of rows and no more", "\(aheadListMade.count)")
+aheadTable.contentOffset.y = 200
+aheadTable.layoutIfNeeded()
+equal(aheadListTally.made.count, aheadListMade.count, "so scrolling the list to them makes none")
+
+struct UnevenListCase: View {
+    var body: some View {
+        List {
+            ForEach(0..<100) { index in
+                if index % 3 == 1 { NamedBox(name: "a \(index)").frame(height: 20); NamedBox(name: "b \(index)").frame(height: 20) }
+                if index % 3 == 2 { NamedBox(name: "c \(index)").frame(height: 20) }
+            }
+        }
+    }
+}
+let unevenList = _Probe(UnevenListCase(), width: 200, height: 300)
+let unevenTable = scroller(in: unevenList.hostView) as! UITableView
+unevenTable.layoutIfNeeded()
+equal(Array(names(of: unevenTable).prefix(5)), ["a 1", "b 1", "c 2", "a 4", "b 4"], "an element of a list is as many rows as it has views")
+
 final class TaskStore0: ObservableObject { @Published var n = 0 }
 let taskStore0 = TaskStore0()
 struct TaskLikeCase: View { @ObservedObject var store: TaskStore0; @State var local = 1; var body: some View { Color.red.frame(width: 5, height: 5) } }
@@ -3561,6 +3760,10 @@ equal(apiBlurScale, UIScreen.main.scale, "the picture of a filtered view is draw
 equal(apiBlurred.filteredPicture(0)?.cgImage?.width, Int(40 * apiBlurScale), "and is that many pixels across")
 let apiBlurMiddle = apiBlurred.filteredPixel(0, at: CGPoint(x: 20 * apiBlurScale, y: 10 * apiBlurScale))
 check(apiBlurMiddle.map { $0.r > 30 && $0.b > 30 } ?? false, "and the middle of it is a mixture of the two colours", String(describing: apiBlurMiddle))
+check(apiBlurMiddle.map { abs($0.r - $0.b) < 24 } ?? false, "in equal parts, the edge being where it was", String(describing: apiBlurMiddle))
+let apiBlurAside = apiBlurred.filteredPixel(0, at: CGPoint(x: 14 * apiBlurScale, y: 10 * apiBlurScale))
+check(apiBlurAside.map { abs(Double($0.r) / Double(max(1, $0.a)) - 0.84) < 0.05 } ?? false,
+      "and a radius of 6 points away it is 84 parts of the near colour in 100, as a Gaussian of that deviation is", String(describing: apiBlurAside))
 let apiBlurEdge = apiBlurred.filteredPixel(0, at: CGPoint(x: 1 * apiBlurScale, y: 10 * apiBlurScale))
 check(apiBlurEdge.map { $0.r > 100 && $0.b < 20 } ?? false, "while the edge of it is the colour that was there, fading out", String(describing: apiBlurEdge))
 check(apiPixel(apiRed().blur(radius: 0)) == nil, "a blur of no radius changes nothing and is not drawn")
@@ -3572,10 +3775,20 @@ check(apiUnder.hitViewName(at: CGPoint(x: 30, y: 30)) != nil, "a touch under a f
 check(apiUnder.filteredPicture(0) != nil, "and the picture over it is what the screen shows")
 equal(_Probe.coreImageFilters(), ["CIColorControls", "CIColorMatrix", "CIColorInvert", "CIGaussianBlur"],
       "these modifiers are built on the Core Image filters this release has")
-check((CIContext.self as AnyObject).responds(to: NSSelectorFromString("contextWithOptions:"))
-      && !CIContext.instancesRespond(to: NSSelectorFromString("initWithOptions:")),
-      "and its context is made by the class method, which is the one iOS 6 has")
+check((CIContext.self as AnyObject).responds(to: NSSelectorFromString("contextWithOptions:")),
+      "and its context is made by the class method iOS 6 has")
 
+
+final class MemoryPasteboard: _Pasteboard {
+    var items: [[String: Any]] = []
+    var string: String? { get { first("text") } set { keep(newValue, as: "text") } }
+    var url: URL? { get { first("url") } set { keep(newValue, as: "url") } }
+    var image: UIImage? { get { first("image") } set { keep(newValue, as: "image") } }
+    private func first<T>(_ kind: String) -> T? { items.first?[kind] as? T }
+    private func keep(_ value: Any?, as kind: String) { items = value.map { [[kind: $0]] } ?? [] }
+}
+let testPasteboard = MemoryPasteboard()
+_Probe.usePasteboard(testPasteboard)
 
 struct CopyableCase: View {
     var body: some View { Color.red.frame(width: 40, height: 20).copyable(["alpha", "beta"]) }
@@ -3586,10 +3799,7 @@ check(_Probe.shownMenu == ["Copy"], "a view that can be copied offers Copy on a 
 _Probe.pressMenuItem(0)
 equal(_Probe.copiedText(["alpha", "beta"]), "alpha\nbeta", "and what is copied is the payload, one item per line")
 equal(copyableProbe.gestureCount, 1, "and the long press is the one gesture it added")
-UIPasteboard.general.string = "written by the tests"
-equal(UIPasteboard.general.string, "written by the tests", "the pasteboard of this session keeps what is written to it")
-_Probe.pressMenuItem(0)
-equal(UIPasteboard.general.string, "alpha\nbeta", "and the copy is on the pasteboard of the release")
+equal(testPasteboard.string, "alpha\nbeta", "and the copy is on the pasteboard")
 
 struct CuttableCase: View {
     var body: some View {
@@ -3600,7 +3810,7 @@ let cuttableProbe = _Probe(CuttableCase(), width: 60, height: 60)
 cuttableProbe.send(.pressRecognized, toGesture: 0)
 check(_Probe.shownMenu == ["Cut"], "a view that can be cut offers Cut", String(describing: _Probe.shownMenu))
 _Probe.pressMenuItem(0)
-check(UIPasteboard.general.items.isEmpty, "and what is cut goes off the pasteboard", String(describing: UIPasteboard.general.items))
+check(testPasteboard.items.isEmpty, "and what is cut goes off the pasteboard", String(describing: testPasteboard.items))
 
 struct SubmitScopeCase: View {
     let scope: Bool

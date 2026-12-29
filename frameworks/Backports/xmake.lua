@@ -1,7 +1,8 @@
 add_moduledirs(path.join(os.scriptdir(), "modules"))
 local component = get_config("component") or ""
-local selected_for_swiftui = component == "SwiftUI" and (os.getenv("REVENANT_BACKPORTS_LIBRARIES") or "") ~= ""
-if component ~= "" and component ~= "Backports" and component ~= "Swift" and not selected_for_swiftui then
+local SELECTED = backports_selection and backports_selection() or os.getenv("REVENANT_BACKPORTS_LIBRARIES")
+SELECTED = SELECTED ~= "" and SELECTED or nil
+if component ~= "" and component ~= "Backports" and component ~= "Swift" and not SELECTED then
     return
 end
 
@@ -18,8 +19,6 @@ local SRC = path.absolute(path.join(os.scriptdir(), "src"))
 local STD_UNEXPORTED = path.join(os.getenv("REVENANT_CACHE") or path.join(ROOT, "build"), "std_namespace.unexp")
 local STD_UNEXPORTED_WRITTEN = false
 
-local SELECTED = os.getenv("REVENANT_BACKPORTS_LIBRARIES")
-SELECTED = SELECTED ~= "" and SELECTED or nil
 includes("tools/library_list.lua")
 includes("tools/subset.lua")
 local LIBRARIES = backports_subset(backports_libraries(), SELECTED)
@@ -28,6 +27,7 @@ add_requires("toolchain@iphoneos-firmware 6.0+iPod4.1", {alias = "iphoneos-firmw
 add_requires("toolchain@iphoneos-firmware 6.1.3+iPhone4.1", {alias = "iphoneos-firmware-armv7-6.1.3", host = true})
 
 if is_plat("iphoneos") then
+    includes(path.join(ROOT, "packages", "apple_sdk.lua"))
     for _, package in ipairs(backports_requires(LIBRARIES)) do
         add_requires(package.requirement, {alias = package.name, configs = package.configs})
     end
@@ -277,7 +277,9 @@ if is_plat("iphoneos") then
                 end
                 if not skeleton_generated then
                     local started = os.mclock()
-                    os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TOOLS, "generate.lua")})
+                    local toolchain = target:toolchain("apple-ios")
+                    toolchain:load()
+                    os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TOOLS, "generate.lua")}, {envs = {REVENANT_GEN_SDK = toolchain:config("sdkdir")}})
                     print(string.format("timing: skeleton generation (generate.lua process): %.1f s", (os.mclock() - started) / 1000))
                     skeleton_generated = true
                 end

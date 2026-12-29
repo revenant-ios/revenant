@@ -291,7 +291,7 @@ still prints.
 
 ## The toolchain this port needs
 
-The engine is linked with the `ld64` package of the toolchain: ld64 956.6, built from `cctools-port`.
+The engine is linked with the `ld64` package of the toolchain: ld64 956.6.1, built from `cctools-port`.
 It supports armv7, reads `.tbd` stubs through `apple-libtapi`, and does LTO through the same LLVM.
 The compiler is any recent LLVM with the `armv7-apple-ios6.0` target. The SDK is the toolchain's
 `iphoneos-sdk` package, iOS 26.2 by default (see above). No Xcode is used.
@@ -301,7 +301,7 @@ The compiler is any recent LLVM with the `armv7-apple-ios6.0` target. The SDK is
   atom in a `__nl_symbol_ptr` section makes the linker assert, and the generator's output is the only
   source of one.
 - **Branch reach.** WebCore's `__text` is about 25 MB, and a Thumb branch reaches 16 MB. The call stubs
-  are placed after all text. ld64 956.6 inserts branch islands for the distance. `-mlong-calls` is not
+  are placed after all text. ld64 956.6.1 inserts branch islands for the distance. `-mlong-calls` is not
   used: it creates text relocations, which make `__TEXT` pages dirty at load.
 - **The `ld64` recipe.** `apple-libtapi` calls `get_darwin_linker_version`, which the vendored LLVM does
   not ship. The call is guarded, and `HOST_LINK_VERSION` is set by hand. cctools' `llvm-c/lto.h` is

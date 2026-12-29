@@ -1,7 +1,6 @@
 import UIKit
 import CoreGraphics
 #if !REV_NO_FIELD_REFLECTION
-@_spi(Reflection) import Swift
 import Observation
 #endif
 
@@ -9,8 +8,16 @@ public struct EnvironmentValues {
     var fontValue: UIFont?
     var foregroundColor: UIColor?
     var textAlignment: NSTextAlignment = .left
-    weak var host: UIViewController?
-    weak var list: ListNode?
+    private var hostLink: ControllerLink?
+    var host: UIViewController? {
+        get { hostLink?.controller }
+        set { hostLink = newValue.map { ControllerLink($0) } }
+    }
+    private var listLink: NodeLink?
+    var list: ListNode? {
+        get { listLink?.node as? ListNode }
+        set { listLink = newValue?.link }
+    }
     var listStyleGrouped = false
     var objects: [ObjectIdentifier: AnyObject] = [:]
     var values: [ObjectIdentifier: Any] = [:]
@@ -32,6 +39,7 @@ public struct EnvironmentValues {
     var searchComplete: ((String) -> Void)?
     var toggleStyle: ((ToggleStyleConfiguration) -> any View)?
     var labelStyle: ((LabelStyleConfiguration) -> any View)?
+    var textFieldStyle: ((TextField<_TextFieldStyleLabel>) -> any View)?
     var progressViewStyle: ((ProgressViewStyleConfiguration) -> any View)?
     var menuStyle: ((MenuStyleConfiguration) -> any View)?
     var styles: [ObjectIdentifier: Any] = [:]
@@ -69,12 +77,13 @@ public struct EnvironmentValues {
     var scrollAnchors: ScrollAnchors?
     var scrollClipDisabled = false
     var scrollObservers: ScrollObservers?
+    var buildsElementsOnDemand = false
     init() {}
 
     func isSame(_ other: EnvironmentValues) -> Bool {
         fontValue === other.fontValue && foregroundColor === other.foregroundColor
             && textAlignment == other.textAlignment
-            && host === other.host && listStyleGrouped == other.listStyleGrouped && stackState === other.stackState
+            && (hostLink === other.hostLink || host === other.host) && listStyleGrouped == other.listStyleGrouped && stackState === other.stackState
             && objects.count == other.objects.count
             && objects.allSatisfy { key, value in other.objects[key] === value }
             && sameValues(values, other.values) && animation == other.animation
@@ -92,26 +101,43 @@ class Node {
     var viewType: Any.Type = Never.self
     var env = EnvironmentValues()
     var lastReconciledView: (any View)?
-    weak var parent: Node?
-    var flattened: [LayoutNode] { [] }
+    private var parentLink: NodeLink?
+    final var parent: Node? {
+        get { parentLink?.node }
+        set { parentLink = newValue?.link }
+    }
+    private var ownLink: NodeLink?
+    final var link: NodeLink {
+        if let ownLink { return ownLink }
+        let made = NodeLink(self)
+        ownLink = made
+        return made
+    }
+    deinit { ownLink?.sever() }
+    var inlineChildren: [Node] { [] }
+    var builtInlineChildren: [Node] { inlineChildren }
+    var flattened: [LayoutNode] { inlineChildren.flatMap { $0.flattened } }
+    func appendCells(to cells: inout [LazyCell]) {
+        for child in inlineChildren { child.appendCells(to: &cells) }
+    }
+    func dropBuiltLayout() {
+        for child in builtInlineChildren { child.dropBuiltLayout() }
+    }
     func update(_ view: any View, _ env: EnvironmentValues) {
         self.env = env
         invalidateLayout()
     }
     func invalidateLayout() {
-        needsMount = true
-        (self as? LayoutNode)?.dropSizeCache()
-        for node in flattened {
-            node.dropSizeCache()
-            node.needsMount = true
-        }
+        forgetLayout()
+        dropBuiltLayout()
         var node = parent
         while let current = node {
-            (current as? LayoutNode)?.dropSizeCache()
-            current.needsMount = true
+            current.forgetLayout()
             node = current.parent
         }
     }
+    func forgetLayout() { needsMount = true }
+    func forgetChildren() {}
     var needsMount = true
     final func mount() {
         guard needsMount else { return }
@@ -126,7 +152,16 @@ class Node {
     }
     var disposableChildren: [Node] { [] }
     var childNodes: [Node] { disposableChildren }
-    func adopt(_ node: Node) -> Node { node.parent = self; return node }
+    final func adopt(_ node: Node) -> Node {
+        guard node.parent !== self else { return node }
+        node.parent = self
+        var ancestor: Node? = self
+        while let current = ancestor {
+            current.forgetChildren()
+            ancestor = current.parent
+        }
+        return node
+    }
     var depth: Int { var d = 0; var p = parent; while let q = p { d += 1; p = q.parent }; return d }
     func isDescendant(of other: Node) -> Bool { var p = parent; while let q = p { if q === other { return true }; p = q.parent }; return false }
 }
@@ -155,7 +190,7 @@ final class GroupNode: Node {
         super.init()
         children.forEach { $0.parent = self }
     }
-    override var flattened: [LayoutNode] { children.flatMap { $0.flattened } }
+    override var inlineChildren: [Node] { children }
     override var disposableChildren: [Node] { children }
     var branch: Bool?
     override func update(_ view: any View, _ env: EnvironmentValues) {
@@ -199,7 +234,7 @@ final class CompositeNode: Node {
         super.init()
         viewType = type(of: view)
     }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         let unchanged = env.isSame(self.env) && viewsEqual(self.view, view)
@@ -229,9 +264,12 @@ final class CompositeNode: Node {
         return evaluateBody(view)
 #else
         guard Self.tracksObservation else { return evaluateBody(view) }
-        return withObservationTracking({ evaluateBody(view) }, onChange: { [weak self] in
-            guard let self, !self.disposed else { return }
-            if Thread.isMainThread { self.invalidate() } else { DispatchQueue.main.async { self.invalidate() } }
+        return withObservationTracking({ evaluateBody(view) }, onChange: { [link] in
+            let changed = {
+                guard let node = link.composite, !node.disposed else { return }
+                node.invalidate()
+            }
+            if Thread.isMainThread { changed() } else { DispatchQueue.main.async(execute: changed) }
         })
 #endif
     }
@@ -303,9 +341,36 @@ func propertyFields(_ type: Any.Type, sample: Any? = nil) -> [PropertyField] {
     return fields
 }
 
+struct RuntimeFieldMetadata {
+    var name: UnsafePointer<CChar>? = nil
+    var freeFunc: (@convention(c) (UnsafePointer<CChar>?) -> Void)? = nil
+    var isStrong = false
+    var isVar = false
+}
+
+@_silgen_name("swift_reflectionMirror_recursiveCount")
+func runtimeRecursiveCount(_: Any.Type) -> Int
+
+@_silgen_name("swift_reflectionMirror_recursiveChildOffset")
+func runtimeChildOffset(_: Any.Type, index: Int) -> Int
+
+@_silgen_name("swift_reflectionMirror_recursiveChildMetadata")
+func runtimeChildMetadata(_: Any.Type, index: Int, fieldMetadata: UnsafeMutablePointer<RuntimeFieldMetadata>) -> Any.Type
+
+func forEachRuntimeField(of type: Any.Type, _ body: (Int, Any.Type) -> Bool) -> Bool {
+    for index in 0..<runtimeRecursiveCount(type) {
+        let offset = runtimeChildOffset(type, index: index)
+        var field = RuntimeFieldMetadata()
+        let childType = runtimeChildMetadata(type, index: index, fieldMetadata: &field)
+        defer { field.freeFunc?(field.name) }
+        if !body(offset, childType) { return false }
+    }
+    return true
+}
+
 func runtimeFields(_ type: Any.Type) -> [PropertyField] {
     var fields: [PropertyField] = []
-    _ = _forEachField(of: type) { _, offset, fieldType, _ in
+    _ = forEachRuntimeField(of: type) { offset, fieldType in
         if let field = classifyField(fieldType, offset) { fields.append(field) }
         return true
     }
@@ -322,7 +387,7 @@ enum FieldReflection {
 
     static func selfCheck() -> Bool {
         var seen: [(Int, Any.Type)] = []
-        _ = _forEachField(of: Sample.self) { _, offset, type, _ in seen.append((offset, type)); return true }
+        _ = forEachRuntimeField(of: Sample.self) { offset, type in seen.append((offset, type)); return true }
         let expected: [(Int?, Any.Type)] = [
             (MemoryLayout<Sample>.offset(of: \Sample.flag), UInt8.self), (MemoryLayout<Sample>.offset(of: \Sample.number), Int.self),
             (MemoryLayout<Sample>.offset(of: \Sample.real), Double.self), (MemoryLayout<Sample>.offset(of: \Sample.pair), (UInt8, Int16).self),

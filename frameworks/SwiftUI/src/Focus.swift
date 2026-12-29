@@ -3,7 +3,11 @@ import CoreGraphics
 
 final class FocusStorage<Value: Hashable> {
     var value: Value
-    weak var node: CompositeNode?
+    var link: NodeLink?
+    var node: CompositeNode? {
+        get { link?.composite }
+        set { link = newValue?.link }
+    }
     init(_ value: Value) { self.value = value }
 }
 
