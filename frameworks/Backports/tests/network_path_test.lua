@@ -48,6 +48,13 @@ function main()
     swiftc(table.join({"-D", "REVENANT_BACKPORT"}, backport_files(), {paths, "-o", backport}))
     same("path monitor", comparable_paths(output(host)), comparable_paths(output(backport)))
 
+    local addresses = path.join(programs, "addresses", "main.swift")
+    local address_host = path.join(out, "addresses-host")
+    local address_backport = path.join(out, "addresses-backport")
+    swiftc({addresses, "-o", address_host})
+    swiftc(table.join({"-D", "REVENANT_BACKPORT"}, backport_files(), {addresses, "-o", address_backport}))
+    same("address text", output(address_host), output(address_backport))
+
     local async = path.join(programs, "asyncpath", "main.swift")
     local async_host = path.join(out, "async-host")
     local async_backport = path.join(out, "async-backport")
