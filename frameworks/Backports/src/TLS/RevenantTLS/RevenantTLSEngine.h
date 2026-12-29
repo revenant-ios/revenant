@@ -43,6 +43,7 @@ REVENANT_TLS_EXPORT bool RevenantTLSEngineIsEstablished(const RevenantTLSEngine 
 REVENANT_TLS_EXPORT bool RevenantTLSEngineWantsWrite(const RevenantTLSEngine *engine);
 REVENANT_TLS_EXPORT uint16_t RevenantTLSEngineNegotiatedVersion(const RevenantTLSEngine *engine);
 REVENANT_TLS_EXPORT uint16_t RevenantTLSEngineNegotiatedCipherSuite(const RevenantTLSEngine *engine);
+REVENANT_TLS_EXPORT size_t RevenantTLSEngineBufferedReadSize(const RevenantTLSEngine *engine);
 REVENANT_TLS_EXPORT const uint8_t *RevenantTLSEngineNegotiatedProtocol(const RevenantTLSEngine *engine,
                                                                        size_t *length);
 REVENANT_TLS_EXPORT const uint8_t *RevenantTLSEngineOCSPResponse(const RevenantTLSEngine *engine, size_t *length);
