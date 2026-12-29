@@ -352,16 +352,20 @@ UIKit. The tool computes that set from the programs it is given and refuses a fr
 Foundation and UIKit, and nothing in it serves libSystem or CoreFoundation: a missing CoreFoundation function stays
 missing. If the jailbreak fails on a boot, every process that loads an edited framework is ended.
 
-Two things about it are not solved:
+Two things follow from the library being a file beside the cache:
 
-- **Order of initialisation.** dyld starts a re-exported library before the framework that names it, so what the gateway
-  library runs at load runs before Foundation is ready. On the emulator a `+load` that makes a file URL throws, and 52
-  of the 83 programs of the system abort. The library has to run its set-up only after Foundation has started.
-- **Launch time.** The gateway library is a file, outside the cache, so dyld gives up the cache's ready bindings for
-  Foundation and every image above it. A program that links UIKit and Foundation and returns from `main`, on an iPhone 4S
-  with iOS 6.1.3, launches in 35 ms with the cache as it is and in 100 ms with the edited one, warm, five runs of each
-  (`DYLD_PRINT_STATISTICS`, both caches mapped privately). The gateway library was empty, so this is the price of the
-  edit alone.
+- **Order of initialisation.** dyld starts a re-exported library before the framework that names it, so a gateway
+  library runs nothing at load. Its set-up waits for dyld to report the framework initialised
+  (`frameworks/Backports/src/setup.h`). With that the whole system on the emulator with iOS 6.1.3 starts the same 83
+  programs with the same exit statuses as on the untouched cache, and a program that knows only Apple's Foundation gets
+  the added classes and methods, on the emulator and on an iPhone 4S.
+- **Launch time.** dyld gives up the cache's ready bindings for Foundation and every image above it. A program that
+  links UIKit and Foundation and returns from `main`, on that iPhone 4S, launches in 35 ms with the cache as it is, in
+  100 ms with an edit naming an empty library and in 127 ms naming the Foundation library, warm
+  (`DYLD_PRINT_STATISTICS`, the caches mapped privately).
+
+Not solved: how the edited cache takes the place of Apple's on the phone without leaving it unable to boot, and what a
+failed jailbreak does with it.
 
 #### How the new cache is written
 
