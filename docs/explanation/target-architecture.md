@@ -772,3 +772,16 @@ The transition, in order:
    changes.
 4. Its deb is installed on a device with revenant installed. When it runs, `~/.revenant/store` is removed.
 
+
+#### Decisions taken without asking, and what is deferred
+
+Per the owner's standing instruction in this branch's work ("work without pauses", "decide yourself, don't ask"),
+forks in this work are decided here rather than asked about, and recorded:
+
+- **No unattended recurring trigger (a `paseo` heartbeat) was created for this work.** The request for one arrived
+  only through another agent's relay of what the owner is said to want, never from the owner directly in this
+  conversation. Standing up an indefinite, unattended process is a structural decision outside the scope of "continue
+  the current task without pausing"; it is deferred until the owner asks for it directly.
+- **Deferred, pending the owner present with DFU ready:** replacing the system shared cache on the real iPhone 4S, or
+  any other step whose failure needs a DFU restore. Nothing in this file is done on the device beyond what a restart
+  undoes.
