@@ -26,6 +26,9 @@ package("swift-crypto")
 
     on_install("iphoneos", function (package)
         local swift = import("@addon.toolchain.revenant.apple.swift", {anonymous = true})
+        local function compat_src(...)
+            return path.join(path.translate(path.join(package:scriptdir(), "..", "..", "..")), "frameworks", "AppleCompat", "src", "apple-compat", ...)
+        end
         local toolchain = assert(package:toolchains(), "swift-crypto is built with the apple-ios toolchain")[1]
         toolchain:load()
         local runtime = assert(package:dep("swift-runtime"), "swift-crypto is compiled against revenant@swift-runtime")
@@ -99,13 +102,13 @@ package("swift-crypto")
             os.vrunv(toolchain:tool("cc"), table.join(common, kcpflags, {"-c", file, "-o", path.join(objects, "kcp_" .. path.filename(file) .. ".o")}))
         end
         os.vrunv(toolchain:tool("cc"), table.join(common, {"-Os", "-Wall", "-fvisibility=hidden",
-                 "-I", path.join(compat:installdir("include")), "-c", import("@addon.toolchain.revenant.data", {anonymous = true}).src("apple-compat", "src", "memset_s.c"),
+                 "-I", path.join(compat:installdir("include")), "-c", compat_src("src", "memset_s.c"),
                  "-o", path.join(objects, "memset_s.o")}))
         os.vrunv(toolchain:tool("cc"), table.join(common, {"-Os", "-Wall", "-fvisibility=hidden", "-c",
-                 import("@addon.toolchain.revenant.data", {anonymous = true}).src("apple-compat", "src", "objc_opt_self.c"),
+                 compat_src("src", "objc_opt_self.c"),
                  "-o", path.join(objects, "objc_opt_self.o")}))
         os.vrunv(toolchain:tool("cc"), table.join(common, {"-Os", "-Wall", "-fvisibility=hidden", "-c",
-                 import("@addon.toolchain.revenant.data", {anonymous = true}).src("apple-compat", "src", "objc_allocWithZone.c"),
+                 compat_src("src", "objc_allocWithZone.c"),
                  "-o", path.join(objects, "objc_allocWithZone.o")}))
 
         if evolution then
