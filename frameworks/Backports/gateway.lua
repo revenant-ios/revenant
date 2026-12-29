@@ -9,7 +9,10 @@ local GATEWAYS = {
     {name = "CoreFoundation", folder = "CoreFoundation", files = {"*.m"}, attach = true, system = FRAMEWORKS .. "CoreFoundation.framework/CoreFoundation",
      frameworks = {"Foundation", "CoreFoundation"}, links = {"objc"}},
     {name = "Foundation", folder = "Foundation", files = {"*.m", "*.c"}, attach = true, system = FRAMEWORKS .. "Foundation.framework/Foundation",
-     frameworks = {"Foundation", "CoreFoundation", "SystemConfiguration", "CFNetwork"}, links = {"objc", "icucore", "sqlite3"}}
+     frameworks = {"Foundation", "CoreFoundation", "SystemConfiguration", "CFNetwork"}, links = {"objc", "icucore", "sqlite3"}},
+    {name = "UIKit", folder = "UIKit", files = {"*.m", "*.c"}, extra = {path.join(SRC, "libSystem", "RevenantVibration.m")}, attach = true,
+     system = FRAMEWORKS .. "UIKit.framework/UIKit",
+     frameworks = {"UIKit", "Foundation", "CFNetwork", "CoreGraphics", "QuartzCore", "MobileCoreServices", "ImageIO", "CoreLocation", "CoreText", "AudioToolbox"}, links = {"objc"}}
 }
 
 for _, gateway in ipairs(GATEWAYS) do
@@ -25,6 +28,9 @@ for _, gateway in ipairs(GATEWAYS) do
         add_mflags(FLAGS, "-fobjc-arc", {force = true})
         for _, pattern in ipairs(gateway.files) do
             add_files(path.join(SRC, gateway.folder, pattern))
+        end
+        for _, file in ipairs(gateway.extra or {}) do
+            add_files(file)
         end
         if gateway.attach then
             add_files(path.join(SRC, "attach.c"), path.join(SRC, "setup.c"))

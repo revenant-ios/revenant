@@ -9,6 +9,11 @@ static const double RevenantBackdropClearRadius = 4.0;
 
 static const CGFloat RevenantBackdropMinimumSide = 100.0;
 
+#ifdef REVENANT_GATEWAY
+@interface CABackdropLayer : CALayer
+@end
+#endif
+
 REVENANT_ALIAS_STATE(CABackdropLayer, CALayer,
     double _revenantScale;
     BOOL _revenantDisabled;
