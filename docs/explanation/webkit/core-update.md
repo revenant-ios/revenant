@@ -13,10 +13,11 @@ page says what the port changes, and what an update has to keep.
   lists them. Commit 5 also carries the device's runtime tuning.
 - **WebKitLegacy.** The WebKit1 API. Upstream keeps it but does not build it for iOS.
   The port reinstates it and adds the build plumbing.
-- **bmalloc.** The allocator's iOS 6 variant, self-contained.
 - **WebCore and the platform layer.** The adaptations to a 2012 system: the CoreGraphics,
   CoreText and AVFoundation calls that iOS 6 lacks, the 512 MB memory policy, the networking
   and storage, and the WebGL backend on EAGL.
+- **The allocator.** `USE_SYSTEM_MALLOC` is ON: the port does not carry bmalloc, it turns it off.
+  See [engine-configuration.md](engine-configuration.md).
 
 ## Two kinds of change
 
