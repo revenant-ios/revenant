@@ -1,6 +1,7 @@
 #include "../revenant_impl.h"
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#include "../setup.h"
 
 NSNotificationName const BACKPORT_IMPL(NSCalendarDayChangedNotification) = @"NSCalendarDayChangedNotification";
 
@@ -120,7 +121,7 @@ static id revenant_observe_block(id self, SEL _cmd, NSString *name, id object, N
     return token;
 }
 
-__attribute__((constructor)) static void revenant_calendar_day_install(void)
+REVENANT_SETUP(start, revenant_calendar_day_install)
 {
     Method observe = class_getInstanceMethod([NSNotificationCenter class], @selector(addObserver:selector:name:object:));
     Method observe_block = class_getInstanceMethod([NSNotificationCenter class], @selector(addObserverForName:object:queue:usingBlock:));

@@ -3,6 +3,7 @@
 #include <stdatomic.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
+#include "../setup.h"
 
 #pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"
 
@@ -87,7 +88,7 @@ static NSHTTPCookieStorage *revenant_shared_cookie_storage(id self, SEL _cmd)
     return storage;
 }
 
-__attribute__((constructor)) static void revenant_cookie_ledger_install(void)
+REVENANT_SETUP(start, revenant_cookie_ledger_install)
 {
     Method shared = class_getClassMethod([NSHTTPCookieStorage class], @selector(sharedHTTPCookieStorage));
     revenant_shared_storage = (NSHTTPCookieStorage *(*)(id, SEL))method_getImplementation(shared);

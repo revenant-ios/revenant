@@ -5,6 +5,7 @@
 #include <math.h>
 #include <stdlib.h>
 #import "../revenant_alias.h"
+#include "../setup.h"
 
 NSData *revenant_sorted_keys_data(id object, NSUInteger options, NSError **error);
 
@@ -1063,7 +1064,7 @@ static void revenant_json_wrap(SEL selector, IMP wrapper, IMP *original)
         *original = system;
 }
 
-__attribute__((constructor)) static void revenant_json_options_install(void)
+REVENANT_SETUP(start, revenant_json_options_install)
 {
     revenant_json_wrap(@selector(dataWithJSONObject:options:error:), (IMP)revenant_json_data_with_json_object, &revenant_json_original_data);
     revenant_json_wrap(@selector(writeJSONObject:toStream:options:error:), (IMP)revenant_json_write_with_stream, &revenant_json_original_write);

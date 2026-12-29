@@ -19,14 +19,14 @@ for _, gateway in ipairs(GATEWAYS) do
         add_rules("revenant::apple-ios")
         set_optimize("smallest")
         set_symbols("none")
-        add_defines("REVENANT_GATEWAY")
+        add_defines("REVENANT_GATEWAY", "REVENANT_SYSTEM_IMAGE=\"" .. gateway.system .. "\"")
         add_cflags(FLAGS, "-fno-strict-aliasing", {force = true})
         add_mflags(FLAGS, "-fobjc-arc", {force = true})
         for _, pattern in ipairs(gateway.files) do
             add_files(path.join(SRC, gateway.folder, pattern))
         end
         if gateway.attach then
-            add_files(path.join(SRC, "attach.c"))
+            add_files(path.join(SRC, "attach.c"), path.join(SRC, "setup.c"))
             add_shflags("-Wl,-rename_section,__DATA,__objc_catlist,__DATA,__port_catlist", {force = true})
         end
         add_deps("RevenantRelease")

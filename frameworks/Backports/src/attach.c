@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "revenant_alias.h"
+#include "setup.h"
 
 #ifdef __LP64__
 typedef struct mach_header_64 revenant_header;
@@ -333,7 +334,7 @@ static void revenant_adopt_declarations(Class release, Class proxy)
     free(properties);
 }
 
-__attribute__((constructor)) static void revenant_backports_attach(void)
+REVENANT_SETUP(attach, revenant_backports_attach)
 {
     unsigned long size;
     const struct revenant_category *const *categories = (const struct revenant_category *const *)revenant_section(&__dso_handle, revenant_slide(), "__DATA", "__port_catlist", &size);

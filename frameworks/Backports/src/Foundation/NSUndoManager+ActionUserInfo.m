@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#include "../setup.h"
 
 #pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"
 
@@ -168,12 +169,7 @@ static void revenant_removeAllActionsWithTarget(NSUndoManager *self, SEL selecto
     nativeRemoveAllActionsWithTarget(self, selector, target);
 }
 
-@interface RevenantUndoManagerInstaller18 : NSObject
-@end
-
-@implementation RevenantUndoManagerInstaller18
-
-+ (void)load
+REVENANT_SETUP(load, revenant_install_undo_user_info)
 {
     if ([NSUndoManager instancesRespondToSelector:@selector(setActionUserInfoValue:forKey:)])
         return;
@@ -216,8 +212,6 @@ static void revenant_removeAllActionsWithTarget(NSUndoManager *self, SEL selecto
         method_setImplementation(method, (IMP)revenant_removeAllActionsWithTarget);
     }
 }
-
-@end
 
 @implementation NSUndoManager (RevenantActionUserInfo18)
 

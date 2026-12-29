@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#include "../setup.h"
 
 typedef id (^RevenantUserInfoValueProvider)(NSError *error, NSErrorUserInfoKey key);
 
@@ -123,16 +124,9 @@ void revenant_install_user_info_value_provider(Class cls)
     }
 }
 
-@interface RevenantErrorProviderInstaller : NSObject
-@end
-
-@implementation RevenantErrorProviderInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_install_error_provider)
 {
     if ([NSError respondsToSelector:@selector(setUserInfoValueProviderForDomain:provider:)])
         return;
     revenant_install_user_info_value_provider([NSError class]);
 }
-
-@end

@@ -4,6 +4,7 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
+#include "../setup.h"
 
 NSURLResourceKey const BACKPORT_IMPL(NSURLContentTypeKey) = @"NSURLContentTypeKey";
 NSURLResourceKey const BACKPORT_IMPL(NSURLFileContentIdentifierKey) = @"NSURLFileContentIdentifierKey";
@@ -40,12 +41,7 @@ id revenant_resource_value(NSString *path, NSString *key)
     return nil;
 }
 
-@interface RevenantResourceKeysInstaller : NSObject
-@end
-
-@implementation RevenantResourceKeysInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_install_resource_keys)
 {
     id known = nil;
     if ([[NSURL fileURLWithPath:@"/"] getResourceValue:&known forKey:@"NSURLIsSparseKey" error:NULL] && known)
@@ -95,5 +91,3 @@ id revenant_resource_value(NSString *path, NSString *key)
         }), method_getTypeEncoding(manyMethod));
     }
 }
-
-@end
