@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <mach-o/dyld.h>
@@ -126,7 +127,7 @@ static void RevenantQueueReassertCustomActions(const struct mach_header *header,
     });
 }
 
-__attribute__((constructor)) static void RevenantArmCustomActions(void)
+REVENANT_SETUP(start, RevenantArmCustomActions)
 {
     RevenantCustomActionsGetter = class_getMethodImplementation([NSObject class], @selector(accessibilityCustomActions));
     RevenantCustomActionsSetter = class_getMethodImplementation([NSObject class], @selector(setAccessibilityCustomActions:));

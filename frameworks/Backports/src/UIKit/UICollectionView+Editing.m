@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantLists.h"
 #import <objc/runtime.h>
 
@@ -25,7 +26,7 @@ static void revenant_collection_set_editing(UICollectionView *view, BOOL editing
     }
 }
 
-__attribute__((constructor)) static void revenant_install_collection_editing(void)
+REVENANT_SETUP(start, revenant_install_collection_editing)
 {
     if ([[[UIDevice currentDevice] systemVersion] compare:@"14.0" options:NSNumericSearch] != NSOrderedAscending)
         return;

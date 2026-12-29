@@ -1,3 +1,4 @@
+#include "../setup.h"
 #include "../revenant_impl.h"
 #import "RevenantUTType.h"
 
@@ -15,7 +16,7 @@ UTType *BACKPORT_IMPL(UTTypeGeoJSON);
 
 UTType *BACKPORT_IMPL(UTTypeLinkPresentationMetadata);
 
-__attribute__((constructor)) static void revenant_uttype_catalog_18(void)
+REVENANT_SETUP(start, revenant_uttype_catalog_18)
 {
     BACKPORT_IMPL(UTTypeCSS) = [UTType typeWithIdentifier:@"public.css"];
     BACKPORT_IMPL(UTTypeHEICS) = [UTType typeWithIdentifier:@"public.heics"];

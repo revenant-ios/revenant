@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <dispatch/dispatch.h>
@@ -14,7 +15,7 @@ static void RevenantScreenshotTaken(CFNotificationCenterRef center, void *observ
     });
 }
 
-__attribute__((constructor)) static void RevenantScreenshotObserve(void) {
+REVENANT_SETUP(start, RevenantScreenshotObserve) {
     NSString *name = [@"org.revenant.screenshot." stringByAppendingString:RevenantScreenshotApplicationName()];
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, RevenantScreenshotTaken,
                                     (__bridge CFStringRef)name, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);

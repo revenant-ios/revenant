@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantCASpringAnimation.h"
 #import "RevenantSpringKeyframes.h"
 #import "RevenantSpringSolver.h"
@@ -276,7 +277,7 @@ static IMP revenant_spring_override(Class cls, SEL selector, IMP replacement)
     return previous;
 }
 
-__attribute__((constructor)) static void revenant_spring_install(void)
+REVENANT_SETUP(start, revenant_spring_install)
 {
     Class system = objc_getClass("CASpringAnimation");
     if (system && !revenant_original_copy) {
