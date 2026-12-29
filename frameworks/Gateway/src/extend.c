@@ -26,6 +26,9 @@ struct library {
 struct reexport {
     const char *system;
     const char *library;
+    uint8_t *exports;
+    size_t exports_size;
+    uint32_t exports_address;
 };
 
 struct cache {
@@ -480,11 +483,60 @@ static void place_library(struct cache *cache, const struct library *library) {
     ((struct mach_header *)text)->flags |= MH_DYLIB_IN_CACHE;
 }
 
+static const struct library *library_named(const struct library *libraries, size_t count, const char *name) {
+    for (size_t i = 0; i < count; i++)
+        if (!strcmp(libraries[i].name, name)) return &libraries[i];
+    fail("%s is not among the added libraries", name);
+}
+
+static uint64_t dependency_count(const uint8_t *header) {
+    uint64_t count = 0;
+    for EACH_COMMAND (command, header) count += is_dependency(command->cmd);
+    return count;
+}
+
+static struct exports reachable_exports(const uint8_t *trie, size_t size) {
+    struct exports all = read_exports(trie, size), kept = {0};
+    for (size_t i = 0; i < all.count; i++) {
+        struct export entry;
+        bool repeated = kept.count && !strcmp(kept.entries[kept.count - 1].name, all.entries[i].name);
+        if (repeated || !find_export(trie, size, all.entries[i].name, &entry)) {
+            free(all.entries[i].name);
+            continue;
+        }
+        entry.name = all.entries[i].name;
+        kept.entries = grow(kept.entries, kept.count, sizeof entry);
+        kept.entries[kept.count++] = entry;
+    }
+    free(all.entries);
+    return kept;
+}
+
+static void join_exports(struct cache *cache, struct reexport *reexport, const struct library *library) {
+    const uint8_t *image = find_image(cache, reexport->system);
+    if (!image) fail("%s is not in the cache", reexport->system);
+    const struct dyld_info_command *info = dyld_info(image), *added_info = dyld_info(library->bytes);
+    if (!info) fail("%s has no compressed link-edit data", reexport->system);
+    struct exports exports = reachable_exports(cache->file.bytes + info->export_off, info->export_size);
+    struct exports added = read_exports(library->bytes + added_info->export_off, added_info->export_size);
+    uint64_t ordinal = dependency_count(image) + 1;
+    for (size_t i = 0; i < added.count; i++) {
+        uint32_t address;
+        if (resolve(cache, image, added.entries[i].name, 0, &address)) continue;
+        exports.entries = grow(exports.entries, exports.count, sizeof *exports.entries);
+        exports.entries[exports.count++] =
+            (struct export){added.entries[i].name, EXPORT_SYMBOL_FLAGS_REEXPORT, 0, ordinal, ""};
+        added.entries[i].name = NULL;
+    }
+    sort_exports(exports);
+    reexport->exports = write_exports(exports, &reexport->exports_size);
+    free_exports(exports);
+    free_exports(added);
+}
+
 static void add_reexport(struct cache *cache, const struct reexport *reexport) {
     uint8_t *image = (uint8_t *)find_image(cache, reexport->system);
-    if (!image) fail("%s is not in the cache", reexport->system);
     const uint8_t *library = find_image(cache, reexport->library);
-    if (!library) fail("%s was not added to the cache", reexport->library);
     struct mach_header *mach = (struct mach_header *)image;
     uint32_t end = sizeof *mach + mach->sizeofcmds, size = (uint32_t)round_up(sizeof(struct dylib_command) + strlen(reexport->library) + 1, 4);
     uint32_t base = image_address(image), room = UINT32_MAX;
@@ -497,7 +549,7 @@ static void add_reexport(struct cache *cache, const struct reexport *reexport) {
     }
     if (room == UINT32_MAX || room < end || room - end < size) fail("%s has no room for one more load command", reexport->system);
     struct dylib_command command = *(const struct dylib_command *)find_command(library, LC_ID_DYLIB);
-    command.cmd = LC_REEXPORT_DYLIB;
+    command.cmd = LC_LOAD_UPWARD_DYLIB;
     command.cmdsize = size;
     command.dylib.name.offset = sizeof command;
     memset(image + end, 0, size);
@@ -505,7 +557,10 @@ static void add_reexport(struct cache *cache, const struct reexport *reexport) {
     strcpy((char *)image + end + sizeof command, reexport->library);
     mach->ncmds++;
     mach->sizeofcmds += size;
-    mach->flags &= ~(uint32_t)MH_NO_REEXPORTED_DYLIBS;
+    memcpy(at(cache, reexport->exports_address), reexport->exports, reexport->exports_size);
+    struct dyld_info_command *info = (struct dyld_info_command *)dyld_info(image);
+    info->export_off = (uint32_t)(cache->mappings[LINKEDIT].file_offset + (reexport->exports_address - cache->mappings[LINKEDIT].address));
+    info->export_size = (uint32_t)reexport->exports_size;
 }
 
 static void bound_linkedit(struct cache *cache, uint32_t end) {
@@ -573,7 +628,7 @@ static void check_cache(struct file file, const struct cache_header *header, con
 }
 
 static void extend(const char *input, const char *output, struct library *libraries, size_t library_count,
-                   const struct reexport *reexports, size_t reexport_count) {
+                   struct reexport *reexports, size_t reexport_count) {
     struct file source = open_file(input);
     const struct cache_header *old = (const struct cache_header *)source.bytes;
     const struct cache_mapping *was = (const struct cache_mapping *)(source.bytes + sizeof *old);
@@ -583,11 +638,15 @@ static void extend(const char *input, const char *output, struct library *librar
         text += round_up(libraries[i].text->vmsize, PAGE_BYTES);
         data += round_up(libraries[i].data->vmsize, PAGE_BYTES);
     }
-    struct cache cache = {.header = *old};
+    struct cache cache = {.file = source, .header = *old, .images = (const struct cache_image *)(source.bytes + old->images_offset)};
+    memcpy(cache.mappings, was, old->mapping_count * sizeof *was);
+    for (size_t i = 0; i < reexport_count; i++) {
+        for (size_t j = 0; j < i; j++)
+            if (!strcmp(reexports[i].system, reexports[j].system)) fail("%s is given two libraries", reexports[i].system);
+        join_exports(&cache, &reexports[i], library_named(libraries, library_count, reexports[i].library));
+    }
     const struct cache_mapping *was_last = &was[LINKEDIT];
     uint64_t address = was_last->address + was_last->size, rest_was = was_last->file_offset + was_last->size;
-    cache.mappings[TEXT] = was[TEXT];
-    cache.mappings[DATA] = was[DATA];
     cache.mappings[DATA].size = address + data - was[DATA].address;
     cache.mappings[LINKEDIT] = (struct cache_mapping){address + data, 0, rest_was + data, VM_PROT_READ, VM_PROT_READ};
     uint32_t text_address = 0, data_address = (uint32_t)address;
@@ -598,6 +657,10 @@ static void extend(const char *input, const char *output, struct library *librar
         text_address += (uint32_t)round_up(libraries[i].text->vmsize, PAGE_BYTES);
         data_address += (uint32_t)round_up(libraries[i].data->vmsize, PAGE_BYTES);
         linkedit += round_up(libraries[i].linkedit->filesize + moved_exports_limit(&libraries[i]), PAGE_BYTES);
+    }
+    for (size_t i = 0; i < reexport_count; i++) {
+        reexports[i].exports_address = (uint32_t)(cache.mappings[LINKEDIT].address + linkedit);
+        linkedit += round_up(reexports[i].exports_size, sizeof(uint64_t));
     }
     uint64_t images_at = linkedit;
     linkedit += (old->images_count + library_count) * sizeof(struct cache_image);
@@ -639,6 +702,7 @@ static void extend(const char *input, const char *output, struct library *librar
     bound_linkedit(&cache, (uint32_t)address);
     for (size_t i = 0; i < library_count; i++) place_library(&cache, &libraries[i]);
     cache.header.images_count += (uint32_t)library_count;
+    for (size_t i = 0; i < reexport_count; i++) add_reexport(&cache, &reexports[i]);
     for (size_t i = 0; i < library_count; i++) {
         const uint8_t *image = at(&cache, libraries[i].text_address);
         const struct dyld_info_command *info = dyld_info(libraries[i].bytes);
@@ -646,11 +710,11 @@ static void extend(const char *input, const char *output, struct library *librar
         bind_all(&cache, &libraries[i], image, info->bind_off, info->bind_size, false);
         bind_all(&cache, &libraries[i], image, info->lazy_bind_off, info->lazy_bind_size, true);
     }
-    for (size_t i = 0; i < reexport_count; i++) add_reexport(&cache, &reexports[i]);
     cache.header.slide_offset = cache.mappings[LINKEDIT].file_offset + slide_at;
     cache.header.slide_size = write_slides(&cache, pages, added + slide_at);
     memcpy(cache.file.bytes, &cache.header, sizeof cache.header);
     memcpy(cache.file.bytes + sizeof cache.header, cache.mappings, sizeof cache.mappings);
+    for (size_t i = 0; i < reexport_count; i++) free(reexports[i].exports);
     free(cache.slides);
     close_file(cache.file);
 }
@@ -664,7 +728,7 @@ int main(int count, char **arguments) {
         char *separator = strchr(arguments[i], '=');
         if (separator) {
             *separator = 0;
-            reexports[reexport_count++] = (struct reexport){arguments[i], separator + 1};
+            reexports[reexport_count++] = (struct reexport){.system = arguments[i], .library = separator + 1};
         } else {
             libraries[library_count++] = open_library(arguments[i]);
         }

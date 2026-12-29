@@ -96,10 +96,14 @@ static int by_name(const void *left, const void *right) {
     return strcmp(((const struct export *)left)->name, ((const struct export *)right)->name);
 }
 
+void sort_exports(struct exports exports) {
+    if (exports.count) qsort(exports.entries, exports.count, sizeof *exports.entries, by_name);
+}
+
 struct exports read_exports(const uint8_t *trie, size_t size) {
     struct exports exports = {0};
     if (size) collect(trie, size, 0, "", 0, 0, &exports);
-    if (exports.count) qsort(exports.entries, exports.count, sizeof *exports.entries, by_name);
+    sort_exports(exports);
     return exports;
 }
 

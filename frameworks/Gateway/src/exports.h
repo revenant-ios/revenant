@@ -20,6 +20,7 @@ struct exports {
 
 bool find_export(const uint8_t *trie, size_t size, const char *name, struct export *found);
 struct exports read_exports(const uint8_t *trie, size_t size);
+void sort_exports(struct exports exports);
 uint8_t *write_exports(struct exports exports, size_t *size);
 void free_exports(struct exports exports);
 
