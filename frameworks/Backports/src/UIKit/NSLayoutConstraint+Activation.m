@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -87,11 +88,6 @@ static UIView *revenant_holder(UIView *ancestor)
 - (UIView *)revenant_view;
 @end
 
-@interface RevenantConstraintGuideItems : NSObject
-@end
-
-@implementation RevenantConstraintGuideItems
-
 static id revenant_backing(id item)
 {
     return [item isKindOfClass:[UILayoutGuide class]] ? [(UILayoutGuide *)item revenant_view] : item;
@@ -105,7 +101,7 @@ static void revenant_swap_constructor(SEL selector, IMP (^make)(IMP original))
     class_replaceMethod(object_getClass([NSLayoutConstraint class]), selector, make(method_getImplementation(method)), method_getTypeEncoding(method));
 }
 
-+ (void)load
+REVENANT_SETUP(load, revenant_install_constraint_guide_items)
 {
     revenant_swap_constructor(@selector(constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:), ^IMP(IMP original) {
         SEL selector = @selector(constraintWithItem:attribute:relatedBy:toItem:attribute:multiplier:constant:);
@@ -155,4 +151,3 @@ static void revenant_swap_constructor(SEL selector, IMP (^make)(IMP original))
     });
 }
 
-@end
