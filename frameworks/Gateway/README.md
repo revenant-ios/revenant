@@ -1,10 +1,12 @@
 # Gateway
 
 Makes a system framework answer for what iOS 6 lacks, so that an application needs to know nothing of revenant.
-`revenant-cache` writes a new shared cache from the device's own, with revenant's libraries in it.
+`revenant-reexport` writes a copy of the device's shared cache in which a framework's own header gains a reexport
+of one of revenant's libraries, so the framework answers for names it does not itself define.
 
-- `src/`: the program: `extend.c` lays out and writes the cache, `exports.c` reads and writes export lists,
-  `original.c` checks the device's cache against its signature and restores it, `slides.c` reads the slide information.
-- `tests/`: the export list test, and the check of a new cache against the original.
+- `src/`: the program. `reexport.c` finds a framework's header, its zero padding and its set of pre-jailbreak early
+  images, and writes the reexport there; `support.c` holds what both the device and host builds share.
+- `tests/`: the check that a reexported cache keeps the original byte for byte apart from the reexporting framework's
+  own header, and that a framework loaded before the jailbreak is refused.
 
 The reference is in [docs/reference/gateway](../../docs/reference/gateway/README.md).

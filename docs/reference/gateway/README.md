@@ -1,33 +1,39 @@
 # Gateway
 
-The component is [frameworks/Gateway](../../../frameworks/Gateway/README.md). Why it exists and what the new cache looks like:
-[the gateway](../../explanation/target-architecture.md#the-gateway).
+The component is [frameworks/Gateway](../../../frameworks/Gateway/README.md). Why it exists and what a reexported
+framework looks like: [the gateway](../../explanation/target-architecture.md#the-gateway).
 
-    revenant-cache CACHE NEW_CACHE LIBRARY... [SYSTEM_LIBRARY=LIBRARY_NAME]...
+    revenant-reexport CACHE NEW_CACHE IMAGE=DYLIB... PROGRAM_BEFORE_JAILBREAK...
 
 | Argument | What it is |
 | --- | --- |
 | `CACHE` | the armv7 shared cache of the device; it is only read |
 | `NEW_CACHE` | the cache to write; the file must not exist |
-| `LIBRARY` | a library to add. Its install name is a system path, so that `ld64` records how to move its data away from its code (`LC_SEGMENT_SPLIT_INFO`) |
-| `SYSTEM_LIBRARY=LIBRARY_NAME` | the install name of a system library and of the added library that completes it; one for each system library |
+| `IMAGE=DYLIB` | the install name of a framework in the cache, and the install name of the on-disk library it should reexport; one for each framework |
+| `PROGRAM_BEFORE_JAILBREAK` | the full path, inside the cache's own root, of a program that `launchd` runs before the jailbreak turns off code-signing enforcement; at least one is required |
 
-The program ends with an error and the reason when the cache has another layout, a library needs one that is not in the cache,
-a strong import is missing, or there is no room. The code signature of the original cache is copied as it is.
+For each `PROGRAM_BEFORE_JAILBREAK`, the program walks its `LC_LOAD_DYLIB`/`LC_LOAD_WEAK_DYLIB`/`LC_REEXPORT_DYLIB`/
+`LC_LOAD_UPWARD_DYLIB` load commands into the cache and back out again, marking every image this reaches as an early
+image. `IMAGE=DYLIB` for an early image is refused: a changed page of an image `launchd` loads before the jailbreak
+can stop the boot, since the kernel enforces that page's signature before anything can turn enforcement off.
 
-Every page of `CACHE` is checked against the hashes in Apple's signature, and a page that is not Apple's ends the program.
-On a running system a read of the cache's data does not return what is on the disk: the kernel slides the pages in the file's
-own memory, and pages that are all zero come back with unrelated memory. The program copies the data first and then restores
-the copy, because the kernel can slide a page between a check and the copy. A page counts as restored only when its hash is
-the signed one. So the result on the device is the same, byte for byte, as from the firmware's file on the Mac.
+For an image that is not early, the program finds its Mach-O header inside the cache, requires enough zero bytes
+right after its existing load commands, and writes one `LC_REEXPORT_DYLIB` command there naming `DYLIB`. Nothing
+else in the cache moves: no segment grows, no image's link-edit data shifts, and every other image keeps its exact
+bytes — the program itself verifies this for every early image's header page before it exits, and the whole copy is
+otherwise identical to `CACHE` outside the headers it was asked to change.
 
 | Target | What it is |
 | --- | --- |
-| `revenant-cache` | the program for the device |
-| `revenant-cache-host` | the same program for the Mac |
-| `SystemGateway`, `CoreFoundationGateway`, `FoundationGateway` | the libraries, declared in `frameworks/Backports/gateway.lua` |
+| `revenant-reexport` | the program for the device |
+| `reexport-host` | the same program for the Mac |
+| `FoundationGateway`, `UIKitGateway` | the libraries actually reexported, declared in `frameworks/Backports/gateway.lua` |
 
 | Test | Where | What it checks |
 | --- | --- | --- |
-| `gateway_exports/lists` | host | export lists are written and looked up by the rules of iOS 6's dyld |
-| `gateway_cache/6.0`, `gateway_cache/6.1.3` | `-p iphoneos` | on the firmware's cache: no system image, byte, pointer or name changes, and every added name leads to a library that has it; an added library slides once and keeps its ready bindings; a cache as a running system returns it gives the same result, and one with a changed page is refused |
+| `gateway_reexport/6.0`, `gateway_reexport/6.1.3` | host | on the firmware's cache: the written copy is the same size as the original; reexporting `CoreFoundation`, an early image, is refused |
+
+`CoreFoundation` and `libSystem` cannot be reexported this way: `launchd` loads them before the jailbreak can act, so
+any change to their header pages risks the boot. `frameworks/Backports/gateway.lua` builds a `CoreFoundationGateway`
+and a `SystemGateway` library as well, but nothing reexports them into a cache; they exist for a future gateway that
+does not depend on editing the shared cache before the jailbreak runs.

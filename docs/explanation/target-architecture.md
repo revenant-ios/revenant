@@ -367,84 +367,16 @@ Two things follow from the library being a file beside the cache:
 Not solved: how the edited cache takes the place of Apple's on the phone without leaving it unable to boot, and what a
 failed jailbreak does with it.
 
-#### How the new cache is written
-
-The device's cache is extended, not rebuilt. Rebuilding needs each library as a separate file, and the firmware has none:
-a library taken out of the cache does not run elsewhere, because the cache's builder rewrote its code to reach other
-libraries' data by a distance that holds only inside the cache (in Foundation, a stub that reads a slot in the data of
-`libxpc.dylib`). `update_dyld_shared_cache` is not used for the same reason, and its licence, APSL, is not on the list.
-
-revenant's libraries are inside the cache, not files beside it. iOS 6's dyld gives up the cache's ready bindings for an
-image as soon as one of its dependents is outside the cache, and with it for every image above
-(`ImageLoader::recursiveLoadLibraries`). Measured on an iPhone 4S with iOS 6.1.3 on a program that loads 107 images, with
-the ready bindings turned off:
-
-| | Ready bindings used | Not used |
-| --- | --- | --- |
-| Launch | 25 ms | 125 to 127 ms, 353 ms the first time |
-| Pointers written by binding | 6 | 89,342 |
-
-What the caches of iOS 6.0 (iPod4,1) and 6.1.3 (iPhone4,1) allow, both armv7:
-
-- **Address space.** dyld picks the random slide from what is left below `0x3E000000` after the last read-only mapping,
-  the signature included (`pickCacheSlide`), and a cache that ends above it gets a slide that does not fit. Free below it
-  are 23.8 MB and 21.3 MB, and what the libraries take is taken from the range of the slide. So the cache holds only the
-  libraries that a system framework re-exports and what those depend on; a framework the release does not have at all
-  stays a file at its system path, since no system image depends on it.
-- **The load command** that names revenant's library. The public libraries have room for it after their load commands, except Accelerate, vecLib and
-  `libgcc_s.1`, which were not measured.
-- **The image table** is followed directly by the paths, so a longer table goes to the added part. dyld finds it by its
-  offset from the header, so there the offset in the file and in memory have to be equal.
-
-What dyld asks of the layout (`mapSharedCache` in dyld-210.2.3; the firmware's dyld is 212.3.2, so this is to be proved by a
-boot):
-
-- **The second mapping is the only one that is slid**, and the slide information is read from the third. Nothing of the old
-  cache can move, the old third mapping included: it begins with read-only segments that code reaches at their address,
-  as CoreFoundation's Unicode tables. So the second mapping grows over the old third one and revenant's writable data
-  follows it, the new third holds revenant's link-edit data and the slide information, and revenant's code is a fourth.
-  The old read-only part becomes writable for a process, which then gets its own copy of a page it writes.
-- **The mapping table** has to be within the first 8192 bytes; it grows into the place the image table leaves.
-- **The code signature** is the end of the file and is mapped after the last mapping. On a jailbroken iPhone 4S (6.1.3) a
-  program that mapped such a cache for itself alone (`DYLD_SHARED_REGION=private`) ran revenant's code from it. The cache
-  of the whole system goes through another kernel call and is not proved yet.
-- **The boot comes before the jailbreak.** `/etc/launchd.conf` starts the jailbreak of that phone, so `launchd` has mapped
-  the cache before the kernel stops enforcing signatures. By XNU's published source a changed signed page, or unsigned
-  code, then ends the process, and without `launchd` the phone does not start. So the file Apple installed is never
-  replaced. How the extended cache takes over after the jailbreak is open: a shared region lives as long as `launchd`
-  does, a process in a `chroot` gets none, and this jailbreak gives root no access to kernel memory.
-- **An added library has no rebase records.** dyld slides the second mapping as a whole and then rebases each slid image
-  that still has records, so with them every pointer slides twice. Apple's cache has none in any image.
-- **An added library names its dependencies with their own timestamps.** Apple's cache has 0 everywhere and the linker
-  writes 2. When they differ, dyld binds the library again in every program: 88 bindings instead of 8 in `/bin/date`.
-
-#### How a system framework names what revenant adds
-
-The framework's export list is written again with one entry for each added name. The entry says "in library N"
-(`EXPORT_SYMBOL_FLAGS_REEXPORT`), and N is a new load command, `LC_LOAD_UPWARD_DYLIB`, which loads
-`/usr/lib/revenant/lib<Name>Gateway.dylib`. A name that the framework, or a library it re-exports, already has gets no
-entry, so the system's own always wins.
-
-An `LC_REEXPORT_DYLIB` does the lookup as well and is not used, because of the order of the initialisers. revenant's library
-needs the framework and the framework needs revenant's library. dyld starts the libraries an image needs before the image,
-so with a re-export revenant's library started before Foundation and libSystem did: `launchd` stopped in `malloc`, then
-`launchctl` in the Objective-C runtime. An upward library starts right after the image that names it
-(`ImageLoader::recursiveInitialization`), which is what Apple has the command for.
-
-What this asks of a gateway library:
+#### What a gateway library must do
 
 - It links Apple's SDK names only, and exports only names that the SDK's framework has
   (`frameworks/Backports/tools/gateway_exports.lua`).
-- Its classes carry their public names. No class has a proxy or a copy registered at run time: the release is known to lack
-  the class when the library is made for it.
-- **Its start changes the Objective-C tables and nothing else.** It runs in every process, `launchd` and `configd` with it.
-  The cookie ledger read the shared cookie storage at start; in `configd` that asked `configd` for the network settings, and
-  the boot stopped with every daemon waiting for it. State, observers and timers begin at the first use of the feature.
-
-Proved on the emulator with iOS 6.1.3 (iPhone4,1) and the libraries of libSystem, CoreFoundation and Foundation: a program
-that links only Apple's Foundation gets the added functions, classes, a subclass of an added class and added methods. The
-whole system starts the same 83 programs as on the original cache, with no crash. On iOS 6.0 (iPod4,1) the program gives the
-same answers. Not proved: a real device, where the cache's signature is the open question, and the libraries' launch time.
+- Its classes carry their public names. No class has a proxy or a copy registered at run time: the release is known to
+  lack the class when the library is made for it.
+- **Its start changes the Objective-C tables and nothing else.** State, observers and timers begin at the first use of
+  the feature, and only after dyld reports the reexporting framework itself initialised (`frameworks/Backports/src/setup.h`,
+  `frameworks/Backports/src/attach.c`): a gateway library's own `+load` ran before Foundation's own set-up once, and
+  stopped the boot in `malloc`.
 
 #### What stays of today's loading
 
