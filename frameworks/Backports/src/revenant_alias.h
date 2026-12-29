@@ -10,7 +10,7 @@ struct revenant_alias {
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 
-#ifdef REVENANT_HOST_BUILD
+#if defined(REVENANT_HOST_BUILD) || defined(REVENANT_GATEWAY)
 #define REVENANT_ALIAS_CLASS(Name) Name
 #define REVENANT_ALIAS_SELF(Name) (__bridge const void *)self
 #define REVENANT_ALIAS_RELEASE(Name) self
@@ -89,6 +89,20 @@ static inline IMP revenant_alias_wrap_class_method(Class system, const char *pro
 #define REVENANT_ALIAS_WRAP(Name, selector, wrapper) \
     revenant_alias_wrap_class_method(objc_getClass(#Name), "Revenant" #Name, selector, wrapper)
 
+#ifdef REVENANT_GATEWAY
+#define REVENANT_ALIAS_STATE(Name, Super, ...) \
+    @interface Name () { __VA_ARGS__ } \
+    @end \
+    _Pragma("clang diagnostic push") \
+    _Pragma("clang diagnostic ignored \"-Wincomplete-implementation\"") \
+    _Pragma("clang diagnostic ignored \"-Wprotocol\"") \
+    _Pragma("clang diagnostic ignored \"-Wobjc-property-implementation\"") \
+    @implementation Name \
+    @end \
+    _Pragma("clang diagnostic pop")
+#define REVENANT_ALIAS_DECLARED_STATE(Name, Super, ...) REVENANT_ALIAS_STATE(Name, Super, )
+#else
+#define REVENANT_ALIAS_DECLARED_STATE(Name, Super, ...) REVENANT_ALIAS_STATE(Name, Super, __VA_ARGS__)
 #define REVENANT_ALIAS_STATE(Name, Super, ...)                                                                               \
     REVENANT_ALIAS_DECLARE(Name) \
                                                                                                                    \
@@ -204,6 +218,8 @@ static inline IMP revenant_alias_wrap_class_method(Class system, const char *pro
     @end                                                                                                           \
                                                                                                                    \
     REVENANT_ALIAS_LINKAGE(Name) \
+
+#endif
 
 #define REVENANT_ALIAS_OF(Name, Super) REVENANT_ALIAS_STATE(Name, Super, )
 #define REVENANT_ALIAS(Name) REVENANT_ALIAS_OF(Name, NSObject)

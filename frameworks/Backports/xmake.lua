@@ -324,6 +324,10 @@ if is_plat("iphoneos") then
     end
 end
 
+if is_plat("iphoneos") and not SELECTED then
+    includes("gateway.lua")
+end
+
 if not is_plat("iphoneos") and is_arch("arm64", "x86_64") then
     add_requires("revenant@zxing-cpp v3.1.1", {alias = "zxing-cpp"})
     add_requires("revenant@tesseract 5.5.3", {alias = "tesseract"})
