@@ -377,8 +377,13 @@ boot):
   follows it, the new third holds revenant's link-edit data and the slide information, and revenant's code is a fourth.
   The old read-only part becomes writable for a process, which then gets its own copy of a page it writes.
 - **The mapping table** has to be within the first 8192 bytes; it grows into the place the image table leaves.
-- **The code signature** is the end of the file and is mapped after the last mapping. Whether the jailbroken kernel takes
-  a cache whose pages differ from it is not known yet.
+- **The code signature** is the end of the file and is mapped after the last mapping. On a jailbroken iPhone 4S (6.1.3) a
+  program that mapped such a cache for itself alone (`DYLD_SHARED_REGION=private`) ran revenant's code from it. The cache
+  of the whole system goes through another kernel call and is not proved yet.
+- **An added library has no rebase records.** dyld slides the second mapping as a whole and then rebases each slid image
+  that still has records, so with them every pointer slides twice. Apple's cache has none in any image.
+- **An added library names its dependencies with their own timestamps.** Apple's cache has 0 everywhere and the linker
+  writes 2. When they differ, dyld binds the library again in every program: 88 bindings instead of 8 in `/bin/date`.
 
 #### How a system framework names what revenant adds
 
