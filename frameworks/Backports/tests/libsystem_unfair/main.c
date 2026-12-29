@@ -239,6 +239,14 @@ static void burn_milliseconds(unsigned milliseconds)
         sink++;
 }
 
+static void burn_cpu_milliseconds(unsigned milliseconds)
+{
+    clock_t start = clock();
+    volatile uint64_t sink = 0;
+    while ((uint64_t)(clock() - start) * 1000ull / CLOCKS_PER_SEC < milliseconds)
+        sink++;
+}
+
 static uint64_t difference(uint64_t first, uint64_t second)
 {
     return first > second ? first - second : second - first;
@@ -260,10 +268,16 @@ static void check_clocks(void)
         clockid_t identifier = CLOCKS[index].identifier;
         const char *name = CLOCKS[index].name;
         int cpu = identifier == CLOCK_IDENTIFIER_PROCESS_CPUTIME || identifier == CLOCK_IDENTIFIER_THREAD_CPUTIME;
-        burn_milliseconds(cpu ? 60 : 1);
+        if (cpu)
+            burn_cpu_milliseconds(60);
+        else
+            burn_milliseconds(1);
         uint64_t first = CANDIDATE_NSEC(identifier);
         sleep_milliseconds(30);
-        burn_milliseconds(cpu ? 60 : 1);
+        if (cpu)
+            burn_cpu_milliseconds(60);
+        else
+            burn_milliseconds(1);
         uint64_t second = CANDIDATE_NSEC(identifier);
         snprintf(label, sizeof label, "%s answers and does not run backwards", name);
         require(first != 0 && second >= first, label);
