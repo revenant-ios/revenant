@@ -377,11 +377,15 @@ local function run_shots(arguments)
 end
 
 local function shots(arguments)
-    local ok, problem = pcall(run_shots, arguments)
+    local problem
+    try {
+        function () run_shots(arguments) end,
+        catch { function (errors) problem = errors end }
+    }
     local device, settings = phone()
     lock(device, settings)
-    if not ok then
-        error(problem, 0)
+    if problem then
+        raise(problem)
     end
 end
 
