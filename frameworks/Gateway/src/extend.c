@@ -169,6 +169,15 @@ static const uint8_t *find_image(struct cache *cache, const char *name) {
     return NULL;
 }
 
+static void match_dependencies(struct cache *cache, uint8_t *image) {
+    for EACH_COMMAND (command, image) {
+        if (!is_dependency(command->cmd)) continue;
+        const uint8_t *source = find_image(cache, dylib_name(command));
+        const struct dylib_command *identity = source ? find_command(source, LC_ID_DYLIB) : NULL;
+        if (identity) ((struct dylib_command *)command)->dylib.timestamp = identity->dylib.timestamp;
+    }
+}
+
 static uint32_t image_address(const uint8_t *image) { return find_segment(image, SEG_TEXT)->vmaddr; }
 
 static bool resolve(struct cache *cache, const uint8_t *image, const char *name, unsigned depth, uint32_t *address) {
@@ -429,7 +438,7 @@ static void shift_linkedit(uint8_t *header, uint32_t distance) {
             shift(&symtab->locreloff, distance);
         } else if (command->cmd == LC_DYLD_INFO || command->cmd == LC_DYLD_INFO_ONLY) {
             struct dyld_info_command *info = (struct dyld_info_command *)command;
-            shift(&info->rebase_off, distance);
+            info->rebase_off = info->rebase_size = 0;
             shift(&info->bind_off, distance);
             shift(&info->weak_bind_off, distance);
             shift(&info->lazy_bind_off, distance);
@@ -704,8 +713,9 @@ static void extend(const char *input, const char *output, struct library *librar
     cache.header.images_count += (uint32_t)library_count;
     for (size_t i = 0; i < reexport_count; i++) add_reexport(&cache, &reexports[i]);
     for (size_t i = 0; i < library_count; i++) {
-        const uint8_t *image = at(&cache, libraries[i].text_address);
+        uint8_t *image = at(&cache, libraries[i].text_address);
         const struct dyld_info_command *info = dyld_info(libraries[i].bytes);
+        match_dependencies(&cache, image);
         rebase_all(&cache, &libraries[i]);
         bind_all(&cache, &libraries[i], image, info->bind_off, info->bind_size, false);
         bind_all(&cache, &libraries[i], image, info->lazy_bind_off, info->lazy_bind_size, true);

@@ -64,12 +64,14 @@ static const struct dyld_info_command *info_of(const uint8_t *image) {
     return NULL;
 }
 
+static bool is_dependency(uint32_t kind) {
+    return kind == LC_LOAD_DYLIB || kind == LC_LOAD_WEAK_DYLIB || kind == LC_REEXPORT_DYLIB || kind == LC_LOAD_UPWARD_DYLIB;
+}
+
 static const char *upward_library(const uint8_t *image, uint64_t ordinal) {
     const struct load_command *command = commands_of(image);
     for (uint32_t i = 0; i < ((const struct mach_header *)image)->ncmds; i++, command = command_after(command)) {
-        bool dependency = command->cmd == LC_LOAD_DYLIB || command->cmd == LC_LOAD_WEAK_DYLIB || command->cmd == LC_REEXPORT_DYLIB ||
-                          command->cmd == LC_LOAD_UPWARD_DYLIB;
-        if (!dependency || --ordinal) continue;
+        if (!is_dependency(command->cmd) || --ordinal) continue;
         return command->cmd == LC_LOAD_UPWARD_DYLIB ? (const char *)command + ((const struct dylib_command *)command)->dylib.name.offset : NULL;
     }
     return NULL;
@@ -125,6 +127,28 @@ static void names_stay(const struct cache *old, const struct cache *new) {
     }
 }
 
+static uint32_t identity_timestamp(const uint8_t *image) {
+    const struct load_command *command = commands_of(image);
+    for (uint32_t i = 0; i < ((const struct mach_header *)image)->ncmds; i++, command = command_after(command))
+        if (command->cmd == LC_ID_DYLIB) return ((const struct dylib_command *)command)->dylib.timestamp;
+    fail("an image has no install name");
+}
+
+static void added_images_are_ready(const struct cache *old, const struct cache *new) {
+    for (uint32_t i = old->header->images_count; i < new->header->images_count; i++) {
+        const uint8_t *image = at(new, new->images[i].address);
+        if (info_of(image)->rebase_size) fail("%s would slide twice", path_of(new, i));
+        const struct load_command *command = commands_of(image);
+        for (uint32_t j = 0; j < ((const struct mach_header *)image)->ncmds; j++, command = command_after(command)) {
+            if (!is_dependency(command->cmd)) continue;
+            const struct dylib *dylib = &((const struct dylib_command *)command)->dylib;
+            const char *name = (const char *)command + dylib->name.offset;
+            if (dylib->timestamp != identity_timestamp(image_named(new, name)))
+                fail("%s would be bound again in every program: it expects another %s", path_of(new, i), name);
+        }
+    }
+}
+
 static void library_answers(const struct cache *cache, const char *system, const char *library) {
     const uint8_t *image = image_named(cache, system), *added = image_named(cache, library);
     const struct dyld_info_command *info = info_of(image), *added_info = info_of(added);
@@ -151,6 +175,7 @@ int main(int count, char **arguments) {
     slides_stay(&old, &new);
     contents_stay(&old, &new);
     names_stay(&old, &new);
+    added_images_are_ready(&old, &new);
     for (int i = 3; i < count; i++) {
         char *separator = strchr(arguments[i], '=');
         if (!separator) fail("%s names no library", arguments[i]);
