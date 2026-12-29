@@ -1,5 +1,7 @@
 #include "exports.h"
 #include "format.h"
+#include "original.h"
+#include "slides.h"
 #include "support.h"
 
 #include <mach-o/fat.h>
@@ -12,7 +14,6 @@
 #include <string.h>
 
 enum { TEXT, DATA, LINKEDIT, ADDED_TEXT, MAPPINGS };
-enum { SLIDE_WORDS = PAGE_BYTES / 4, SLIDE_ENTRY = SLIDE_WORDS / 8 };
 static const uint64_t READ_ONLY_END = 0x3E000000;
 
 struct library {
@@ -580,18 +581,6 @@ static void bound_linkedit(struct cache *cache, uint32_t end) {
     }
 }
 
-static void read_slides(struct cache *cache, const struct cache_slide *slide, uint64_t size) {
-    const uint16_t *pages = (const uint16_t *)((const uint8_t *)slide + slide->pages_offset);
-    const uint8_t *entries = (const uint8_t *)slide + slide->entries_offset;
-    if (slide->version != 1 || slide->entries_size != SLIDE_ENTRY || slide->pages_offset + slide->pages_count * 2ull > size ||
-        slide->entries_offset + slide->entries_count * (uint64_t)SLIDE_ENTRY > size)
-        fail("the slide information of the cache is of another kind");
-    for (uint32_t i = 0; i < slide->pages_count; i++) {
-        if (pages[i] >= slide->entries_count) fail("the slide information of the cache is broken");
-        memcpy(cache->slides + i * SLIDE_ENTRY, entries + pages[i] * SLIDE_ENTRY, SLIDE_ENTRY);
-    }
-}
-
 static uint32_t hash_entry(const uint8_t *entry) {
     uint32_t hash = 2166136261u;
     for (int i = 0; i < SLIDE_ENTRY; i++) hash = (hash ^ entry[i]) * 16777619u;
@@ -638,7 +627,7 @@ static void check_cache(struct file file, const struct cache_header *header, con
 
 static void extend(const char *input, const char *output, struct library *libraries, size_t library_count,
                    struct reexport *reexports, size_t reexport_count) {
-    struct file source = open_file(input);
+    struct file source = open_original(input);
     const struct cache_header *old = (const struct cache_header *)source.bytes;
     const struct cache_mapping *was = (const struct cache_mapping *)(source.bytes + sizeof *old);
     check_cache(source, old, was);
@@ -689,6 +678,7 @@ static void extend(const char *input, const char *output, struct library *librar
 
     cache.file = create_file(output, (size_t)(rest_at + rest));
     memcpy(cache.file.bytes, source.bytes, (size_t)rest_was);
+    restore_data(source, cache.file.bytes);
     memcpy(cache.file.bytes + rest_at, source.bytes + rest_was, (size_t)rest);
 
     uint8_t *added = cache.file.bytes + cache.mappings[LINKEDIT].file_offset;
@@ -705,8 +695,7 @@ static void extend(const char *input, const char *output, struct library *librar
     cache.header.mapping_count = MAPPINGS;
     cache.header.signature_offset += rest_at - rest_was;
     if (cache.header.locals_offset) cache.header.locals_offset += rest_at - rest_was;
-    cache.slides = allocate(pages * (size_t)SLIDE_ENTRY);
-    read_slides(&cache, (const struct cache_slide *)(source.bytes + old->slide_offset), old->slide_size);
+    cache.slides = read_slides((const struct cache_slide *)(source.bytes + old->slide_offset), old->slide_size, pages);
 
     bound_linkedit(&cache, (uint32_t)address);
     for (size_t i = 0; i < library_count; i++) place_library(&cache, &libraries[i]);

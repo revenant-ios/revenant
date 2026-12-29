@@ -18,8 +18,21 @@ function passes(target, release)
         table.insert(libraries, path.absolute(target:dep(name):targetfile()))
         table.insert(links, SYSTEM[name] .. "=/usr/lib/revenant/lib" .. name .. ".dylib")
     end
-    os.vrunv(path.absolute(target:dep("revenant-cache-host"):targetfile()), table.join(cache, extended, libraries, links))
+    local program = path.absolute(target:dep("revenant-cache-host"):targetfile())
+    os.vrunv(program, table.join(cache, extended, libraries, links))
     os.vrunv(path.absolute(target:dep("gateway_verify"):targetfile()), table.join(cache, extended, links))
+    local live, again = path.join(folder, "live"), path.join(folder, "again")
+    local make_live = path.absolute(target:dep("gateway_live"):targetfile())
+    os.vrunv(make_live, {cache, live, "0x26c5000", "-1"})
+    os.vrunv(program, table.join(live, again, libraries, links))
+    assert(hash.sha256(again) == hash.sha256(extended), "a cache read from a running system gives another result")
+    os.rm(again)
+    for _, page in ipairs({"1", "40000"}) do
+        os.rm(live)
+        os.vrunv(make_live, {cache, live, "0x26c5000", page})
+        local accepted = try {function () os.runv(program, table.join(live, again, libraries, links)) return true end}
+        assert(not accepted, "a cache with a changed page " .. page .. " is accepted")
+    end
     os.rm(folder)
     return true
 end

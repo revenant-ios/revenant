@@ -32,6 +32,9 @@ if not is_plat("iphoneos") then
         add_tests("lists")
     target_end()
 else
+    host_program("gateway_live", {"src/slides.c", "src/support.c", "tests/live.c"})
+    target_end()
+
     host_program("gateway_verify", {"src/exports.c", "src/support.c", "tests/verify.c"})
     target_end()
 
@@ -39,7 +42,7 @@ else
         set_kind("phony")
         set_default(false)
         set_group("device")
-        add_deps("revenant-cache-host", "gateway_verify", "SystemGateway", "CoreFoundationGateway", "FoundationGateway")
+        add_deps("revenant-cache-host", "gateway_live", "gateway_verify", "SystemGateway", "CoreFoundationGateway", "FoundationGateway")
         for _, release in ipairs({"6.0", "6.1.3"}) do
             add_tests(release)
         end
