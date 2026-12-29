@@ -329,7 +329,7 @@ Read in dyld-210.2.3 ([source](https://github.com/apple-oss-distributions/dyld/t
 
 | Option | How | Cost and risk | Verdict |
 | --- | --- | --- | --- |
-| A. The system's own image re-exports revenant's library | revenant's installer writes a new shared cache from the device's cache: every system image stays at its address, revenant's libraries are added to the free part of the shared region, and each framework that has a backport gets an `LC_REEXPORT_DYLIB` of its library; the original cache is kept and restored on removal | writing a valid cache for each firmware; a broken cache stops the boot, so it is proved on the emulator first and the original cache stays beside it | **chosen**: lookup by Apple's rules, the system's export found first, every process, the cache's sharing kept |
+| A. The system's own image re-exports revenant's library | revenant's installer writes a new shared cache from the device's cache: every system image stays at its address, revenant's libraries are added to the free part of the shared region, and each framework that has a backport names, in its own export list, the functions and classes that come from revenant's library; the original cache is kept and restored on removal | writing a valid cache for each firmware; a broken cache stops the boot, so it is proved on the emulator first and the original cache stays beside it | **chosen**: lookup by Apple's rules, the system's export found first, every process, the cache's sharing kept |
 | B. A framework at the system path overrides the cache | the `enable-dylibs-to-override-cache` flag plus an on-disk framework that re-exports the original image extracted from the cache under another path | the extracted original is not in the cache: its pages are not shared and it is loaded and bound in every process, which on the A5's 512 MB is memory and launch time; how the cache's pre-bound images behave when one of them is overridden is not known | rejected for the frameworks every process loads; kept as the fallback if A cannot be built |
 | C. `DYLD_INSERT_LIBRARIES` or MobileSubstrate | a library inserted into every process | cannot satisfy a two-level import (dyld-210.2.3 `resolveTwolevel`); would need hooking of dyld's lookup | rejected |
 | D. The application links revenant's libraries | today's model: the app names `libFoundationBackports` and its deb depends on `org.revenant.backports` | the app knows revenant | rejected by rule 6 |
@@ -363,7 +363,7 @@ What the caches of iOS 6.0 (iPod4,1) and 6.1.3 (iPhone4,1) allow, both armv7:
   are 23.8 MB and 21.3 MB, and what the libraries take is taken from the range of the slide. So the cache holds only the
   libraries that a system framework re-exports and what those depend on; a framework the release does not have at all
   stays a file at its system path, since no system image depends on it.
-- **The load command.** The public libraries have room for it after their load commands, except Accelerate, vecLib and
+- **The load command** that names revenant's library. The public libraries have room for it after their load commands, except Accelerate, vecLib and
   `libgcc_s.1`, which were not measured.
 - **The image table** is followed directly by the paths, so a longer table goes to the added part. dyld finds it by its
   offset from the header, so there the offset in the file and in memory have to be equal.
@@ -380,14 +380,41 @@ boot):
 - **The code signature** is the end of the file and is mapped after the last mapping. Whether the jailbroken kernel takes
   a cache whose pages differ from it is not known yet.
 
+#### How a system framework names what revenant adds
+
+The framework's export list is written again with one entry for each added name. The entry says "in library N"
+(`EXPORT_SYMBOL_FLAGS_REEXPORT`), and N is a new load command, `LC_LOAD_UPWARD_DYLIB`, which loads
+`/usr/lib/revenant/lib<Name>Gateway.dylib`. A name that the framework, or a library it re-exports, already has gets no
+entry, so the system's own always wins.
+
+An `LC_REEXPORT_DYLIB` does the lookup as well and is not used, because of the order of the initialisers. revenant's library
+needs the framework and the framework needs revenant's library. dyld starts the libraries an image needs before the image,
+so with a re-export revenant's library started before Foundation and libSystem did: `launchd` stopped in `malloc`, then
+`launchctl` in the Objective-C runtime. An upward library starts right after the image that names it
+(`ImageLoader::recursiveInitialization`), which is what Apple has the command for.
+
+What this asks of a gateway library:
+
+- It links Apple's SDK names only, and exports only names that the SDK's framework has
+  (`frameworks/Backports/tools/gateway_exports.lua`).
+- Its classes carry their public names. No class has a proxy or a copy registered at run time: the release is known to lack
+  the class when the library is made for it.
+- **Its start changes the Objective-C tables and nothing else.** It runs in every process, `launchd` and `configd` with it.
+  The cookie ledger read the shared cookie storage at start; in `configd` that asked `configd` for the network settings, and
+  the boot stopped with every daemon waiting for it. State, observers and timers begin at the first use of the feature.
+
+Proved on the emulator with iOS 6.1.3 (iPhone4,1) and the libraries of libSystem, CoreFoundation and Foundation: a program
+that links only Apple's Foundation gets the added functions, classes, a subclass of an added class and added methods. The
+whole system starts the same 83 programs as on the original cache, with no crash. On iOS 6.0 (iPod4,1) the program gives the
+same answers. Not proved: a real device, where the cache's signature is the open question, and the libraries' launch time.
+
 #### What stays of today's loading
 
 From [loading the backports](backports-loading.md):
 
-- **Stays:** the proxy classes and `REVENANT_ALIAS` (one class named X, registered at run time only when the
-  system lacks X), `attach.c` (the proxy's methods, protocols and properties added to a system class that lacks them,
-  the reparenting), `REVENANT_ALIAS_WRAP`, and the rules for the Swift overlays.
-- **Goes:** the application linking the Backports libraries (`backport_libraries`, `provided_libraries`), the
+- **Stays:** `attach.c` (methods, protocols and properties added to a system class that lacks them),
+  `REVENANT_ALIAS_WRAP`, and the rules for the Swift overlays.
+- **Goes:** the proxy classes, which `REVENANT_ALIAS` declares as plain classes in a gateway library; the application linking the Backports libraries (`backport_libraries`, `provided_libraries`), the
   Backports ahead of the stock frameworks in the link line, `revenant@backports` and the `Depends` the packaging adds
   for `org.revenant.backports`, the rebind tool, the recompiler's relink against `BACKPORTS_DIR` and its moving of
   class binds, the `BACKPORT_IMPL` forwarders that call the system's symbol through `dlsym` (the loader's order does
