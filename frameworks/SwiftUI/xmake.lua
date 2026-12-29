@@ -195,6 +195,7 @@ if is_plat("iphoneos") then
         add_deps("SwiftUI")
         add_tests("apple-interface")
         on_test(function (target, opt)
+            import("core.base.json")
             local abi = import("check", {rootdir = path.join(os.scriptdir(), "tests", "abi"), anonymous = true})
             local module = target:dep("SwiftUI")
             local toolchain = module:toolchain("apple-ios")
