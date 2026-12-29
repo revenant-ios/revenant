@@ -31,7 +31,7 @@ if not is_plat("iphoneos") then
     host_program("gateway_exports", {"src/exports.c", "src/support.c", "tests/exports_test.c"})
         add_tests("lists")
     target_end()
-elseif get_config("tests") == "device" then
+else
     host_program("gateway_verify", {"src/exports.c", "src/support.c", "tests/verify.c"})
     target_end()
 

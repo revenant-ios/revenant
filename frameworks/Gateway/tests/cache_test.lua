@@ -1,4 +1,4 @@
-import("revenant.apple.firmware", {anonymous = true})
+local firmware = import("revenant.apple.firmware", {anonymous = true})
 
 local FRAMEWORKS = "/System/Library/Frameworks/"
 local SYSTEM = {
