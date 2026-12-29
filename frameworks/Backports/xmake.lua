@@ -1,7 +1,8 @@
 add_moduledirs(path.join(os.scriptdir(), "modules"))
 local component = get_config("component") or ""
-local selected_for_swiftui = component == "SwiftUI" and (os.getenv("REVENANT_BACKPORTS_LIBRARIES") or "") ~= ""
-if component ~= "" and component ~= "Backports" and component ~= "Swift" and not selected_for_swiftui then
+local BORROWS_LIBRARIES = {SwiftUI = true, Combine = true}
+local selected_by_name = BORROWS_LIBRARIES[component] and (os.getenv("REVENANT_BACKPORTS_LIBRARIES") or "") ~= ""
+if component ~= "" and component ~= "Backports" and component ~= "Swift" and not selected_by_name then
     return
 end
 
@@ -277,7 +278,9 @@ if is_plat("iphoneos") then
                 end
                 if not skeleton_generated then
                     local started = os.mclock()
-                    os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TOOLS, "generate.lua")})
+                    local toolchain = target:toolchain("apple-ios")
+                    toolchain:load()
+                    os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TOOLS, "generate.lua")}, {envs = {REVENANT_GEN_SDK = toolchain:config("sdkdir")}})
                     print(string.format("timing: skeleton generation (generate.lua process): %.1f s", (os.mclock() - started) / 1000))
                     skeleton_generated = true
                 end
