@@ -1,5 +1,8 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#include <stdatomic.h>
+#include <sys/sysctl.h>
+#include <unistd.h>
 
 #pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"
 
@@ -44,21 +47,51 @@ static NSDate *revenant_cookie_created(NSHTTPCookieStorage *storage, NSHTTPCooki
     }
 }
 
-__attribute__((constructor)) static void revenant_cookie_ledger_start(void)
+static NSHTTPCookieStorage *(*revenant_shared_storage)(id, SEL);
+static atomic_bool revenant_ledger_started;
+
+static NSDate *revenant_process_start(void)
 {
-    revenant_ledger_origin = [NSDate date];
-    [[NSNotificationCenter defaultCenter] addObserverForName:NSHTTPCookieManagerCookiesChangedNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
-        if ([note.object isKindOfClass:[NSHTTPCookieStorage class]]) {
-            @synchronized ([NSHTTPCookieStorage class]) {
-                revenant_ledger_record(note.object, [NSDate date]);
+    struct kinfo_proc process;
+    size_t size = sizeof process;
+    int name[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
+    if (sysctl(name, sizeof name / sizeof *name, &process, &size, NULL, 0) != 0 || size == 0)
+        return [NSDate date];
+    struct timeval start = process.kp_proc.p_starttime;
+    return [NSDate dateWithTimeIntervalSince1970:start.tv_sec + start.tv_usec / 1e6];
+}
+
+static void revenant_cookie_ledger_start(NSHTTPCookieStorage *storage)
+{
+    @synchronized ([NSHTTPCookieStorage class]) {
+        if (atomic_load_explicit(&revenant_ledger_started, memory_order_relaxed))
+            return;
+        atomic_store_explicit(&revenant_ledger_started, true, memory_order_release);
+        revenant_ledger_origin = revenant_process_start();
+        revenant_ledger_record(storage, revenant_ledger_origin);
+        [[NSNotificationCenter defaultCenter] addObserverForName:NSHTTPCookieManagerCookiesChangedNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+            if ([note.object isKindOfClass:[NSHTTPCookieStorage class]]) {
+                @synchronized ([NSHTTPCookieStorage class]) {
+                    revenant_ledger_record(note.object, [NSDate date]);
+                }
             }
-        }
-    }];
-    dispatch_async(dispatch_get_main_queue(), ^{
-        @synchronized ([NSHTTPCookieStorage class]) {
-            revenant_ledger_record([NSHTTPCookieStorage sharedHTTPCookieStorage], revenant_ledger_origin);
-        }
-    });
+        }];
+    }
+}
+
+static NSHTTPCookieStorage *revenant_shared_cookie_storage(id self, SEL _cmd)
+{
+    NSHTTPCookieStorage *storage = revenant_shared_storage(self, _cmd);
+    if (storage && !atomic_load_explicit(&revenant_ledger_started, memory_order_acquire))
+        revenant_cookie_ledger_start(storage);
+    return storage;
+}
+
+__attribute__((constructor)) static void revenant_cookie_ledger_install(void)
+{
+    Method shared = class_getClassMethod([NSHTTPCookieStorage class], @selector(sharedHTTPCookieStorage));
+    revenant_shared_storage = (NSHTTPCookieStorage *(*)(id, SEL))method_getImplementation(shared);
+    method_setImplementation(shared, (IMP)revenant_shared_cookie_storage);
 }
 
 @implementation NSHTTPCookieStorage (RevenantTask8)

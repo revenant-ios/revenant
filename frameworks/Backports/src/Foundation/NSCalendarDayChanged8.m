@@ -1,5 +1,6 @@
 #include "../revenant_impl.h"
 #import <Foundation/Foundation.h>
+#import <objc/runtime.h>
 
 NSNotificationName const BACKPORT_IMPL(NSCalendarDayChangedNotification) = @"NSCalendarDayChangedNotification";
 
@@ -94,9 +95,37 @@ void revenant_calendar_day_check(NSDate *date)
     [revenant_calendar_day_monitor() checkAtDate:date];
 }
 
-__attribute__((constructor)) static void revenant_calendar_day_start(void)
+static void (*revenant_add_observer)(id, SEL, id, SEL, NSString *, id);
+static id (*revenant_add_observer_block)(id, SEL, NSString *, id, NSOperationQueue *, void (^)(NSNotification *));
+
+static void revenant_calendar_day_observed(NSString *name)
 {
+    if (name != BACKPORT_IMPL(NSCalendarDayChangedNotification) && ![name isEqualToString:BACKPORT_IMPL(NSCalendarDayChangedNotification)])
+        return;
     dispatch_async(dispatch_get_main_queue(), ^{
         revenant_calendar_day_monitor();
     });
+}
+
+static void revenant_observe(id self, SEL _cmd, id observer, SEL selector, NSString *name, id object)
+{
+    revenant_add_observer(self, _cmd, observer, selector, name, object);
+    revenant_calendar_day_observed(name);
+}
+
+static id revenant_observe_block(id self, SEL _cmd, NSString *name, id object, NSOperationQueue *queue, void (^block)(NSNotification *))
+{
+    id token = revenant_add_observer_block(self, _cmd, name, object, queue, block);
+    revenant_calendar_day_observed(name);
+    return token;
+}
+
+__attribute__((constructor)) static void revenant_calendar_day_install(void)
+{
+    Method observe = class_getInstanceMethod([NSNotificationCenter class], @selector(addObserver:selector:name:object:));
+    Method observe_block = class_getInstanceMethod([NSNotificationCenter class], @selector(addObserverForName:object:queue:usingBlock:));
+    revenant_add_observer = (void (*)(id, SEL, id, SEL, NSString *, id))method_getImplementation(observe);
+    revenant_add_observer_block = (id (*)(id, SEL, NSString *, id, NSOperationQueue *, void (^)(NSNotification *)))method_getImplementation(observe_block);
+    method_setImplementation(observe, (IMP)revenant_observe);
+    method_setImplementation(observe_block, (IMP)revenant_observe_block);
 }
