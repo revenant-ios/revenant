@@ -358,7 +358,10 @@ Two things about it are not solved:
   library runs at load runs before Foundation is ready. On the emulator a `+load` that makes a file URL throws, and 52
   of the 83 programs of the system abort. The library has to run its set-up only after Foundation has started.
 - **Launch time.** The gateway library is a file, outside the cache, so dyld gives up the cache's ready bindings for
-  Foundation and every image above it. The table below measures that: 25 ms against 125 ms and 89,342 pointer writes.
+  Foundation and every image above it. A program that links UIKit and Foundation and returns from `main`, on an iPhone 4S
+  with iOS 6.1.3, launches in 35 ms with the cache as it is and in 100 ms with the edited one, warm, five runs of each
+  (`DYLD_PRINT_STATISTICS`, both caches mapped privately). The gateway library was empty, so this is the price of the
+  edit alone.
 
 #### How the new cache is written
 
