@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantCompositionalLayout.h"
 #import <objc/runtime.h>
 
@@ -128,7 +129,10 @@ void revenant_layout_perform(UICollectionViewLayout *layout, void (^work)(UIColl
     }
 }
 
-+ (void)load
+
+@end
+
+REVENANT_SETUP(load, revenant_install_self_sizing)
 {
     SEL original = @selector(layoutSubviews), replacement = @selector(revenant_layoutSubviews);
     Method own = class_getInstanceMethod([UICollectionView class], replacement);
@@ -143,4 +147,3 @@ void revenant_layout_perform(UICollectionViewLayout *layout, void (^work)(UIColl
         method_exchangeImplementations(inherited, own);
 }
 
-@end

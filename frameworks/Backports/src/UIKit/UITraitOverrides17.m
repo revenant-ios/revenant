@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantTraits17.h"
 #import "RevenantTraitStyle.h"
 #import <objc/runtime.h>
@@ -73,10 +74,6 @@ static NSMutableArray *revenant_registrations_of(id observable, BOOL make)
 
 void revenant_deliver_trait_registrations(NSArray *environments, NSArray *previous);
 
-+ (void)load
-{
-    revenant_add_trait_change_observer(revenant_deliver_trait_registrations);
-}
 
 - (BOOL)containsTrait:(UITrait)trait
 {
@@ -169,6 +166,12 @@ void revenant_deliver_trait_registrations(NSArray *environments, NSArray *previo
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_trait_overrides17)
+{
+    revenant_add_trait_change_observer(revenant_deliver_trait_registrations);
+}
+
 
 static id<UITraitOverrides> revenant_overrides_for(id owner)
 {

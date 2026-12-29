@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #if TARGET_OS_IPHONE
@@ -28,9 +29,12 @@ static BOOL revenant_has_baseline_offset(NSAttributedString *text)
 
 @implementation NSAttributedString (RevenantBaselineOffset7)
 
-+ (void)load
+
+@end
+
+REVENANT_SETUP(load, revenant_install_baseline_offset7)
 {
-    Method method = class_getInstanceMethod(self, @selector(drawAtPoint:));
+    Method method = class_getInstanceMethod([NSAttributedString class], @selector(drawAtPoint:));
     if (!method)
         return;
     revenant_baseline_draw_at_point_original = method_getImplementation(method);
@@ -52,4 +56,3 @@ static BOOL revenant_has_baseline_offset(NSAttributedString *text)
     method_setImplementation(method, replacement);
 }
 
-@end

@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantBarAppearance.h"
 #import <dlfcn.h>
 #import <objc/message.h>
@@ -205,79 +206,6 @@ static void revenant_bar_changed(UIView *bar, BOOL later)
 
 @implementation RevenantBarAppearanceInstaller
 
-+ (void)load
-{
-    Dl_info info;
-    if (!dladdr((__bridge const void *)[UINavigationBarAppearance class], &info) || !strstr(info.dli_fname, "Backports"))
-        return;
-    [self hook:[UINavigationBar class] selector:@selector(layoutSubviews) make:^IMP(IMP original, SEL selector) {
-        return imp_implementationWithBlock(^(UIView *bar) {
-            ((void (*)(id, SEL))original)(bar, selector);
-            revenant_bar_changed(bar, NO);
-        });
-    }];
-    [self hook:[UINavigationBar class] selector:@selector(didMoveToWindow) make:^IMP(IMP original, SEL selector) {
-        return imp_implementationWithBlock(^(UIView *bar) {
-            ((void (*)(id, SEL))original)(bar, selector);
-            revenant_bar_changed(bar, YES);
-        });
-    }];
-    [self hook:[UINavigationBar class] selector:@selector(pushNavigationItem:animated:) make:^IMP(IMP original, SEL selector) {
-        return imp_implementationWithBlock(^(UIView *bar, id item, BOOL animated) {
-            ((void (*)(id, SEL, id, BOOL))original)(bar, selector, item, animated);
-            revenant_bar_changed(bar, YES);
-        });
-    }];
-    [self hook:[UINavigationBar class] selector:@selector(popNavigationItemAnimated:) make:^IMP(IMP original, SEL selector) {
-        return imp_implementationWithBlock(^id(UIView *bar, BOOL animated) {
-            id popped = ((id (*)(id, SEL, BOOL))original)(bar, selector, animated);
-            revenant_bar_changed(bar, YES);
-            return popped;
-        });
-    }];
-    [self hook:[UINavigationBar class] selector:@selector(setItems:animated:) make:^IMP(IMP original, SEL selector) {
-        return imp_implementationWithBlock(^(UIView *bar, NSArray *items, BOOL animated) {
-            ((void (*)(id, SEL, id, BOOL))original)(bar, selector, items, animated);
-            revenant_bar_changed(bar, YES);
-        });
-    }];
-    [self hook:[UITabBar class] selector:@selector(layoutSubviews) make:^IMP(IMP original, SEL selector) {
-        return imp_implementationWithBlock(^(UIView *bar) {
-            ((void (*)(id, SEL))original)(bar, selector);
-            revenant_bar_changed(bar, NO);
-        });
-    }];
-    [self hook:[UITabBar class] selector:@selector(didMoveToWindow) make:^IMP(IMP original, SEL selector) {
-        return imp_implementationWithBlock(^(UIView *bar) {
-            ((void (*)(id, SEL))original)(bar, selector);
-            revenant_bar_changed(bar, YES);
-        });
-    }];
-    [self hook:[UITabBar class] selector:@selector(setSelectedItem:) make:^IMP(IMP original, SEL selector) {
-        return imp_implementationWithBlock(^(UIView *bar, id item) {
-            ((void (*)(id, SEL, id))original)(bar, selector, item);
-            revenant_bar_changed(bar, YES);
-        });
-    }];
-    [self hook:[UITabBar class] selector:@selector(setItems:animated:) make:^IMP(IMP original, SEL selector) {
-        return imp_implementationWithBlock(^(UIView *bar, NSArray *items, BOOL animated) {
-            ((void (*)(id, SEL, id, BOOL))original)(bar, selector, items, animated);
-            revenant_bar_changed(bar, YES);
-        });
-    }];
-    [self hook:[UIToolbar class] selector:@selector(layoutSubviews) make:^IMP(IMP original, SEL selector) {
-        return imp_implementationWithBlock(^(UIView *bar) {
-            ((void (*)(id, SEL))original)(bar, selector);
-            revenant_bar_changed(bar, NO);
-        });
-    }];
-    [self hook:[UIToolbar class] selector:@selector(didMoveToWindow) make:^IMP(IMP original, SEL selector) {
-        return imp_implementationWithBlock(^(UIView *bar) {
-            ((void (*)(id, SEL))original)(bar, selector);
-            revenant_bar_changed(bar, YES);
-        });
-    }];
-}
 
 + (void)hook:(Class)target selector:(SEL)selector make:(IMP (^)(IMP original, SEL selector))make
 {
@@ -288,3 +216,78 @@ static void revenant_bar_changed(UIView *bar, BOOL later)
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_bar_appearance_tracking)
+{
+    Dl_info info;
+    if (!dladdr((__bridge const void *)[UINavigationBarAppearance class], &info) || !strstr(info.dli_fname, "Backports"))
+        return;
+    [[RevenantBarAppearanceInstaller class] hook:[UINavigationBar class] selector:@selector(layoutSubviews) make:^IMP(IMP original, SEL selector) {
+        return imp_implementationWithBlock(^(UIView *bar) {
+            ((void (*)(id, SEL))original)(bar, selector);
+            revenant_bar_changed(bar, NO);
+        });
+    }];
+    [[RevenantBarAppearanceInstaller class] hook:[UINavigationBar class] selector:@selector(didMoveToWindow) make:^IMP(IMP original, SEL selector) {
+        return imp_implementationWithBlock(^(UIView *bar) {
+            ((void (*)(id, SEL))original)(bar, selector);
+            revenant_bar_changed(bar, YES);
+        });
+    }];
+    [[RevenantBarAppearanceInstaller class] hook:[UINavigationBar class] selector:@selector(pushNavigationItem:animated:) make:^IMP(IMP original, SEL selector) {
+        return imp_implementationWithBlock(^(UIView *bar, id item, BOOL animated) {
+            ((void (*)(id, SEL, id, BOOL))original)(bar, selector, item, animated);
+            revenant_bar_changed(bar, YES);
+        });
+    }];
+    [[RevenantBarAppearanceInstaller class] hook:[UINavigationBar class] selector:@selector(popNavigationItemAnimated:) make:^IMP(IMP original, SEL selector) {
+        return imp_implementationWithBlock(^id(UIView *bar, BOOL animated) {
+            id popped = ((id (*)(id, SEL, BOOL))original)(bar, selector, animated);
+            revenant_bar_changed(bar, YES);
+            return popped;
+        });
+    }];
+    [[RevenantBarAppearanceInstaller class] hook:[UINavigationBar class] selector:@selector(setItems:animated:) make:^IMP(IMP original, SEL selector) {
+        return imp_implementationWithBlock(^(UIView *bar, NSArray *items, BOOL animated) {
+            ((void (*)(id, SEL, id, BOOL))original)(bar, selector, items, animated);
+            revenant_bar_changed(bar, YES);
+        });
+    }];
+    [[RevenantBarAppearanceInstaller class] hook:[UITabBar class] selector:@selector(layoutSubviews) make:^IMP(IMP original, SEL selector) {
+        return imp_implementationWithBlock(^(UIView *bar) {
+            ((void (*)(id, SEL))original)(bar, selector);
+            revenant_bar_changed(bar, NO);
+        });
+    }];
+    [[RevenantBarAppearanceInstaller class] hook:[UITabBar class] selector:@selector(didMoveToWindow) make:^IMP(IMP original, SEL selector) {
+        return imp_implementationWithBlock(^(UIView *bar) {
+            ((void (*)(id, SEL))original)(bar, selector);
+            revenant_bar_changed(bar, YES);
+        });
+    }];
+    [[RevenantBarAppearanceInstaller class] hook:[UITabBar class] selector:@selector(setSelectedItem:) make:^IMP(IMP original, SEL selector) {
+        return imp_implementationWithBlock(^(UIView *bar, id item) {
+            ((void (*)(id, SEL, id))original)(bar, selector, item);
+            revenant_bar_changed(bar, YES);
+        });
+    }];
+    [[RevenantBarAppearanceInstaller class] hook:[UITabBar class] selector:@selector(setItems:animated:) make:^IMP(IMP original, SEL selector) {
+        return imp_implementationWithBlock(^(UIView *bar, NSArray *items, BOOL animated) {
+            ((void (*)(id, SEL, id, BOOL))original)(bar, selector, items, animated);
+            revenant_bar_changed(bar, YES);
+        });
+    }];
+    [[RevenantBarAppearanceInstaller class] hook:[UIToolbar class] selector:@selector(layoutSubviews) make:^IMP(IMP original, SEL selector) {
+        return imp_implementationWithBlock(^(UIView *bar) {
+            ((void (*)(id, SEL))original)(bar, selector);
+            revenant_bar_changed(bar, NO);
+        });
+    }];
+    [[RevenantBarAppearanceInstaller class] hook:[UIToolbar class] selector:@selector(didMoveToWindow) make:^IMP(IMP original, SEL selector) {
+        return imp_implementationWithBlock(^(UIView *bar) {
+            ((void (*)(id, SEL))original)(bar, selector);
+            revenant_bar_changed(bar, YES);
+        });
+    }];
+}
+

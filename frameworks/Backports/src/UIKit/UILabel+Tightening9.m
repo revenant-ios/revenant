@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "RevenantTightening.h"
@@ -64,16 +65,6 @@ static void revenant_draw_text_in_rect(UILabel *label, SEL selector, CGRect rect
 
 @implementation UILabel (RevenantTightening9)
 
-+ (void)load
-{
-    if (NSFoundationVersionNumber >= NSFoundationVersionNumber_iOS_9_0)
-        return;
-    Method method = class_getInstanceMethod(self, @selector(drawTextInRect:));
-    if (!method)
-        return;
-    revenant_label_draw_text_original = method_getImplementation(method);
-    method_setImplementation(method, (IMP)revenant_draw_text_in_rect);
-}
 
 - (BOOL)allowsDefaultTighteningForTruncation
 {
@@ -86,3 +77,15 @@ static void revenant_draw_text_in_rect(UILabel *label, SEL selector, CGRect rect
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_tightening9)
+{
+    if (NSFoundationVersionNumber >= NSFoundationVersionNumber_iOS_9_0)
+        return;
+    Method method = class_getInstanceMethod([UILabel class], @selector(drawTextInRect:));
+    if (!method)
+        return;
+    revenant_label_draw_text_original = method_getImplementation(method);
+    method_setImplementation(method, (IMP)revenant_draw_text_in_rect);
+}
+

@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "RevenantAnimationDuration.h"
@@ -23,17 +24,6 @@ static void RevenantExchangeViewClassMethods(SEL original, SEL replacement)
 
 @implementation UIView (RevenantInheritedAnimationDuration9)
 
-+ (void)load
-{
-    RevenantExchangeViewClassMethods(@selector(animateWithDuration:animations:), @selector(revenant_animateWithDuration:animations:));
-    RevenantExchangeViewClassMethods(@selector(animateWithDuration:animations:completion:), @selector(revenant_animateWithDuration:animations:completion:));
-    RevenantExchangeViewClassMethods(@selector(animateWithDuration:delay:options:animations:completion:), @selector(revenant_animateWithDuration:delay:options:animations:completion:));
-    RevenantExchangeViewClassMethods(@selector(beginAnimations:context:), @selector(revenant_beginAnimations:context:));
-    RevenantExchangeViewClassMethods(@selector(setAnimationDuration:), @selector(revenant_setAnimationDuration:));
-    RevenantExchangeViewClassMethods(@selector(setAnimationRepeatCount:), @selector(revenant_setAnimationRepeatCount:));
-    RevenantExchangeViewClassMethods(@selector(setAnimationRepeatAutoreverses:), @selector(revenant_setAnimationRepeatAutoreverses:));
-    RevenantExchangeViewClassMethods(@selector(commitAnimations), @selector(revenant_commitAnimations));
-}
 
 + (NSTimeInterval)inheritedAnimationDuration
 {
@@ -101,3 +91,16 @@ static void RevenantExchangeViewClassMethods(SEL original, SEL replacement)
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_inherited_animation_duration9)
+{
+    RevenantExchangeViewClassMethods(@selector(animateWithDuration:animations:), @selector(revenant_animateWithDuration:animations:));
+    RevenantExchangeViewClassMethods(@selector(animateWithDuration:animations:completion:), @selector(revenant_animateWithDuration:animations:completion:));
+    RevenantExchangeViewClassMethods(@selector(animateWithDuration:delay:options:animations:completion:), @selector(revenant_animateWithDuration:delay:options:animations:completion:));
+    RevenantExchangeViewClassMethods(@selector(beginAnimations:context:), @selector(revenant_beginAnimations:context:));
+    RevenantExchangeViewClassMethods(@selector(setAnimationDuration:), @selector(revenant_setAnimationDuration:));
+    RevenantExchangeViewClassMethods(@selector(setAnimationRepeatCount:), @selector(revenant_setAnimationRepeatCount:));
+    RevenantExchangeViewClassMethods(@selector(setAnimationRepeatAutoreverses:), @selector(revenant_setAnimationRepeatAutoreverses:));
+    RevenantExchangeViewClassMethods(@selector(commitAnimations), @selector(revenant_commitAnimations));
+}
+

@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <stdlib.h>
@@ -187,14 +188,6 @@ static NSString *revenant_size_class_name(UIUserInterfaceSizeClass sizeClass)
     UIUserInterfaceSizeClass _verticalSizeClass;
 }
 
-+ (void)load
-{
-    if (objc_getClass("UITraitCollection") != self)
-        return;
-    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidChangeStatusBarOrientationNotification object:nil queue:nil usingBlock:^(NSNotification *notification) {
-        revenant_orientation_changed(notification);
-    }];
-}
 
 + (UITraitCollection *)revenant_traitCollectionForScreen:(UIScreen *)screen
 {
@@ -417,3 +410,13 @@ static UITraitCollection *revenant_make(Class cls, UIUserInterfaceIdiom idiom, C
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_trait_collection)
+{
+    if (objc_getClass("UITraitCollection") != [UITraitCollection class])
+        return;
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidChangeStatusBarOrientationNotification object:nil queue:nil usingBlock:^(NSNotification *notification) {
+        revenant_orientation_changed(notification);
+    }];
+}
+
