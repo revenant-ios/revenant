@@ -24,6 +24,13 @@ xmake test -P . 'CombineHelpers/*'
 
 The build, the emulator and device runs, the gyb check and the helper checks are in [build and test](../../docs/guides/combine/build-and-test.md). The folder's layout is in the [contributor guide](../../docs/guides/combine/contributing.md), and every document is in [the index](../../docs/README.md).
 
+## tools/
+
+- `tools/discover.lua`: reads OpenCombine's `test(...)`/`test("name", .../async)` and `#if`/`#available` lines out of `tests/`
+  and writes the `main.swift` that runs them, honouring `tests/data/skip.txt`; called from `CombineGenerated`'s `on_load`.
+- `tools/helpers.lua`: builds `COpenCombineHelpers.cpp` and runs a Swift program against it on the host, failing if a line
+  starts with `FAIL`; called from `CombineHelpersTests`'s test.
+
 ## License
 
 MIT. OpenCombine's notice covers the code this module is built from; the terms of our patches are the same. See the [third-party notice](../../docs/reference/combine/third-party.md).

@@ -44,6 +44,12 @@ emulate.lua package                      # the platform and demo packages instal
 api_surface.lua                          # the typed API diff against Apple's interface
 api_surface.lua apple                    # Apple's 26.2 surface, which the invented-name gate reads
 device.lua shots SCENARIO...             # scenarios rendered on the phone
+api_diff.lua APPLE.json OURS.json        # each Apple SwiftUI declaration absent from ours
+api_invented.lua                         # public names in ours Apple's 26.2 interface does not declare, minus allow-list.txt; STRICT=1 exits 1 on any
+apple_names.lua [types [SDK] | modifiers]  # Apple's SwiftUI/SwiftUICore type and modifier names, into tests/data/api
+surface_diff.lua diff OLD.tsv NEW.tsv    # what changed between two surface_rows.lua dumps
+surface_diff.lua gaps                    # our surface rows Apple's interface has and ours lacks
+surface_rows.lua sdk WANT | tree | collapse OURS.tsv  # one row per declaration, from the SDK, our tree, or a collapse of a dump
 ```
 
 `xmake emulate launch` starts the application the way SpringBoard does, so it reaches
