@@ -16,3 +16,12 @@ library are built `-Os -fno-builtin`.
 
 The toolchain's `apple.compat` module reads which symbols the release needs. The module knows the symbols, and this
 component owns their sources.
+
+## clock_getres
+
+`revenant_clock_getres` (`src/apple-compat/src/clock_getres.c`) answers the resolution Darwin itself reports for
+`clock_gettime`'s clocks, read on macOS with `clock_getres`: a microsecond for `CLOCK_REALTIME`, `CLOCK_MONOTONIC`
+and `CLOCK_PROCESS_CPUTIME_ID`, and the mach timebase's tick, rounded up, for the four tick-counted clocks
+(`CLOCK_MONOTONIC_RAW(_APPROX)`, `CLOCK_UPTIME_RAW(_APPROX)` and `CLOCK_THREAD_CPUTIME_ID`). The same table is
+duplicated in `recompiler`'s `shim_answers.c` for the guest's clock ids (#283); until that is unified through the
+build graph, a change here must be made there too.
