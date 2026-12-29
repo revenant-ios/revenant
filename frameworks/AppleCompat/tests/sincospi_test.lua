@@ -7,7 +7,7 @@ local DEFINES = {"-D__sinpi=revenant_sinpi", "-D__cospi=revenant_cospi", "-D__ta
                  "-D__tanpif=revenant_tanpif", "-D__sincospif=revenant_sincospif", "-D__MAC_OS_X_VERSION_MIN_REQUIRED=1080"}
 
 local function ios6(sdk)
-    return {"-target", "armv7-apple-ios6.0", "-miphoneos-version-min=6.0", "-Wno-incompatible-sysroot", "-isysroot", sdk}
+    return {"-target", "armv7-apple-ios6.0", "-miphoneos-version-min=6.0", "-isysroot", sdk}
 end
 
 function failures(arguments)

@@ -18,7 +18,7 @@ local function failures(sdk)
     io.writefile(source, PROBE)
     local object = path.join(output, "probe.o")
     local log = path.join(output, "compile.log")
-    local built = os.execv("xcrun", {"clang", "-target", "armv7-apple-ios6.0", "-miphoneos-version-min=6.0", "-Wno-incompatible-sysroot",
+    local built = os.execv("xcrun", {"clang", "-target", "armv7-apple-ios6.0", "-miphoneos-version-min=6.0",
                                      "-isysroot", sdk, "-ivfsoverlay", vfs, "-fobjc-arc", "-c", source, "-o", object},
                            {try = true, stdout = log, stderr = log})
     if built ~= 0 then
