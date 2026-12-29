@@ -7,7 +7,7 @@ local SYMBOL = "_OBJC_CLASS_$_NSURLComponents"
 local UIKIT_SYMBOL = "_OBJC_CLASS_$_UIPointerShape"
 
 local function ios6(sdk)
-    return {"-target", "armv7-apple-ios6.0", "-miphoneos-version-min=6.0", "-Wno-incompatible-sysroot", "-isysroot", sdk}
+    return {"-target", "armv7-apple-ios6.0", "-miphoneos-version-min=6.0", "-isysroot", sdk}
 end
 
 local FUNCTION = "_CTLineDraw"

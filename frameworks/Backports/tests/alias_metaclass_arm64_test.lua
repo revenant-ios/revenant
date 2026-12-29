@@ -46,8 +46,7 @@ function main()
     local objects, defined = {}, {}
     for _, source in ipairs(SOURCES) do
         local object = path.join(folder, path.basename(source) .. ".o")
-        os.vrunv(clang, {"-target", "arm64-apple-ios7.0", "-miphoneos-version-min=7.0", "-isysroot", sdk, "-fobjc-arc",
-                         "-Wno-incompatible-sysroot", "-c", path.join(backports, source), "-o", object})
+        os.vrunv(clang, {"-target", "arm64-apple-ios7.0", "-miphoneos-version-min=7.0", "-isysroot", sdk, "-fobjc-arc", "-c", path.join(backports, source), "-o", object})
         table.insert(objects, object)
         for _, line in ipairs(os.iorunv("nm", {"-g", "-U", object}):split("\n", {plain = true})) do
             local name = line:match("%s(_%S+)$")
