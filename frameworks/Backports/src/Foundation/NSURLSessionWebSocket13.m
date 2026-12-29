@@ -84,13 +84,20 @@ static CFRunLoopRef revenant_socket_loop;
 static void *revenant_socket_main(void *context)
 {
     @autoreleasepool {
+#if OS_OBJECT_USE_OBJC
         dispatch_semaphore_t ready = (__bridge_transfer dispatch_semaphore_t)context;
+#else
+        dispatch_semaphore_t ready = (dispatch_semaphore_t)context;
+#endif
         revenant_socket_loop = CFRunLoopGetCurrent();
         CFRunLoopSourceContext source;
         memset(&source, 0, sizeof(source));
         CFRunLoopSourceRef keepAlive = CFRunLoopSourceCreate(NULL, 0, &source);
         CFRunLoopAddSource(revenant_socket_loop, keepAlive, kCFRunLoopDefaultMode);
         dispatch_semaphore_signal(ready);
+#if !OS_OBJECT_USE_OBJC
+        dispatch_release(ready);
+#endif
     }
     CFRunLoopRun();
     return NULL;
@@ -102,7 +109,13 @@ static void revenant_socket_perform(void (^block)(void))
     dispatch_once(&once, ^{
         dispatch_semaphore_t ready = dispatch_semaphore_create(0);
         pthread_t thread;
-        pthread_create(&thread, NULL, revenant_socket_main, (__bridge_retained void *)ready);
+#if OS_OBJECT_USE_OBJC
+        void *context = (__bridge_retained void *)ready;
+#else
+        dispatch_retain(ready);
+        void *context = (void *)ready;
+#endif
+        pthread_create(&thread, NULL, revenant_socket_main, context);
         pthread_detach(thread);
         dispatch_semaphore_wait(ready, DISPATCH_TIME_FOREVER);
     });
