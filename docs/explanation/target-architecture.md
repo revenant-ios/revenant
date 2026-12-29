@@ -329,7 +329,7 @@ Read in dyld-210.2.3 ([source](https://github.com/apple-oss-distributions/dyld/t
 
 | Option | How | Cost and risk | Verdict |
 | --- | --- | --- | --- |
-| A. The system's own image re-exports revenant's library | revenant's installer writes a new shared cache from the device's cache: every system image stays at its address, revenant's libraries are added to the free part of the shared region, and each framework that has a backport names, in its own export list, the functions and classes that come from revenant's library; the original cache is kept and restored on removal | writing a valid cache for each firmware; a broken cache stops the boot, so it is proved on the emulator first and the original cache stays beside it | **chosen**: lookup by Apple's rules, the system's export found first, every process, the cache's sharing kept |
+| A. The system's own image re-exports revenant's library | revenant's installer writes a new shared cache from the device's cache: every system image stays at its address, revenant's libraries are added to the free part of the shared region, and each framework that has a backport names, in its own export list, the functions and classes that come from revenant's library; the original cache is kept and restored on removal | writing a valid cache for each firmware; a broken cache stops the boot, so it is proved on the emulator first and the original cache stays beside it | **chosen**, by the in-place reexport below, not by growing the cache: lookup by Apple's rules, the system's export found first, every process, the cache's sharing kept |
 | B. A framework at the system path overrides the cache | the `enable-dylibs-to-override-cache` flag plus an on-disk framework that re-exports the original image extracted from the cache under another path | the extracted original is not in the cache: its pages are not shared and it is loaded and bound in every process, which on the A5's 512 MB is memory and launch time; how the cache's pre-bound images behave when one of them is overridden is not known | rejected for the frameworks every process loads; kept as the fallback if A cannot be built |
 | C. `DYLD_INSERT_LIBRARIES` or MobileSubstrate | a library inserted into every process | cannot satisfy a two-level import (dyld-210.2.3 `resolveTwolevel`); would need hooking of dyld's lookup | rejected |
 | D. The application links revenant's libraries | today's model: the app names `libFoundationBackports` and its deb depends on `org.revenant.backports` | the app knows revenant | rejected by rule 6 |
@@ -338,6 +338,36 @@ Read in dyld-210.2.3 ([source](https://github.com/apple-oss-distributions/dyld/t
 With A, a lookup in Foundation finds the system's own export first and revenant's only where Foundation has none,
 so "the system's if present" is the loader's own order, with no forwarding code. On a release that has a member,
 revenant's copy of it is never bound.
+
+#### Why the cache is not grown: the in-place reexport
+
+An earlier design grew the cache: revenant's libraries were added to the free part of the shared region and each
+backported framework's export trie was rewritten with reexport entries. This is proved to brick an A5. The three
+mappings are packed in the file, so growing the data or a framework's export trie relocates the coalesced link-edit,
+which rewrites the `LC_SEGMENT` and `LC_DYLD_INFO` file offsets in the header of every image after it, 574 of them,
+libSystem among them. `launchd`'s dyld faults libSystem's header at boot, before `/etc/launchd.conf` stops the kernel
+enforcing signatures, so a changed signed header page ends `launchd` and the phone does not start. dyld also slides
+only the second mapping (`mapSharedCache`, dyld-210.2.3) and the slide is a random non-zero value
+(`pickCacheSlide`), so an added library's pointers cannot be left for a later mapping to slide. Grown data therefore
+has to live inside the second mapping, which forces the link-edit relocation above. There is no pre-`launchd` point to
+disable enforcement on this jailbreak.
+
+So the cache is not grown. Instead, each backported framework (Foundation, CoreFoundation, UIKit; never libSystem,
+which `launchd` loads before malloc is up) gets one `LC_REEXPORT_DYLIB` written into the zero padding that follows its
+load commands, naming an on-disk `/usr/lib/revenant/lib<Name>Gateway.dylib`. The file does not change size, no mapping
+moves, no link-edit is touched; only that framework's header page changes. Measured on the 6.1.3 armv7 cache with all
+three: four pages change (the three headers, UIKit's spilling onto a second page), each framework gains one load
+command, and every boot image is byte-for-byte unchanged (`frameworks/Gateway/src/reexport.c`, test
+`gateway_reexport`). Apple's signature is kept, so the boot images still pass a real signature check; the changed
+framework headers are faulted only after the jailbreak has turned enforcement off.
+
+dyld resolves a two-level import of a missing symbol against the framework and then its reexported children, so the
+on-disk gateway library supplies it with no export-trie rewrite. The gateway library is an ordinary on-disk dylib that
+dyld rebases and binds per process, its read-only pages shared between processes by the unified buffer cache. Because
+the reexport is only on frameworks loaded after libSystem and malloc are up, the initialiser-order crash that an
+`LC_REEXPORT_DYLIB` on libSystem caused (`launchd` in malloc) does not arise. Open, to be proved by a boot: the whole
+system starting on the emulator and a real device, and that a libSystem-level backport, which this mechanism cannot
+carry, is not needed.
 
 #### How the new cache is written
 
