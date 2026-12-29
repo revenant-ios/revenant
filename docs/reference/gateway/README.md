@@ -24,4 +24,4 @@ a strong import is missing, or there is no room. The code signature of the origi
 | Test | Where | What it checks |
 | --- | --- | --- |
 | `gateway_exports/lists` | host | export lists are written and looked up by the rules of iOS 6's dyld |
-| `gateway_cache/6.0`, `gateway_cache/6.1.3` | `-p iphoneos --tests=device` | on the firmware's cache: no system image, byte, pointer or name changes, and every added name leads to a library that has it |
+| `gateway_cache/6.0`, `gateway_cache/6.1.3` | `-p iphoneos` | on the firmware's cache: no system image, byte, pointer or name changes, and every added name leads to a library that has it |
