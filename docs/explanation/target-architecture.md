@@ -329,10 +329,11 @@ Read in dyld-210.2.3 ([source](https://github.com/apple-oss-distributions/dyld/t
 
 | Option | How | Cost and risk | Verdict |
 | --- | --- | --- | --- |
-| A. The system's own image re-exports revenant's library | revenant's installer writes a new shared cache from the device's cache: every system image stays at its address, revenant's libraries are added to the free part of the shared region, and each framework that has a backport names, in its own export list, the functions and classes that come from revenant's library; the original cache is kept and restored on removal | writing a valid cache for each firmware; a broken cache stops the boot, so it is proved on the emulator first and the original cache stays beside it | **chosen**, but growing the cache does not boot: see below for what an in-place reexport can carry |
+| A. The system's own image re-exports revenant's library | revenant's installer writes a new shared cache from the device's cache: every system image stays at its address, revenant's libraries are added to the free part of the shared region, and each framework that has a backport names, in its own export list, the functions and classes that come from revenant's library; the original cache is kept and restored on removal | writing a valid cache for each firmware; a broken cache stops the boot, so it is proved on the emulator first and the original cache stays beside it | rejected: growing the cache does not boot, and a reexport in place serves only Foundation and UIKit at 100 ms a launch |
 | B. A framework at the system path overrides the cache | the `enable-dylibs-to-override-cache` flag plus an on-disk framework that re-exports the original image extracted from the cache under another path | the extracted original is not in the cache: its pages are not shared and it is loaded and bound in every process, which on the A5's 512 MB is memory and launch time; how the cache's pre-bound images behave when one of them is overridden is not known | rejected for the frameworks every process loads; kept as the fallback if A cannot be built |
 | C. `DYLD_INSERT_LIBRARIES` or MobileSubstrate | a library inserted into every process | cannot satisfy a two-level import (dyld-210.2.3 `resolveTwolevel`); would need hooking of dyld's lookup | rejected |
 | D. The application links revenant's libraries | today's model: the app names `libFoundationBackports` and its deb depends on `org.revenant.backports` | the app knows revenant | rejected by rule 6 |
+| F. dyld's lookup patched in each new process | see below | a wrong patch in `launchd` restarts the phone | **chosen** |
 | E. Another dyld | replace `/usr/lib/dyld` | dyld is APSL, not on the licence list; an error bricks the device | rejected |
 
 With A, a lookup in Foundation finds the system's own export first and revenant's only where Foundation has none,
@@ -366,6 +367,24 @@ Two things follow from the library being a file beside the cache:
 
 Not solved: how the edited cache takes the place of Apple's on the phone without leaving it unable to boot, and what a
 failed jailbreak does with it.
+
+#### The loader's lookup, patched in a new process
+
+The edits of the cache above are not needed. On iOS 6 a tweak does not change files: it changes the code of a running
+process. The same serves here, one step before the program runs. A process is created suspended, and in its dyld the
+place where a two-level lookup gives up (`ImageLoaderMachOCompressed::resolveTwolevel`) is led to dyld's own flat lookup
+(`resolveFlat`) before it fails. The gateway libraries are inserted (`DYLD_INSERT_LIBRARIES`), so a name the system
+library lacks is found in them, and a name it has is still found in it first.
+
+Measured on an iPhone 4S with iOS 6.1.3 with a prototype that patches its own child: a program built for iOS 10, which
+dyld refuses as it is and with the libraries only inserted, runs with the patch and gets `NSURLComponents`,
+`NSISO8601DateFormatter`, `containsString:` and `objc_alloc`. A program that returns from `main` launches in 46 ms
+against 24 ms, with the libraries of libobjc, libSystem, CoreFoundation and Foundation; the cache's ready bindings stay.
+No file of Apple's changes, so a restart without the jailbreak's tweaks is the system as it was, and libSystem,
+CoreFoundation and libobjc are served like any other library.
+
+Not built: the part that does this for every process. It belongs in `launchd`, which starts them, finds the two places
+by the symbols of the device's dyld rather than by address, and turns itself off after a boot that did not finish.
 
 #### How the new cache is written
 
