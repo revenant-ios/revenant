@@ -44,9 +44,9 @@ bool find_export(const uint8_t *trie, size_t size, const char *name, struct expo
     for (;;) {
         uint64_t terminal = read_uleb(&cursor, end);
         if (terminal > (uint64_t)(end - cursor)) fail("an export list is cut off");
-        if (*name == 0) {
-            if (terminal) *found = read_terminal(cursor, end);
-            return terminal != 0;
+        if (*name == 0 && terminal) {
+            *found = read_terminal(cursor, end);
+            return true;
         }
         cursor += terminal;
         if (cursor >= end) fail("an export list is cut off");
