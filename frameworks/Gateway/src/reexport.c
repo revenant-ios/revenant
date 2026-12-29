@@ -84,7 +84,7 @@ static void insert_reexport(struct file file, const char *image_path, const char
     word[2] = sizeof(struct load_command) + 4 * sizeof(uint32_t);
     word[3] = 2;
     word[4] = 0x10000;
-    word[5] = 0x10000;
+    word[5] = 0;
     memcpy(out + sizeof(struct load_command) + 4 * sizeof(uint32_t), dylib_path, name_bytes);
 
     macho->command_count += 1;
