@@ -44,7 +44,13 @@ id revenant_resource_value(NSString *path, NSString *key)
 REVENANT_SETUP(load, revenant_install_resource_keys)
 {
     id known = nil;
-    if ([[NSURL fileURLWithPath:@"/"] getResourceValue:&known forKey:@"NSURLIsSparseKey" error:NULL] && known)
+    BOOL native = NO;
+    @try {
+        native = [[NSURL fileURLWithPath:@"/"] getResourceValue:&known forKey:@"NSURLIsSparseKey" error:NULL] && known;
+    } @catch (NSException *exception) {
+        native = NO;
+    }
+    if (native)
         return;
     Class cls = [NSURL class];
     SEL single = @selector(getResourceValue:forKey:error:);
