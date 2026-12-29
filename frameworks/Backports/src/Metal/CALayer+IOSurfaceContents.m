@@ -50,7 +50,6 @@ static NSHashTable *RevenantIOSurfaceLayers;
 
 @end
 
-/* One 16-bit float of a half-float surface, as a byte of a channel in [0, 1], rounded. NaN is 0. */
 static uint8_t RevenantHalfToByteValue(uint16_t half)
 {
     uint32_t exponent = (half >> 10) & 0x1f, mantissa = half & 0x3ff;
@@ -70,7 +69,6 @@ static uint8_t RevenantHalfToByteValue(uint16_t half)
     return (uint8_t)(value * 255 + 0.5f);
 }
 
-/* Every 16-bit pattern converted once, so a frame of half-float pixels costs one load per channel. */
 static const uint8_t *RevenantHalfToByteTable(void)
 {
     static uint8_t *table;
@@ -84,8 +82,6 @@ static const uint8_t *RevenantHalfToByteTable(void)
     return table;
 }
 
-/* The CGImage of a surface, which holds a copy of its bytes at the time of the call, or NULL for a surface this
- * layer cannot show: a format the table below does not name, or one whose element size is not the format's. */
 static CGImageRef RevenantIOSurfaceCreateImage(IOSurfaceRef surface, uint32_t *seed)
 {
     size_t width = IOSurfaceGetWidth(surface), height = IOSurfaceGetHeight(surface);
@@ -104,7 +100,6 @@ static CGImageRef RevenantIOSurfaceCreateImage(IOSurfaceRef surface, uint32_t *s
         space = CGColorSpaceCreateDeviceRGB();
         info = (CGBitmapInfo)kCGImageAlphaPremultipliedLast;
     } else if (format == RevenantSurfaceFormatHalfRGBA && elementBytes == 8) {
-        /* Four 16-bit floats per pixel, taken as premultiplied, become four bytes per pixel. */
         space = CGColorSpaceCreateDeviceRGB();
         info = (CGBitmapInfo)kCGImageAlphaPremultipliedLast;
         converted = YES;
