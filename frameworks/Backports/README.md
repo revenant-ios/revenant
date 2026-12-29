@@ -341,6 +341,43 @@ of the prefixed frameworks, the order of `didClearWindowObject` against page scr
 `WidgetKit` and `WidgetCenter` are provided by the Swift overlay. `PassKitBackports` provides `PKPaymentNetworkAmex`,
 `PKPaymentNetworkDiscover`, `PKPaymentNetworkMasterCard` and `PKPaymentNetworkVisa`.
 
+## tools/
+
+Scripts not already named above, each a one-line purpose. A plain `xmake l -P . frameworks/Backports/tools/<script>.lua`
+runs the standalone ones; the rest are modules other tools import.
+
+- `air2es_check.lua`: validates a Metal-to-GLES shader library's `library.json` manifest against `glslangValidator`
+  (unique name and stage per function, a valid stage, the source and reflection files present).
+- `air2es_limits.lua`: parses the resource-limit expressions `air2es_check.lua` checks a shader against.
+- `metal_corpus.lua`: compiles a whole tree of Metal shader sources through `metal`/`metallib`
+  (`toolchain.bin()`) and `air2es_check.lua`, and reports which libraries pass or are refused, and why.
+- `metal_sampler_table.lua`: builds the sampler-encoding table `air2es` needs from every combination of address,
+  filter, mipmap, coordinate and compare mode, via `metal_toolchain.lua`.
+- `metal_toolchain.lua`: the folder of the `metal` and `metallib` binaries, from the toolchain's `metal-toolchain` package.
+- `device_members.lua`: writes `device-members.txt`, the ObjC members the device's own iOS 6 image declares.
+- `lowered_members.lua`: writes `lowered-members.txt` (the backports' own lowered members) and `consulted-selectors.txt`
+  (every selector `frameworks/Backports/src/` references with `@selector(...)`).
+- `shadowed_classes.lua`: writes `shadowed-classes.txt`, the classes `lowered-members.txt` and `device-members.txt` both declare.
+- `host_alias.lua`: the `-Wl,-alias` linker flags (and their Swift `-Xclang-linker` form) that let a host test call a
+  `BACKPORT_IMPL(name)` definition by its plain C name.
+- `library_list.lua`: the table of every Backports library: its folder, the frameworks, libraries and system
+  libraries it links, read by the build and by `library.lua`/`libraries.lua`.
+- `libraries.lua`: reads the built `lib*Backports.dylib` files and indexes their ObjC classes, categories and methods.
+- `reexports.lua`: reads `reexported-classes.txt` (`<library> <symbol> <framework>` rows) for the classes a backport
+  library re-exports under a system framework's name.
+- `packages.lua`: the table of iOS SDK frameworks a Backports component package pins to a revenant package name
+  (`Network` to `network`, and so on).
+- `probe.lua`: runs `otool -L` on a linked probe binary and fails unless every library it loads is either a Backports
+  library or one of the iOS 6 system libraries and frameworks it is allowed to use.
+- `apinotes.lua`: merges two YAML `.apinotes` documents by their top-level key, for the Swift overlay's API notes.
+- `facts.lua`, `sdk.lua`, `markers.lua`, `memo.lua`, `reader.lua`, `implemented.lua`: the generator's own pipeline — see
+  Facts, Commands and Implemented count above; `reader.lua` batches a list for the other two, and `memo.lua` computes
+  the cache key Facts describes.
+- `demand_scan.lua`, `demand_products.lua`: `demand.lua`'s own source and binary scanners, documented in
+  `docs/guides/backports/demand.md`.
+- `demand.lua` and `subset.lua` are documented in `docs/guides/backports/demand.md` and
+  `docs/guides/backports/out-of-tree.md`.
+
 ## Compile-only declarations
 
 `Translation` (`swiftTranslation`, wrapper `revenant@translation`) cannot be implemented, so it is not an open gap. The
