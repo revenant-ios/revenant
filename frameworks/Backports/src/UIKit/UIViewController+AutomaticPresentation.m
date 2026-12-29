@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "../RevenantProgramSDK.h"
@@ -33,12 +34,7 @@ static UIModalPresentationStyle revenant_automatic_style(UIViewController *contr
     return preferred == UIModalPresentationAutomatic ? UIModalPresentationPageSheet : preferred;
 }
 
-@interface RevenantAutomaticPresentationInstaller : NSObject
-@end
-
-@implementation RevenantAutomaticPresentationInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_automatic_presentation_installer)
 {
     if ([UIViewController instancesRespondToSelector:@selector(isModalInPresentation)] || !revenant_program_linked_on_or_after(13, PLATFORM_IOS))
         return;
@@ -72,4 +68,3 @@ static UIModalPresentationStyle revenant_automatic_style(UIViewController *contr
     }), method_getTypeEncoding(class_getInstanceMethod(controller, coded)));
 }
 
-@end

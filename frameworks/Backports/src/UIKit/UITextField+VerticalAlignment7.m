@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "../RevenantProgramSDK.h"
@@ -14,12 +15,7 @@ static id revenant_text_field_init_with_frame(UITextField *field, SEL selector, 
     return field;
 }
 
-@interface RevenantTextFieldAlignment : NSObject
-@end
-
-@implementation RevenantTextFieldAlignment
-
-+ (void)load
+REVENANT_SETUP(load, revenant_text_field_alignment)
 {
     if (NSFoundationVersionNumber >= NSFoundationVersionNumber_iOS_7_0 || !revenant_program_linked_on_or_after(7.0, 0))
         return;
@@ -31,4 +27,3 @@ static id revenant_text_field_init_with_frame(UITextField *field, SEL selector, 
     method_setImplementation(method, (IMP)revenant_text_field_init_with_frame);
 }
 
-@end

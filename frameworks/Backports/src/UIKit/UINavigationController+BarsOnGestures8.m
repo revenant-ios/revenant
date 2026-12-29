@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -59,12 +60,7 @@ static const char RevenantBarHiderKey;
 - (void)revenant_applyVerticalCompactness;
 @end
 
-@interface RevenantNavigationBarHiderInstaller : NSObject
-@end
-
-@implementation RevenantNavigationBarHiderInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_navigation_bar_hider_installer)
 {
     if ([UINavigationController instancesRespondToSelector:@selector(barHideOnSwipeGestureRecognizer)])
         return;
@@ -76,7 +72,7 @@ static const char RevenantBarHiderKey;
         [self_ revenant_applyVerticalCompactness];
     }), method_getTypeEncoding(traits));
 }
-@end
+
 
 @implementation UINavigationController (RevenantBarsOnGestures8)
 

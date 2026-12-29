@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <stdlib.h>
@@ -30,12 +31,7 @@ static CGRect used_rect_for_container(NSLayoutManager *self, SEL selector, NSTex
     return native_used_rect(self, selector, container);
 }
 
-@interface RevenantLayoutManager7 : NSObject
-@end
-
-@implementation RevenantLayoutManager7
-
-+ (void)load
+REVENANT_SETUP(load, revenant_layout_manager7)
 {
     if ([NSLayoutManager instancesRespondToSelector:@selector(enumerateLineFragmentsForGlyphRange:usingBlock:)])
         return;
@@ -46,7 +42,6 @@ static CGRect used_rect_for_container(NSLayoutManager *self, SEL selector, NSTex
     }
 }
 
-@end
 
 @implementation NSLayoutManager (RevenantText7)
 

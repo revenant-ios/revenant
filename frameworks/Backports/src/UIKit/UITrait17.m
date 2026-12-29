@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantTraits17.h"
 #import "RevenantTraitStyle.h"
 
@@ -33,12 +34,7 @@ REVENANT_TRAIT(14, UITraitImageDynamicRange, @"ImageDynamicRange", RevenantTrait
 REVENANT_TRAIT(15, UITraitTypesettingLanguage, @"TypesettingLanguage", RevenantTraitValueObject, RevenantTraitHomeExtras, nil, NO)
 REVENANT_TRAIT(16, UITraitSceneCaptureState, @"SceneCaptureState", RevenantTraitValueNSInteger, RevenantTraitHomeExtras, @(-1), NO)
 
-@interface RevenantTraitDefinitions17 : NSObject
-@end
-
-@implementation RevenantTraitDefinitions17
-
-+ (void)load
+REVENANT_SETUP(load, revenant_trait_definitions17)
 {
     revenant_define_UITraitUserInterfaceIdiom();
     revenant_define_UITraitUserInterfaceStyle();
@@ -72,8 +68,6 @@ REVENANT_TRAIT(16, UITraitSceneCaptureState, @"SceneCaptureState", RevenantTrait
     revenant_add_trait_value_reader(revenant_read_trait_value);
 }
 
-
-@end
 
 @implementation UITraitUserInterfaceIdiom
 + (NSString *)identifier { return revenant_identifier_of(self); }

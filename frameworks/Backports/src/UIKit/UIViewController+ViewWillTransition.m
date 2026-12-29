@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "RevenantTransitionCoordinator.h"
@@ -67,12 +68,7 @@ static CGSize revenant_forward_size(UIViewController *container, UIViewControlle
 
 @end
 
-@interface RevenantRotationDriver : NSObject
-@end
-
-@implementation RevenantRotationDriver
-
-+ (void)load
+REVENANT_SETUP(load, revenant_rotation_driver)
 {
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationWillChangeStatusBarOrientationNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         UIInterfaceOrientation next = (UIInterfaceOrientation)[note.userInfo[UIApplicationStatusBarOrientationUserInfoKey] integerValue];
@@ -97,4 +93,3 @@ static CGSize revenant_forward_size(UIViewController *container, UIViewControlle
     }];
 }
 
-@end

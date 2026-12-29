@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantTransitionCoordinator.h"
 #import "RevenantCustomTransition.h"
 #import <objc/runtime.h>
@@ -211,12 +212,7 @@ static void (^revenant_finisher(RevenantTransitionCoordinator *coordinator, UIVi
     };
 }
 
-@interface RevenantTransitionCoordinatorInstaller : NSObject
-@end
-
-@implementation RevenantTransitionCoordinatorInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_transition_coordinator_installer)
 {
     Class controller = [UIViewController class];
     SEL present = @selector(presentViewController:animated:completion:);
@@ -423,4 +419,3 @@ static void (^revenant_finisher(RevenantTransitionCoordinator *coordinator, UIVi
     }), method_getTypeEncoding(popMethod));
 }
 
-@end

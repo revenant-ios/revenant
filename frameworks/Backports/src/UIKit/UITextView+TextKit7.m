@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantMenus.h"
 #import <objc/runtime.h>
 
@@ -86,12 +87,7 @@ static RevenantTextStack *revenant_synced_stack(UITextView *view)
 static BOOL (*revenant_original_can_become)(id, SEL);
 static BOOL (*revenant_original_can_perform)(id, SEL, SEL, id);
 
-@interface RevenantTextViewSelectable7 : NSObject
-@end
-
-@implementation RevenantTextViewSelectable7
-
-+ (void)load
+REVENANT_SETUP(load, revenant_text_view_selectable7)
 {
     if ([UITextView instancesRespondToSelector:@selector(isSelectable)])
         return;
@@ -113,7 +109,6 @@ static BOOL (*revenant_original_can_perform)(id, SEL, SEL, id);
     }));
 }
 
-@end
 
 @implementation UITextView (RevenantTextKit7)
 

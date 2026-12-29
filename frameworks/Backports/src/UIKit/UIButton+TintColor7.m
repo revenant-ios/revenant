@@ -1,12 +1,8 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
-@interface RevenantButtonTint : NSObject
-@end
-
-@implementation RevenantButtonTint
-
-+ (void)load
+REVENANT_SETUP(load, revenant_button_tint)
 {
     if ([UIImage instancesRespondToSelector:@selector(imageWithRenderingMode:)])
         return;
@@ -26,4 +22,3 @@
     }), method_getTypeEncoding(native));
 }
 
-@end

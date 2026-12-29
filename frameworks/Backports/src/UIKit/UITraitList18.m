@@ -1,18 +1,13 @@
+#include "../setup.h"
 #import "RevenantTraits17.h"
 
 REVENANT_TRAIT(17, UITraitListEnvironment, @"ListEnvironment", RevenantTraitValueNSInteger, RevenantTraitHomeExtras, @(0), YES)
 
-@interface RevenantTraitList18 : NSObject
-@end
-
-@implementation RevenantTraitList18
-
-+ (void)load
+REVENANT_SETUP(load, revenant_trait_list18)
 {
     revenant_define_UITraitListEnvironment();
 }
 
-@end
 
 @implementation UITraitListEnvironment
 

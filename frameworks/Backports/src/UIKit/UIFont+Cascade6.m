@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -51,12 +52,7 @@ static UIFont *revenant_cascaded_font(UIFont *font)
     return font;
 }
 
-@interface RevenantFontCascadeInstaller : NSObject
-@end
-
-@implementation RevenantFontCascadeInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_font_cascade_installer)
 {
     if (!revenant_cascade_applies())
         return;
@@ -100,4 +96,3 @@ static UIFont *revenant_cascaded_font(UIFont *font)
     }
 }
 
-@end

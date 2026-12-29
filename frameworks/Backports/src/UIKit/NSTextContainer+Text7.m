@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -22,12 +23,7 @@ static BOOL is_simple(NSTextContainer *self, SEL selector)
     return native_simple(self, selector) && ![self exclusionPaths].count && ![self maximumNumberOfLines];
 }
 
-@interface RevenantTextContainer7 : NSObject
-@end
-
-@implementation RevenantTextContainer7
-
-+ (void)load
+REVENANT_SETUP(load, revenant_text_container7)
 {
     if ([NSTextContainer instancesRespondToSelector:@selector(exclusionPaths)])
         return;
@@ -38,7 +34,6 @@ static BOOL is_simple(NSTextContainer *self, SEL selector)
     }
 }
 
-@end
 
 @implementation NSTextContainer (RevenantText7)
 

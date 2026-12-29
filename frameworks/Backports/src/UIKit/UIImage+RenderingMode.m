@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 
 #pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"
@@ -44,12 +45,7 @@ static UIImage *revenant_keep_mode(UIImage *source, UIImage *result)
     return result;
 }
 
-@interface RevenantImageModeKeeper : NSObject
-@end
-
-@implementation RevenantImageModeKeeper
-
-+ (void)load
+REVENANT_SETUP(load, revenant_image_mode_keeper)
 {
     if ([UIImage instancesRespondToSelector:@selector(imageWithRenderingMode:)])
         return;
@@ -71,4 +67,3 @@ static UIImage *revenant_keep_mode(UIImage *source, UIImage *result)
     }), method_getTypeEncoding(class_getInstanceMethod(image, alignment)));
 }
 
-@end

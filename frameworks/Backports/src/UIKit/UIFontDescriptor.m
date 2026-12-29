@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <CoreText/CoreText.h>
 #import <objc/runtime.h>
@@ -280,12 +281,7 @@ static UIFont *revenant_font_with_descriptor(UIFontDescriptor *descriptor, CGFlo
 
 @end
 
-@interface RevenantFontDescriptorInstaller : NSObject
-@end
-
-@implementation RevenantFontDescriptorInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_font_descriptor_installer)
 {
     Class metaclass = object_getClass([UIFont class]);
     SEL selector = @selector(fontWithDescriptor:size:);
@@ -300,4 +296,3 @@ static UIFont *revenant_font_with_descriptor(UIFontDescriptor *descriptor, CGFlo
     }));
 }
 
-@end

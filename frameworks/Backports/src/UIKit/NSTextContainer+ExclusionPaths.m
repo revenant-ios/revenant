@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -158,12 +159,7 @@ static NSArray<NSValue *> *revenant_free_intervals(NSArray<NSValue *> *spans, CG
     return usable;
 }
 
-@interface RevenantExclusionInstaller : NSObject
-@end
-
-@implementation RevenantExclusionInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_exclusion_installer)
 {
     Class container = NSClassFromString(@"NSTextContainer");
     if (!container)
@@ -227,4 +223,3 @@ static NSArray<NSValue *> *revenant_free_intervals(NSArray<NSValue *> *spans, CG
     }));
 }
 
-@end

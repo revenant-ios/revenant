@@ -1,15 +1,11 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
 #pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"
 
-@interface RevenantNavigationOrientationInstaller : NSObject
-@end
-
-@implementation RevenantNavigationOrientationInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_navigation_orientation_installer)
 {
     Class controller = [UINavigationController class];
     Method preferred = class_getInstanceMethod(controller, @selector(preferredInterfaceOrientationForPresentation));
@@ -34,4 +30,3 @@
     }), method_getTypeEncoding(supported));
 }
 
-@end
