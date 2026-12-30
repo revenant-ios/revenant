@@ -52,3 +52,24 @@ for _, gateway in ipairs(GATEWAYS) do
             target:add("shflags", "-Wl,-exported_symbols_list," .. exports.write(target, gateway.system), {force = true})
         end)
 end
+
+for _, gateway in ipairs(GATEWAYS) do
+    target(gateway.name .. "Umbrella")
+        set_kind("shared")
+        set_default(false)
+        set_basename(gateway.name)
+        set_prefixname("")
+        set_extension("")
+        set_values("revenant.library", "shared")
+        add_rules("revenant::apple-ios")
+        set_symbols("none")
+        add_deps(gateway.name .. "Gateway")
+        add_deps("RevenantRelease")
+        add_files(path.join(SRC, "umbrella.c"))
+        add_shflags("-install_name", "/usr/lib/revenant/" .. gateway.name, "-Wl,-no_encryption", {force = true})
+        before_link(function (target)
+            local system = path.join(target:toolchain("apple-ios"):config("sdkdir"), (gateway.system:gsub("%.dylib$", "")) .. ".tbd")
+            target:add("shflags", "-Wl,-reexport_library," .. system,
+                       "-Wl,-reexport_library," .. path.absolute(target:dep(gateway.name .. "Gateway"):targetfile()), {force = true})
+        end)
+end

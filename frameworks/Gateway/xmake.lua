@@ -22,10 +22,49 @@ if is_plat("iphoneos") then
         add_cflags(WARNINGS)
         add_files("src/reexport.c", "src/support.c")
     target_end()
+
+    target("revenant-retarget")
+        set_kind("binary")
+        set_default(false)
+        add_rules("revenant::daemon")
+        set_languages("c11")
+        add_cflags(WARNINGS)
+        add_files("src/retarget.c", "src/support.c")
+    target_end()
+end
+
+host_program("reexport-host", {"src/reexport.c", "src/support.c"})
+host_program("retarget-host", {"src/retarget.c", "src/support.c"})
+target_end()
+
+if is_plat("iphoneos") and get_config("tests") == "device" and (get_config("component") or "") == "" then
+    add_requires("revenant@emulator-guest", {alias = "emulator-guest"})
+    add_requires("toolchain@emulator", {alias = "emulator"})
+
+    target("gateway_boot")
+        set_kind("phony")
+        set_default(false)
+        set_group("device")
+        add_deps("reexport-host", "FoundationGateway", "UIKitGateway")
+        add_packages("emulator-guest", "emulator", "ld64")
+        add_tests("edited")
+        add_tests("untouched")
+        on_test(function (target, opt)
+            local check = import("boot_test", {rootdir = path.join(os.scriptdir(), "tests"), anonymous = true})
+            return check.passes(target, path.filename(opt.name))
+        end)
+    target_end()
 end
 
 if not is_plat("iphoneos") then
-    host_program("reexport-host", {"src/reexport.c", "src/support.c"})
+    target("gateway_retarget")
+        set_kind("phony")
+        set_default(false)
+        add_deps("retarget-host")
+        add_tests("system_apps")
+        on_test(function (target)
+            return import("retarget_test", {rootdir = path.join(os.scriptdir(), "tests"), anonymous = true}).passes(target)
+        end)
     target_end()
 
     target("gateway_reexport")

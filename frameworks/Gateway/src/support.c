@@ -13,7 +13,7 @@
 void fail(const char *format, ...) {
     va_list arguments;
     va_start(arguments, format);
-    fputs("revenant-cache: ", stderr);
+    fprintf(stderr, "%s: ", getprogname());
     vfprintf(stderr, format, arguments);
     fputc('\n', stderr);
     va_end(arguments);
