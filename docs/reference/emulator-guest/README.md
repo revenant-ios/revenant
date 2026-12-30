@@ -14,3 +14,28 @@ Foundation, UIKit), so it stays in this repository and not in the toolchain.
 
 The emulator that runs the guest is the package `emulator` in [the toolchain](https://github.com/revenant-ios/toolchain). The
 emulator include of a project, `--emulate=y`, requires both. See [the emulate guide](https://github.com/revenant-ios/toolchain/blob/main/docs/guides/toolchain/emulate.md).
+
+## Tests on the emulator
+
+Each case is a project in a component's `tests/emulate/<case>/`. Its test configures the project, builds its package, installs it into an
+image of iOS 6.1.3 and runs it there. The cases are declared with `-p iphoneos -a armv7 --tests=device`:
+
+    xmake test -P . 'emulate_*/*'
+
+`xmake l -P . <component>/tests/emulate/<case>/<case>.lua 6.0+iPod4.1` runs one on another firmware, named as `--emulate_firmware` names it.
+A case works in `build/scratch/emulate-<case>/`, and all share the firmware image booted in `build/scratch/emulate/`.
+
+| Test | What it checks |
+| --- | --- |
+| `emulate_guest/install` | the install places the program of this build in the image |
+| `emulate_guest/launchd` | a program runs under launchd and prints its probe line |
+| `emulate_guest/output` | a program's stdout and stderr reach the host, from a run that ends and from one that hangs |
+| `emulate_guest/fontapp` | an app that SpringBoard launches gets its system font |
+| `emulate_guest/pin-leak` | a guest pins a folder from 600 short-lived threads and keeps working, with the emulator under a limit of 512 descriptors |
+| `emulate_swift/classfields` | classes that store `Date`, `UUID`, `Data`, `URL` and an observation registrar have room for them, are seen by Objective-C, and take a subclass |
+| `emulate_swift/classpair` | five subclasses that a Swift program makes with `objc_allocateClassPair` have the class object as their Swift metatype, not its Objective-C wrapper |
+| `emulate_swift/nsdata` | a Swift program that reads an `NSData` outside its bytes gets 0, as the overlay's fallback for a release before iOS 7 answers |
+| `emulate_compat/shims` | the `*at` functions of `apple-compat` keep their folder while other threads change theirs |
+| `emulate_backports/baseline` | where a string, a CoreText line, run and frame land with and without `NSBaselineOffsetAttributeName` |
+| `emulate_backports/tlsprobe` | the protocol versions and ciphers of the system's SecureTransport ([TLS on iOS 6.1.3](../../explanation/backports/tls-reach-ios-6.md)) |
+| `emulate_backports/networktls` | a TLS listener and connection of the Network backport answer as the host's Network.framework does |
