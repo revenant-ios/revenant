@@ -22,6 +22,10 @@ local PACKAGES = {
     ["spirv-cross"] = {"revenant@spirv-cross"},
 }
 
+function backports_requirement(name)
+    return PACKAGES[name][1]
+end
+
 function backports_refuse(problem)
     target("backports-selection")
         set_kind("phony")
