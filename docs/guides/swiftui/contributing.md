@@ -88,9 +88,8 @@ iOS 6.1.3): the skill `device-session` says how to reach one from here.
   never be committed.
 - **No Apple code or assets** in the repository, and no comments that explain the obvious; match the density of the
   file you are in.
-- **No copyleft code.** Wrong: copying code from a GPL project into this repository — the Objective-C Telegram-iOS
-  before its Swift rewrite, a good reference for swipes, custom cells and gesture-driven animation on plain UIKit, is
-  one. Right: study how it solves the problem and write it anew. Reason: this repository is MIT (`LICENSES/MIT.txt`), and GPL
+- **No copyleft code.** Wrong: copying code from a GPL project into this repository, however good a reference it is for
+  swipes, custom cells and gesture-driven animation on plain UIKit. Right: study how it solves the problem and write it anew. Reason: this repository is MIT (`LICENSES/MIT.txt`), and GPL
   code would bind it to the GPL.
 
 ## Limits of the test environment
