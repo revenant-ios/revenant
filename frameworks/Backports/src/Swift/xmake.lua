@@ -185,7 +185,7 @@ swift_overlay("swiftRealityKit", "RealityKit", {concurrency = true, scenekit = t
 
 swift_overlay("swiftSpatial", "Spatial", {generate = generate_spatial})
 
-swift_overlay("swiftCloudKit", "CloudKit", {})
+swift_overlay("swiftCloudKit", "CloudKit", {underlying = true, frameworks = {"Foundation", "CoreLocation"}, stub = "cloudkit_stub"})
 
 swift_overlay("swiftWeatherKit", "WeatherKit", {})
 

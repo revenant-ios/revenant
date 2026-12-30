@@ -163,7 +163,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [AuthenticationServices: errors](reference/backports/AuthenticationServices/Errors.md) | the error structs |
 | [AuthenticationServices: ASCredentialUpdater](reference/backports/AuthenticationServices/CredentialUpdater.md) | the reporting methods on iOS 6, the error they throw, and the dylib a consumer takes |
 | [CloudKit: CKError](reference/backports/CloudKit/CKError.md) | `CKError` |
-| [CloudKit: CKRecord](reference/backports/CloudKit/CKRecord.md) | `CKRecord`, not yet visible to Swift on armv7 and iOS 6.1.3 |
+| [CloudKit: CKRecord](reference/backports/CloudKit/CKRecord.md) | the records of CloudKit in Swift: `CKRecord`, its identifiers, references, values and iteration |
 | [CoreGraphics: the type of an image](reference/backports/CoreGraphics/ImageType.md) | which images answer `CGImageGetUTType` on iOS 6, how the type is kept, and which images it does not cover |
 | [CoreImage: orientation](reference/backports/CoreImage/README.md) | the CGImagePropertyOrientation forms of CIImage on iOS 6, and the EXIF forms the release already has |
 | [CoreML](reference/backports/CoreML/README.md) | `MLModel` load and compile in Swift, and the module a consumer builds |

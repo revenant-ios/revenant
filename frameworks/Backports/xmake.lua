@@ -193,10 +193,10 @@ if is_plat("iphoneos") then
                 add_files(path.join(SRC, "Vision", "VNRectangleDetector.c"))
                 add_includedirs(path.join(SRC, "Vision"))
             end
-            if library.name == "TLSBackports" or library.name == "UIKitBackports" then
+            if library.name == "TLSBackports" or library.name == "UIKitBackports" or library.name == "CloudKitBackports" then
                 after_build(function (target)
                     local exported = os.iorunv("nm", {"-gU", target:targetfile()})
-                    for _, module in ipairs({"network_stub", "uti_stub"}) do
+                    for _, module in ipairs({"cloudkit_stub", "network_stub", "uti_stub"}) do
                         for _, stub in ipairs(import(module, {rootdir = path.join(os.scriptdir(), "src", "Swift"), anonymous = true}).stub()) do
                             if stub.library == library.name then
                                 for _, symbol in ipairs(stub.symbols) do
@@ -585,6 +585,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("protocol_uimutabletraits")
         add_tests("trait_style_default")
         add_tests("protocol_ck_key_value_setting")
+        add_tests("cloudkit_record_value")
         on_test(function (target, opt)
             local case = path.filename(opt.name)
             local failures = import("driver", {rootdir = RUNTIME, anonymous = true}).failures(case, target)
