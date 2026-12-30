@@ -49,7 +49,9 @@ target("apple-compat")
     add_tests("os_unfair_lock")
     add_tests("dirstat_np")
     on_test(function (target, opt)
-        local ok = os.execv(os.programfile(), {"l", "-P", path.join(SRC, "..", "..", ".."), path.join(SRC, "tests", opt.name, opt.name .. "_test.lua")}, {try = true, curdir = path.join(SRC, "..", "..", ".."), envs = {REVENANT_GEN_SDK = target:toolchain("apple-ios"):config("sdkdir")}})
+        local ok = import("revenant.workspace", {anonymous = true}).task(target:name() .. "-" .. path.filename(opt.name), function ()
+            return os.execv(os.programfile(), {"l", "-P", path.join(SRC, "..", "..", ".."), path.join(SRC, "tests", opt.name, opt.name .. "_test.lua")}, {try = true, curdir = path.join(SRC, "..", "..", ".."), envs = {REVENANT_GEN_SDK = target:toolchain("apple-ios"):config("sdkdir")}})
+        end)
         if ok ~= 0 then
             opt.errors = opt.name .. " failed"
         end
