@@ -17,8 +17,8 @@ name the same shared folder (see [Sharing between checkouts](#sharing-between-ch
 
 The **cache** holds the rest. Each working tree has its own: `REVENANT_CACHE` names it, and otherwise it is the `.cache`
 of the working tree the command runs in, so a linked worktree has its own (git ignores it). The firmware is not in it:
-it is a package ([Firmware](#firmware)). Scratch is not in it either: `workspace.fresh` makes a folder of its own for
-each run under `build/scratch/` (`toolchain:modules/revenant/workspace.lua`). `toolchain:modules/revenant/cache.lua`
+it is a package ([Firmware](#firmware)). Scratch is not in it either: a test works in a folder of its own under
+`build/scratch/`, which `workspace.task` (`toolchain:modules/revenant/workspace.lua`) removes when the test ends or fails. `toolchain:modules/revenant/cache.lua`
 finds the main checkout from any worktree (for the list of checkouts). A file several runs read or write is written
 under a temporary name and renamed over its target, so no run reads another's half-written file.
 
@@ -88,6 +88,7 @@ The Backports analysis (the facts of each framework, `.cache/backports/<key>`: o
 (`ast.lua`, `facts.lua`, `public.lua`, `sdk.lua` of `frameworks/Backports/tools`). A file under a key is the file every
 checkout would write there. `constant_intros.tsv` is made in four shard processes (`facts.lua constant-intros`); the parent
 merges the shards in framework order, so the file does not depend on the shard count.
+The checkout keeps one such folder for each SDK version: the generator that writes a new one removes the one before it.
 
 The shared folder keeps one copy of each, `<REVENANT_STORE>/backports/<key>`, and `toolchain:modules/revenant/analysis_cache.lua` moves files
 between it and the checkout with APFS clones (`cp` where the volume cannot clone): `restore` clones in the files the shared folder

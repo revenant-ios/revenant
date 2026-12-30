@@ -251,10 +251,12 @@ target("swift_backports_tests")
             end
         end
         local sdk = project.required_package("iphoneos-sdk")
-        local ok = os.execv(os.programfile(), {"l", "-P", root, path.join(SRC, "..", "tests", scripts[name])},
-                            {try = true, curdir = root, envs = {REVENANT_SWIFT_RUNTIME = runtime, REVENANT_SWIFT_COMPILER = compiler,
-                                                                REVENANT_GEN_SDK = import("revenant.apple.sdk", {anonymous = true}).folder(sdk:installdir(), sdk:version_str()),
-                                                                REVENANT_TEST_MODULES = table.concat(folders, ":")}})
+        local ok = import("revenant.workspace", {anonymous = true}).task(target:name() .. "-" .. name, function ()
+            return os.execv(os.programfile(), {"l", "-P", root, path.join(SRC, "..", "tests", scripts[name])},
+                                {try = true, curdir = root, envs = {REVENANT_SWIFT_RUNTIME = runtime, REVENANT_SWIFT_COMPILER = compiler,
+                                                                    REVENANT_GEN_SDK = import("revenant.apple.sdk", {anonymous = true}).folder(sdk:installdir(), sdk:version_str()),
+                                                                    REVENANT_TEST_MODULES = table.concat(folders, ":")}})
+        end)
         if ok ~= 0 then
             opt.errors = name .. " failed"
         end

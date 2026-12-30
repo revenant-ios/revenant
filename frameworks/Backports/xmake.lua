@@ -13,7 +13,7 @@ if component == "Swift" then
     return
 end
 
-local ROOT = path.absolute(path.join(os.scriptdir(), "..", ".."))
+local ROOT = path.normalize(path.absolute(path.join(os.scriptdir(), "..", "..")))
 local TOOLS = path.absolute(path.join(os.scriptdir(), "tools"))
 local TESTS = path.absolute(path.join(os.scriptdir(), "tests"))
 local SKELETON = path.join(ROOT, "build", "generated", "backports", "skeleton")
@@ -370,7 +370,9 @@ local function backports_tests(name, scripts)
                     envs["REVENANT_" .. name:upper()] = target:pkg(name):installdir()
                 end
             end
-            local ok = os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TESTS, scripts[path.filename(opt.name)])}, {try = true, curdir = ROOT, envs = envs})
+            local ok = import("revenant.workspace", {anonymous = true}).task(target:name() .. "-" .. path.filename(opt.name), function ()
+                return os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TESTS, scripts[path.filename(opt.name)])}, {try = true, curdir = ROOT, envs = envs})
+            end)
             if ok ~= 0 then
                 opt.errors = path.filename(opt.name) .. " failed"
             end
@@ -432,7 +434,8 @@ else
                                   webkitdownload = "webkit_download_test.lua", clock = "clock_uptime_test.lua",
                                   translationbehaviour = "translation_behaviour_test.lua", coretelephony = "coretelephony_test.lua",
                                   typing_oracle = "uitextview_typing_oracle_test.lua",
-                                  library_selection = "library_selection_test.lua"})
+                                  library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
+                                  facts_folder = "facts_folder_test.lua"})
 end
 
 -- These read Apple's firmware (the iOS 6.0 inventory, the iOS 6.1.3 dyld cache) or the Backports built for iphoneos.
@@ -445,7 +448,9 @@ if not is_plat("iphoneos") and has_config("air2es") then
     backports_tests("backports_air2es", {air2es = "air2es_test.lua"})
 end
 
-emulate_cases("backports", path.join(os.scriptdir(), "tests", "emulate"), {"baseline", "tlsprobe", "networktls"})
+if path.absolute(os.projectdir()) == ROOT then
+    emulate_cases("backports", path.join(os.scriptdir(), "tests", "emulate"), {"baseline", "tlsprobe", "networktls"})
+end
 
 option("backports_libs", {type = "string", default = "", showmenu = true,
     description = "A folder of the Backports libraries (lib*Backports.dylib) that the runtime test app links and installs, for example the unpacked backports-libraries artifact of CI; empty uses the libraries this build makes."})

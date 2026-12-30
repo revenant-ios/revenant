@@ -10,7 +10,7 @@ rule("air2es.llvm")
         if prefix and prefix ~= "" then
             target:add("sysincludedirs", path.join(prefix, "include"))
             target:add("linkdirs", path.join(prefix, "lib"))
-            target:add("rpathdirs", path.join(prefix, "lib"))
+            target:add("rpathdirs", llvm and path.join(prefix, "lib") or "@loader_path/../lib")
         end
         target:add("defines", "_GNU_SOURCE", "__STDC_CONSTANT_MACROS", "__STDC_FORMAT_MACROS", "__STDC_LIMIT_MACROS")
         target:add("cxxflags", "-fno-rtti")

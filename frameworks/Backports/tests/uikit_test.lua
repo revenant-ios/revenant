@@ -486,7 +486,7 @@ function main()
     if not sdk or sdk == "" then
         sdk = sdkfiles.sdk_folder()
     end
-    local root = path.join(workspace.scratch(), "uikit-test")
+    local root = workspace.run("uikit-test")
     os.tryrm(root)
     local objects, total = 0, 0
     for _, area in ipairs(AREAS) do
