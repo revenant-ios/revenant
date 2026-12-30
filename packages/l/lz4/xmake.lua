@@ -10,14 +10,19 @@ package("lz4")
 
     local FLAGS = {"-Os", "-fvisibility=hidden", "-fno-strict-aliasing", "-DLZ4LIB_VISIBILITY="}
 
-    on_install("iphoneos", function (package)
-        local toolchain = assert(package:toolchains(), "lz4 is built with the apple-ios toolchain")[1]
-        toolchain:load()
-        local target = {"-target", package:arch() .. "-apple-ios", "-miphoneos-version-min=" .. toolchain:config("deployment"),
-                        "-isysroot", toolchain:config("sdkdir"), "-I" .. os.curdir(), "-Ilib"}
+    on_install("iphoneos", "macosx", function (package)
+        local program, target = "xcrun", {"--sdk", "macosx", "clang", "-arch", package:arch()}
+        if package:is_plat("iphoneos") then
+            local toolchain = assert(package:toolchains(), "lz4 is built with the apple-ios toolchain")[1]
+            toolchain:load()
+            program = toolchain:tool("cc")
+            target = {"-target", package:arch() .. "-apple-ios", "-miphoneos-version-min=" .. toolchain:config("deployment"),
+                      "-isysroot", toolchain:config("sdkdir")}
+        end
+        table.join2(target, {"-I" .. os.curdir(), "-Ilib"})
         local object = path.absolute(path.join("objects", "lz4.c.o"))
         os.mkdir(path.directory(object))
-        os.vrunv(toolchain:tool("cc"), table.join(target, FLAGS, {"-c", "lib/lz4.c", "-o", object}))
+        os.vrunv(program, table.join(target, FLAGS, {"-c", "lib/lz4.c", "-o", object}))
         os.vrunv("xcrun", {"libtool", "-static", "-o", path.join(package:installdir("lib"), "liblz4.a"), object})
         os.mkdir(package:installdir("include", "lz4"))
         os.vcp("lib/lz4.h", package:installdir("include", "lz4"))
