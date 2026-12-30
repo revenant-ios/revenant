@@ -21,8 +21,10 @@ target("swift_runtime")
               "attributed_string_markdown", "symbol_effects")
     on_test(function (target, opt)
         local name = path.filename(opt.name)
-        local ok = os.execv(os.programfile(), {"l", "-P", os.projectdir(), path.join(HERE, SCRIPTS[name])},
+        local ok = import("revenant.workspace", {anonymous = true}).task(target:name() .. "-" .. name, function ()
+            return os.execv(os.programfile(), {"l", "-P", os.projectdir(), path.join(HERE, SCRIPTS[name])},
                             {try = true, curdir = os.projectdir()})
+        end)
         if ok ~= 0 then
             opt.errors = name .. " failed"
         end
