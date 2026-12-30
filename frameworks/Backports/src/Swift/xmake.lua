@@ -2,7 +2,6 @@ if not is_plat("iphoneos") then
     return
 end
 
-includes(path.join(os.scriptdir(), "..", "..", "..", "..", "packages", "apple_sdk.lua"))
 includes("overlays.lua")
 add_requires("revenant@boringssl", {alias = "boringssl"})
 
