@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #include <dlfcn.h>
+#import <objc/runtime.h>
 #include <stdio.h>
 
 #define GATEWAY(name) REVENANT_GATEWAY_FOLDER "/lib" name "Gateway.dylib"
@@ -18,6 +19,13 @@ static BOOL from(Class class, const char *image)
     return dladdr((__bridge const void *)class, &info) != 0 && strcmp(info.dli_fname, image) == 0;
 }
 
+static BOOL system_method(Class class, SEL selector)
+{
+    Dl_info info = {0};
+    return dladdr((const void *)class_getMethodImplementation(class, selector), &info) != 0
+        && strncmp(info.dli_fname, "/System/", strlen("/System/")) == 0;
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -33,6 +41,12 @@ int main(void)
               && from([UIStackView class], GATEWAY("UIKit")));
         check("system Foundation class", from([NSFileManager class], "/System/Library/Frameworks/Foundation.framework/Foundation"));
         check("system UIKit class", from([UIView class], "/System/Library/Frameworks/UIKit.framework/UIKit"));
+        [NSError setUserInfoValueProviderForDomain:@"probe" provider:^id(NSError *error, NSString *key) {
+            return [key isEqualToString:NSLocalizedDescriptionKey] ? @"provided" : nil;
+        }];
+        check("a system method asks an added one", [[NSError errorWithDomain:@"probe" code:1 userInfo:nil].localizedDescription isEqualToString:@"provided"]);
+        check("a system UIKit method is extended", !system_method([UITextView class], @selector(canBecomeFirstResponder))
+              && system_method([UITextView class], @selector(hasText)));
         NSOperatingSystemVersion seen = [NSProcessInfo processInfo].operatingSystemVersion;
         check("process version is the SDK's", seen.majorVersion * 10000 + seen.minorVersion * 100 + seen.patchVersion == __IPHONE_OS_VERSION_MAX_ALLOWED);
         NSArray *parts = [[UIDevice currentDevice].systemVersion componentsSeparatedByString:@"."];
