@@ -1,3 +1,4 @@
+local workspace = import("revenant.workspace", {anonymous = true})
 local limits = import("air2es_limits", {rootdir = path.join(os.scriptdir(), "..", "tools")})
 
 local function shader(header, body)
@@ -123,8 +124,7 @@ function samplerChecks()
            "a pixel-coordinate sampler with unequal filters is not refused")
     assert(sampling.allowed(sampling.baseline()), "the baseline sampler is refused")
 
-    local directory = path.join(os.tmpdir(), "air2es-sampler-test")
-    os.mkdir(directory)
+    local directory = workspace.fresh("air2es-sampler")
     io.writefile(path.join(directory, "driver.cpp"), DECODE_DRIVER)
     local binary = path.join(directory, "driver")
     os.vrunv("c++", {"-std=c++20", "-I", sourceDirectory, path.join(directory, "driver.cpp"),
@@ -144,13 +144,8 @@ end
 local CAPPED = path.join(os.scriptdir(), "air2es", "capped_buffer")
 
 function cappedBufferChecks()
-    local binary = path.join(os.scriptdir(), "..", "..", "..", "build", "macosx", "arm64", "release", "air2es")
-    assert(os.isfile(binary), "air2es is not built: configure with --air2es=y, then xmake build air2es")
-    local work = path.join(os.tmpdir(), "air2es-capped-buffer-test")
-    if os.isdir(work) then
-        os.rm(work)
-    end
-    os.mkdir(work)
+    local binary = os.getenv("REVENANT_AIR2ES")
+    local work = workspace.fresh("air2es-capped-buffer")
     local folder = path.join(work, "capped.es2")
     local output = os.iorunv(binary, {CAPPED .. ".metallib", folder})
     assert(output:find("OK callBlobVertex vertex", 1, true), "callBlobVertex is not translated: " .. output)
@@ -174,13 +169,8 @@ end
 local SAMPLING = path.join(os.scriptdir(), "air2es", "sample_mac")
 
 function samplingChecks()
-    local binary = path.join(os.scriptdir(), "..", "..", "..", "build", "macosx", "arm64", "release", "air2es")
-    assert(os.isfile(binary), "air2es is not built: configure with --air2es=y, then xmake build air2es")
-    local work = path.join(os.tmpdir(), "air2es-sampling-test")
-    if os.isdir(work) then
-        os.rm(work)
-    end
-    os.mkdir(work)
+    local binary = os.getenv("REVENANT_AIR2ES")
+    local work = workspace.fresh("air2es-sampling")
     local folder = path.join(work, "sample_mac.es2")
     local output = os.iorunv(binary, {SAMPLING .. ".metallib", folder})
     assert(output:find("OK sampleVertex vertex", 1, true), "sampleVertex is not translated: " .. output)
@@ -198,13 +188,8 @@ end
 local EXIT = path.join(os.scriptdir(), "air2es", "exit_mac")
 
 function exitChecks()
-    local binary = path.join(os.scriptdir(), "..", "..", "..", "build", "macosx", "arm64", "release", "air2es")
-    assert(os.isfile(binary), "air2es is not built: configure with --air2es=y, then xmake build air2es")
-    local work = path.join(os.tmpdir(), "air2es-exit-test")
-    if os.isdir(work) then
-        os.rm(work)
-    end
-    os.mkdir(work)
+    local binary = os.getenv("REVENANT_AIR2ES")
+    local work = workspace.fresh("air2es-exit")
     local folder = path.join(work, "exit_mac.es2")
     local output = os.iorunv(binary, {EXIT .. ".metallib", folder})
     assert(output:find("OK exitVertex vertex", 1, true), "exitVertex is not translated: " .. output)
@@ -220,13 +205,8 @@ end
 local DERIV = path.join(os.scriptdir(), "air2es", "deriv_mac")
 
 function derivChecks()
-    local binary = path.join(os.scriptdir(), "..", "..", "..", "build", "macosx", "arm64", "release", "air2es")
-    assert(os.isfile(binary), "air2es is not built: configure with --air2es=y, then xmake build air2es")
-    local work = path.join(os.tmpdir(), "air2es-deriv-test")
-    if os.isdir(work) then
-        os.rm(work)
-    end
-    os.mkdir(work)
+    local binary = os.getenv("REVENANT_AIR2ES")
+    local work = workspace.fresh("air2es-deriv")
     local folder = path.join(work, "deriv_mac.es2")
     local output = os.iorunv(binary, {DERIV .. ".metallib", folder})
     assert(output:find("OK derivFragment fragment", 1, true), "derivFragment, a dfdx of a float2 and a fwidth of a float3, is not translated: " .. output)
@@ -241,13 +221,8 @@ end
 local DFDY = path.join(os.scriptdir(), "air2es", "dfdy_mac")
 
 function dfdyChecks()
-    local binary = path.join(os.scriptdir(), "..", "..", "..", "build", "macosx", "arm64", "release", "air2es")
-    assert(os.isfile(binary), "air2es is not built: configure with --air2es=y, then xmake build air2es")
-    local work = path.join(os.tmpdir(), "air2es-dfdy-test")
-    if os.isdir(work) then
-        os.rm(work)
-    end
-    os.mkdir(work)
+    local binary = os.getenv("REVENANT_AIR2ES")
+    local work = workspace.fresh("air2es-dfdy")
     local folder = path.join(work, "dfdy_mac.es2")
     local output = os.iorunv(binary, {DFDY .. ".metallib", folder})
     assert(output:find("OK dyFragment fragment", 1, true), "dyFragment, a dfdy of a float2, is not translated: " .. output)
@@ -263,13 +238,8 @@ end
 local LOOP = path.join(os.scriptdir(), "air2es", "loop_mac")
 
 function loopChecks()
-    local binary = path.join(os.scriptdir(), "..", "..", "..", "build", "macosx", "arm64", "release", "air2es")
-    assert(os.isfile(binary), "air2es is not built: configure with --air2es=y, then xmake build air2es")
-    local work = path.join(os.tmpdir(), "air2es-loop-test")
-    if os.isdir(work) then
-        os.rm(work)
-    end
-    os.mkdir(work)
+    local binary = os.getenv("REVENANT_AIR2ES")
+    local work = workspace.fresh("air2es-loop")
     local folder = path.join(work, "loop_mac.es2")
     local output = os.iorunv(binary, {LOOP .. ".metallib", folder})
     assert(output:find("OK loopFragment fragment", 1, true), "loopFragment, a loop whose bound is a uniform and whose body reads a capped vector buffer, is not translated: " .. output)
@@ -284,13 +254,8 @@ end
 local MASK = path.join(os.scriptdir(), "air2es", "mask_mac")
 
 function maskChecks()
-    local binary = path.join(os.scriptdir(), "..", "..", "..", "build", "macosx", "arm64", "release", "air2es")
-    assert(os.isfile(binary), "air2es is not built: configure with --air2es=y, then xmake build air2es")
-    local work = path.join(os.tmpdir(), "air2es-mask-test")
-    if os.isdir(work) then
-        os.rm(work)
-    end
-    os.mkdir(work)
+    local binary = os.getenv("REVENANT_AIR2ES")
+    local work = workspace.fresh("air2es-mask")
     local folder = path.join(work, "mask_mac.es2")
     local output = os.iorunv(binary, {MASK .. ".metallib", folder})
     assert(output:find("OK maskFragment fragment", 1, true), "maskFragment, a loop whose index plus one is taken modulo eight, is not translated: " .. output)
@@ -305,13 +270,8 @@ end
 local FLAG = path.join(os.scriptdir(), "air2es", "flag_mac")
 
 function flagChecks()
-    local binary = path.join(os.scriptdir(), "..", "..", "..", "build", "macosx", "arm64", "release", "air2es")
-    assert(os.isfile(binary), "air2es is not built: configure with --air2es=y, then xmake build air2es")
-    local work = path.join(os.tmpdir(), "air2es-flag-test")
-    if os.isdir(work) then
-        os.rm(work)
-    end
-    os.mkdir(work)
+    local binary = os.getenv("REVENANT_AIR2ES")
+    local work = workspace.fresh("air2es-flag")
     local folder = path.join(work, "flag_mac.es2")
     local output = os.iorunv(binary, {FLAG .. ".metallib", folder})
     assert(output:find("OK flagFragment fragment", 1, true), "flagFragment, a two-pass loop whose latch tests a header flag and that calls a helper with a branch, is not translated: " .. output)
@@ -326,13 +286,8 @@ end
 local SHARED = path.join(os.scriptdir(), "air2es", "shared_mac")
 
 function sharedChecks()
-    local binary = path.join(os.scriptdir(), "..", "..", "..", "build", "macosx", "arm64", "release", "air2es")
-    assert(os.isfile(binary), "air2es is not built: configure with --air2es=y, then xmake build air2es")
-    local work = path.join(os.tmpdir(), "air2es-shared-test")
-    if os.isdir(work) then
-        os.rm(work)
-    end
-    os.mkdir(work)
+    local binary = os.getenv("REVENANT_AIR2ES")
+    local work = workspace.fresh("air2es-shared")
     local folder = path.join(work, "shared_mac.es2")
     local output = os.iorunv(binary, {SHARED .. ".metallib", folder})
     assert(output:find("OK sharedFragment fragment", 1, true), "sharedFragment, whose two uniform blocks both have a viewport and a parameters member, is not translated: " .. output)
@@ -399,11 +354,7 @@ local function contractFailure(text, set)
 end
 
 function diamondChecks()
-    local work = path.join(os.tmpdir(), "air2es-diamond-test")
-    if os.isdir(work) then
-        os.rm(work)
-    end
-    os.mkdir(work)
+    local work = workspace.fresh("air2es-diamond")
     local generator = path.join(work, "make_diamond_data")
     os.iorunv("cc", {"-O2", "-Wall", "-o", generator, DIAMOND, "-lm"})
     local folder = path.join(work, "data")
