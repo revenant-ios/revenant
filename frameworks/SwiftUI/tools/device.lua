@@ -51,12 +51,26 @@ local function wait_for(device, settings, text, tries, pause)
 end
 
 local function shot(device, settings, file)
-    if not on_device(device, settings, SHOT .. " /tmp/screenshot.png") then
-        raise("the phone took no screenshot")
-    end
-    if not device.fetch(settings, "/tmp/screenshot.png", file) then
+    local remote = device.staging() .. "/screenshot.png"
+    device.run(settings, "mkdir -p " .. device.staging() .. " && " .. SHOT .. " " .. remote)
+    if not device.fetch(settings, remote, file) then
         raise("the screenshot could not be fetched to %s", file)
     end
+end
+
+local function settle(device, settings)
+    local remote = device.staging() .. "/screenshot.png"
+    local command = "mkdir -p " .. device.staging() .. " && " .. SHOT .. " " .. remote .. " && sha256sum " .. remote
+    local before
+    for _ = 1, 20 do
+        local picture = device.run(settings, command, {capture = true}):match("%x+")
+        if picture == before then
+            return
+        end
+        before = picture
+        os.sleep(500)
+    end
+    print("the screen still changes after 20 pictures: the next one catches it in motion")
 end
 
 local function screen_height(device, settings)
@@ -193,11 +207,14 @@ local function unlock(device, settings)
         raise("the screen is %s: revenant-unlock slides only a lock screen without a passcode", state or "not readable")
     end
     device.run(settings, UNLOCK .. " wake; sleep 1; " .. UNLOCK .. " drag " .. table.concat(slide(device, settings), " "))
-    os.sleep(3000)
-    if (on_device(device, settings, UNLOCK .. " status") or ""):match("%a+") ~= "unlocked" then
-        raise("the screen is still locked after the slide to unlock")
-    end
     slid = true
+    for _ = 1, 20 do
+        if (on_device(device, settings, UNLOCK .. " status") or ""):match("%a+") == "unlocked" then
+            return
+        end
+        os.sleep(500)
+    end
+    raise("the screen is still locked after the slide to unlock")
 end
 
 local function await_launch(device, settings)
@@ -286,7 +303,7 @@ local function run_shots(arguments)
             for index = 1, math.max(calibrate, 1) do
                 start(device, settings, "printf %s " .. scenario .. " > /var/revenant/show; chmod 666 /var/revenant/show")
                 local ready = wait_for(device, settings, "live: " .. scenario .. " ready", 60, 1000)
-                os.sleep(8000)
+                settle(device, settings)
                 local passed, why = outcome.live_outcome(ready)
                 local file = path.join(out, "live-" .. scenario .. (calibrate > 0 and ("-" .. index) or "")
                                     .. (passed and "" or "-failed") .. ".png")
