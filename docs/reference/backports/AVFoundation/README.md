@@ -176,29 +176,14 @@ lists, for a size not in the table, and on every other model: no other camera is
 
 The runtime case `avfoundation_capture_format` checks the table with cameras made by the case.
 
-# Category options iOS 6 has no AVAudioSession property for
+## Audio session category, mode and options
 
-`AVAudioSession.setCategory:mode:options:error:` is iOS 10: calling it through the backport (`frameworks/Backports/src/AVFoundation/AVAudioSession+CategoryModeOptions.m`)
-used to accept the category and then check `self.categoryOptions` for which option bits iOS 6's own `setCategory:withOptions:error:` echoed back; every bit it
-dropped was rolled back and reported as an error, because iOS 6 silently honors none of them through that call. `AudioToolbox`'s legacy `AudioSessionSetProperty`
-still has the four it can act on:
+`-[AVAudioSession setCategory:mode:options:error:]` is built on the iOS 6 calls `setCategory:withOptions:error:` and
+`setMode:error:`. Measured on iOS 6.1.3 (iPhone 4S):
 
-| `AVAudioSessionCategoryOptions` bit | iOS 6 `AudioSessionPropertyID` |
-| --- | --- |
-| `MixWithOthers` (0x1) | `kAudioSessionProperty_OverrideCategoryMixWithOthers` |
-| `DuckOthers` (0x2) | `kAudioSessionProperty_OtherMixableAudioShouldDuck` |
-| `AllowBluetooth` (0x4) | `kAudioSessionProperty_OverrideCategoryEnableBluetoothInput` |
-| `DefaultToSpeaker` (0x8) | `kAudioSessionProperty_OverrideCategoryDefaultToSpeaker` |
-
-`AudioSessionInitialize` runs once, lazily, before the first property write. `InterruptSpokenAudioAndMixWithOthers` (0x11) is taken as plain `MixWithOthers`:
-iOS 6 has no spoken-audio interruption policy of its own and cannot duck or interrupt another app's audio session, so the bit this option adds over mixing is a
-no-op rather than an error.
-
-Every other bit (`AllowBluetoothA2DP`, `AllowAirPlay`, `OverrideMutedMicrophoneInterruption`, and any future one) still rolls the category back and reports the
-same error as before this backport existed: nothing on iOS 6 routes audio to AirPlay or A2DP from this call, or reaches past a muted microphone's interruption,
-so accepting those bits silently would be a loosened check, not a backport.
-
-The runtime case `avfoundation_audio_session_options` (`frameworks/Backports/tests/runtime/cases/avfoundation_audio_session_options.m`) covers the four
-implemented bits by reading the `AudioSessionPropertyID` back after `setCategory:mode:options:error:`, that clearing the options clears the property, and that
-`AllowAirPlay` alone is still refused. No test covers `InterruptSpokenAudioAndMixWithOthers`, `AllowBluetoothA2DP` or `OverrideMutedMicrophoneInterruption`
-individually, or what a Bluetooth or AirPlay route actually does on the iPhone 4S.
+- iOS 6 applies `MixWithOthers`, `DuckOthers`, `AllowBluetooth` and `DefaultToSpeaker` itself, for the categories that
+  allow them.
+- `setMode:` with the default mode clears `AllowBluetooth`, and `setCategory:withOptions:` then no longer applies it. The
+  backport sets a mode only when it changes, sets the category again after that, and restores Bluetooth through
+  `kAudioSessionProperty_OverrideCategoryEnableBluetoothInput`.
+- An option iOS 6 does not apply, such as `AllowAirPlay`, is an error, and the earlier category, mode and options return.
