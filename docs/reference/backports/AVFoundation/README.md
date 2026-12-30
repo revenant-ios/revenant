@@ -175,3 +175,30 @@ The camera of a format is the one whose `formats` hold that object. The answer i
 lists, for a size not in the table, and on every other model: no other camera is covered.
 
 The runtime case `avfoundation_capture_format` checks the table with cameras made by the case.
+
+# Category options iOS 6 has no AVAudioSession property for
+
+`AVAudioSession.setCategory:mode:options:error:` is iOS 10: calling it through the backport (`frameworks/Backports/src/AVFoundation/AVAudioSession+CategoryModeOptions.m`)
+used to accept the category and then check `self.categoryOptions` for which option bits iOS 6's own `setCategory:withOptions:error:` echoed back; every bit it
+dropped was rolled back and reported as an error, because iOS 6 silently honors none of them through that call. `AudioToolbox`'s legacy `AudioSessionSetProperty`
+still has the four it can act on:
+
+| `AVAudioSessionCategoryOptions` bit | iOS 6 `AudioSessionPropertyID` |
+| --- | --- |
+| `MixWithOthers` (0x1) | `kAudioSessionProperty_OverrideCategoryMixWithOthers` |
+| `DuckOthers` (0x2) | `kAudioSessionProperty_OtherMixableAudioShouldDuck` |
+| `AllowBluetooth` (0x4) | `kAudioSessionProperty_OverrideCategoryEnableBluetoothInput` |
+| `DefaultToSpeaker` (0x8) | `kAudioSessionProperty_OverrideCategoryDefaultToSpeaker` |
+
+`AudioSessionInitialize` runs once, lazily, before the first property write. `InterruptSpokenAudioAndMixWithOthers` (0x11) is taken as plain `MixWithOthers`:
+iOS 6 has no spoken-audio interruption policy of its own and cannot duck or interrupt another app's audio session, so the bit this option adds over mixing is a
+no-op rather than an error.
+
+Every other bit (`AllowBluetoothA2DP`, `AllowAirPlay`, `OverrideMutedMicrophoneInterruption`, and any future one) still rolls the category back and reports the
+same error as before this backport existed: nothing on iOS 6 routes audio to AirPlay or A2DP from this call, or reaches past a muted microphone's interruption,
+so accepting those bits silently would be a loosened check, not a backport.
+
+The runtime case `avfoundation_audio_session_options` (`frameworks/Backports/tests/runtime/cases/avfoundation_audio_session_options.m`) covers the four
+implemented bits by reading the `AudioSessionPropertyID` back after `setCategory:mode:options:error:`, that clearing the options clears the property, and that
+`AllowAirPlay` alone is still refused. No test covers `InterruptSpokenAudioAndMixWithOthers`, `AllowBluetoothA2DP` or `OverrideMutedMicrophoneInterruption`
+individually, or what a Bluetooth or AirPlay route actually does on the iPhone 4S.

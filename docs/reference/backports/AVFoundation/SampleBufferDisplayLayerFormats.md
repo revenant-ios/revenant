@@ -43,7 +43,3 @@ attachment and always gives the 709 result, so it is not a reference for 601.
 lines expect the 709 values. A `SMPTE_240M` sample expects no contents and a `status` of `Rendering`, not `Failed`. The
 case runs at iOS 6.1.3 with `REVENANT_RUNTIME_CASES=avfoundation_display_layer_formats xmake test -P . backports_runtime/avfoundation_display_layer_formats`
 in a `--tests=device` configuration; its negative control inverts every check and must fail all of them.
-
-## InterruptSpokenAudioAndMixWithOthers
-
-Implemented as `MixWithOthers`: iOS 6 has no spoken-audio interruption policy and cannot control other apps' audio.

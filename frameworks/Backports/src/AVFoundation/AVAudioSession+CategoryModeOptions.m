@@ -8,6 +8,12 @@ enum {
     revenant_option_duck_others = 0x2,
     revenant_option_allow_bluetooth = 0x4,
     revenant_option_default_to_speaker = 0x8,
+    // AVAudioSessionCategoryOptionInterruptSpokenAudioAndMixWithOthers: iOS 6 has no spoken-audio interruption
+    // policy of its own, so the bit this option adds over plain MixWithOthers is taken as a no-op, not an error.
+    revenant_option_interrupt_spoken_audio = 0x10,
+    revenant_option_handled = revenant_option_mix_with_others | revenant_option_duck_others |
+                               revenant_option_allow_bluetooth | revenant_option_default_to_speaker |
+                               revenant_option_interrupt_spoken_audio,
 };
 
 static OSStatus revenant_initialize_audio_session(void)
@@ -35,6 +41,17 @@ static OSStatus revenant_set_flag(AudioSessionPropertyID property, BOOL on)
 
     if (![self setCategory:category withOptions:options error:outError])
         return NO;
+
+    AVAudioSessionCategoryOptions dropped = options & ~self.categoryOptions & ~revenant_option_handled;
+    if (dropped != 0) {
+        [self setCategory:previousCategory withOptions:previousOptions error:NULL];
+        if (outError)
+            *outError = [NSError errorWithDomain:NSOSStatusErrorDomain
+                                            code:AVAudioSessionErrorCodeBadParam
+                                        userInfo:@{NSLocalizedDescriptionKey:
+                                            [NSString stringWithFormat:@"iOS 6 does not apply category option bits 0x%lx", (unsigned long)dropped]}];
+        return NO;
+    }
 
     OSStatus status = revenant_initialize_audio_session();
     if (status == noErr) {

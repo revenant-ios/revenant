@@ -51,4 +51,14 @@ REVENANT_CASE(avfoundation_audio_session_options)
     UInt32 mixAfter = revenant_session_flag(kAudioSessionProperty_OverrideCategoryMixWithOthers);
     revenant_expect_true(@"clearing the options clears the iOS 6 session property", (cleared && mixAfter == 0) != flip,
                          [NSString stringWithFormat:@"cmix %u", (unsigned)mixAfter]);
+
+    // 0x40 is AVAudioSessionCategoryOptionAllowAirPlay: no legacy AudioSession property implements routing to
+    // AirPlay, so this bit must still be refused, the way every option bit was refused before this backport.
+    error = nil;
+    BOOL airplay = [session setCategory:AVAudioSessionCategoryPlayback
+                                    mode:AVAudioSessionModeDefault
+                                 options:0x40
+                                   error:&error];
+    revenant_expect_true(@"a category option this backport does not implement is still refused", (!airplay) != flip,
+                         [NSString stringWithFormat:@"error %@", error]);
 }
