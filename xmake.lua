@@ -28,7 +28,7 @@ option("emulate_firmware", {showmenu = true,
                             description = "The iphoneos-firmware package the emulator boots, as release+device, e.g. 6.1.3+iPhone4.1 (default: the firmware pinned for the architecture and apple_minimum)."})
 
 set_config("apple_minimum", "6.0")
-includes("pin.lua")
+includes("pin.lua", "tests/emulate.lua")
 
 if is_plat("iphoneos") then
     includes("packages/apple_sdk.lua")
