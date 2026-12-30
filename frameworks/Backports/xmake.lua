@@ -1,7 +1,9 @@
 add_moduledirs(path.join(os.scriptdir(), "modules"))
 local component = get_config("component") or ""
+local SELECTED = backports_selection and backports_selection() or os.getenv("REVENANT_BACKPORTS_LIBRARIES")
+SELECTED = SELECTED ~= "" and SELECTED or nil
 local BORROWS_LIBRARIES = {SwiftUI = true, Combine = true}
-local selected_by_name = BORROWS_LIBRARIES[component] and (os.getenv("REVENANT_BACKPORTS_LIBRARIES") or "") ~= ""
+local selected_by_name = BORROWS_LIBRARIES[component] and SELECTED ~= nil
 if component ~= "" and component ~= "Backports" and component ~= "Swift" and not selected_by_name then
     return
 end
@@ -19,8 +21,6 @@ local SRC = path.absolute(path.join(os.scriptdir(), "src"))
 local STD_UNEXPORTED = path.join(os.getenv("REVENANT_CACHE") or path.join(ROOT, "build"), "std_namespace.unexp")
 local STD_UNEXPORTED_WRITTEN = false
 
-local SELECTED = os.getenv("REVENANT_BACKPORTS_LIBRARIES")
-SELECTED = SELECTED ~= "" and SELECTED or nil
 includes("tools/library_list.lua")
 includes("tools/subset.lua")
 local LIBRARIES = backports_subset(backports_libraries(), SELECTED)
