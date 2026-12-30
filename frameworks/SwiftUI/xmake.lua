@@ -115,6 +115,23 @@ if is_plat("iphoneos") then
 
     includes("examples/showcase/device")
 
+    target("SwiftUIArmv7Link")
+        set_kind("phony")
+        set_default(false)
+        add_deps("SwiftUIDemo", "SwiftUISnapshots")
+        add_tests("link")
+        on_test(function (target, opt)
+            local ok = true
+            for _, name in ipairs({"SwiftUIDemo", "SwiftUISnapshots"}) do
+                local app = target:dep(name)
+                if not os.isfile(app:targetfile()) then
+                    print("SwiftUIArmv7Link: %s did not link: %s is missing", name, app:targetfile())
+                    ok = false
+                end
+            end
+            return ok
+        end)
+
     if component == "SwiftUIDemo" then
         return
     end
