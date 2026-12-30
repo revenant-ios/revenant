@@ -32,6 +32,8 @@ otherwise identical to `CACHE` outside the headers it was asked to change.
 | Test | Where | What it checks |
 | --- | --- | --- |
 | `gateway_reexport/6.0`, `gateway_reexport/6.1.3` | host | on the firmware's cache: the written copy is the same size as the original; reexporting `CoreFoundation`, an early image, is refused |
+| `gateway_boot/edited` | emulator (`--tests=device`) | iOS 6.1.3 boots on a cache whose Foundation and UIKit reexport the gateway libraries; a program linked only to Apple's frameworks gets the added classes from them and the old ones from the system; no process leaves a crash report |
+| `gateway_boot/untouched` | emulator (`--tests=device`) | the same program does not start on the firmware's own cache |
 
 `CoreFoundation` and `libSystem` cannot be reexported this way: `launchd` loads them before the jailbreak can act, so
 any change to their header pages risks the boot. `frameworks/Backports/gateway.lua` builds a `CoreFoundationGateway`

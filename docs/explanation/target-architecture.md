@@ -355,6 +355,10 @@ UIKit. The tool computes that set from the programs it is given and refuses a fr
 Foundation and UIKit, and nothing in it serves libSystem or CoreFoundation: a missing CoreFoundation function stays
 missing. If the jailbreak fails on a boot, every process that loads an edited framework is ended.
 
+The same limit covers libobjc, which CoreFoundation loads. An application built for iOS 10 calls `objc_alloc`, which
+iOS 6's libobjc lacks: on the emulator a program that finds every class it names in the edited frameworks still ends at
+its first `objc_alloc`. The edit alone therefore does not run such an application.
+
 Two things follow from the library being a file beside the cache:
 
 - **Order of initialisation.** dyld starts a re-exported library before the framework that names it, so a gateway
@@ -362,6 +366,10 @@ Two things follow from the library being a file beside the cache:
   (`frameworks/Backports/src/setup.h`). With that the whole system on the emulator with iOS 6.1.3 starts the same 83
   programs with the same exit statuses as on the untouched cache, and a program that knows only Apple's Foundation gets
   the added classes and methods, on the emulator and on an iPhone 4S.
+  With UIKit edited as well, the emulator reaches the same setup screen without a crash, and a program that knows only
+  Apple's UIKit gets `UIAlertController` and `UIStackView`. There `launchd` ended SpringBoard once with signal 15 while it
+  was starting and started it again, which it does not do on the untouched cache; the cause is not known. UIKit's edit
+  has not run on a phone.
 - **Launch time.** dyld gives up the cache's ready bindings for Foundation and every image above it. A program that
   links UIKit and Foundation and returns from `main`, on that iPhone 4S, launches in 35 ms with the cache as it is, in
   100 ms with an edit naming an empty library and in 127 ms naming the Foundation library, warm

@@ -1,0 +1,37 @@
+#import <UIKit/UIKit.h>
+#include <dlfcn.h>
+#include <stdio.h>
+
+static int failures;
+
+static void check(const char *name, BOOL ok)
+{
+    failures += !ok;
+    printf("%s %s\n", ok ? "ok" : "FAIL", name);
+}
+
+static BOOL from(Class class, const char *image)
+{
+    Dl_info info = {0};
+    return dladdr((__bridge const void *)class, &info) != 0 && strcmp(info.dli_fname, image) == 0;
+}
+
+int main(void)
+{
+    @autoreleasepool {
+        NSURLComponents *url = [[NSURLComponents alloc] initWithString:@"https://example.org:81/a?b=c"];
+        check("url components", [url.host isEqualToString:@"example.org"] && url.port.intValue == 81);
+        NSString *date = [[[NSISO8601DateFormatter alloc] init] stringFromDate:[NSDate dateWithTimeIntervalSince1970:0]];
+        check("iso 8601 date", [date isEqualToString:@"1970-01-01T00:00:00Z"]);
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"t" message:@"m" preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"ok" style:UIAlertActionStyleDefault handler:nil]];
+        check("alert controller", [alert.title isEqualToString:@"t"] && alert.actions.count == 1);
+        check("added Foundation class", from([NSURLComponents class], "/usr/lib/revenant/libFoundationGateway.dylib"));
+        check("added UIKit classes", from([UIAlertController class], "/usr/lib/revenant/libUIKitGateway.dylib")
+              && from([UIStackView class], "/usr/lib/revenant/libUIKitGateway.dylib"));
+        check("system Foundation class", from([NSFileManager class], "/System/Library/Frameworks/Foundation.framework/Foundation"));
+        check("system UIKit class", from([UIView class], "/System/Library/Frameworks/UIKit.framework/UIKit"));
+        printf("GATEWAY-DONE %d\n", failures);
+    }
+    return failures != 0;
+}

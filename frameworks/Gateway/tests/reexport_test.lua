@@ -8,6 +8,18 @@ local REEXPORTS = {
 local EARLY = {"sbin/launchd", "bin/launchctl", "usr/libexec/amfid", "sbin/mount"}
 local REFUSED = FRAMEWORKS .. "CoreFoundation.framework/CoreFoundation"
 
+local function early_programs(rootfs)
+    local early = {}
+    for _, name in ipairs(EARLY) do
+        table.insert(early, path.join(rootfs, name))
+    end
+    return early
+end
+
+function write(program, rootfs, cache, out)
+    os.vrunv(path.absolute(program), table.join(cache, out, REEXPORTS, early_programs(rootfs)))
+end
+
 function passes(target, release)
     local cache = firmware.cache_of("armv7", release)
     local rootfs = cache:sub(1, cache:find("/System/Library/Caches/", 1, true) - 1)
@@ -16,12 +28,9 @@ function passes(target, release)
     os.mkdir(folder)
     local out = path.join(folder, path.filename(cache))
     local program = path.absolute(target:dep("reexport-host"):targetfile())
-    local early = {}
-    for _, name in ipairs(EARLY) do
-        table.insert(early, path.join(rootfs, name))
-    end
+    local early = early_programs(rootfs)
 
-    os.vrunv(program, table.join(cache, out, REEXPORTS, early))
+    write(program, rootfs, cache, out)
     assert(os.filesize(out) == os.filesize(cache), "the reexport changed the cache size")
 
     local refused = try {function ()
