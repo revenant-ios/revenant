@@ -261,4 +261,28 @@ if is_plat("macosx") then
             abi.main(swiftc, triple, sdk, table.unpack(providers))
             return true
         end)
+
+    target("SwiftUIReferenceSnapshots")
+        set_kind("phony")
+        set_default(false)
+        add_tests("apple-simulator")
+        on_test(function (target, opt)
+            local workspace = import("revenant.workspace", {anonymous = true})
+            local capture = import("capture", {rootdir = path.join(os.scriptdir(), "tests", "abi", "snapshots"), anonymous = true})
+            local sdk = try { function () return os.iorunv("xcrun", {"--sdk", "iphonesimulator", "--show-sdk-path"}):trim() end }
+            if not sdk or #sdk == 0 then
+                raise("%s: no iphonesimulator SDK; install the iOS Simulator platform in Xcode", opt.name)
+            end
+            local out = workspace.run("swiftui", "reference-snapshots")
+            capture.main(out)
+            local manifest = io.readfile(path.join(out, "manifest.txt")):trim():split("\n")
+            local names = {"buttonStyle", "primitiveButtonStyle", "toggleStyle", "textFieldStyle", "labelStyle",
+                           "progressViewStyle", "toolbar", "listRow", "image", "scrollView"}
+            assert(#manifest == #names, "%s: expected %d screens in the manifest, got %d", opt.name, #names, #manifest)
+            for _, name in ipairs(names) do
+                local png = path.join(out, name .. ".png")
+                assert(os.isfile(png) and os.filesize(png) > 0, "%s: no screenshot for %s", opt.name, name)
+            end
+            return true
+        end)
 end
