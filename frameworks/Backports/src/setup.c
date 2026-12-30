@@ -21,19 +21,29 @@ static void run(const setup_t *first, const setup_t *last) {
     for (const setup_t *entry = first; entry < last; entry++) (*entry)();
 }
 
+static void set_up(void) {
+    run(load_first, load_last);
+    run(attach_first, attach_last);
+    run(start_first, start_last);
+}
+
+#ifdef REVENANT_SYSTEM_IMAGE
 static const char *framework_started(uint32_t state, uint32_t count, const struct dyld_image_info images[]) {
     static bool done;
     for (uint32_t i = 0; i < count && !done; i++)
         if (!strcmp(images[i].imageFilePath, REVENANT_SYSTEM_IMAGE)) {
             done = true;
-            run(attach_first, attach_last);
-            run(load_first, load_last);
-            run(start_first, start_last);
+            set_up();
         }
     return NULL;
 }
 
-__attribute__((constructor)) static void wait_for_the_framework(void) {
+__attribute__((constructor)) static void revenant_backports_setup(void) {
     register_handler_t add = (register_handler_t)dlsym(RTLD_DEFAULT, "dyld_register_image_state_change_handler");
     add(IMAGE_INITIALIZED, false, framework_started);
 }
+#else
+__attribute__((constructor)) static void revenant_backports_setup(void) {
+    set_up();
+}
+#endif

@@ -185,7 +185,8 @@ if is_plat("iphoneos") then
                 add_syslinks("c++")
             end
             add_files(table.join(os.files(path.join(SRC, library.folder, "*.m")), os.files(path.join(SRC, library.folder, "*.mm")),
-                                 os.files(path.join(SRC, library.folder, "*.cpp")), os.files(path.join(SRC, library.folder, "*.c")), {path.join(SRC, "attach.c")}))
+                                 os.files(path.join(SRC, library.folder, "*.cpp")), os.files(path.join(SRC, library.folder, "*.c")), {path.join(SRC, "attach.c"), path.join(SRC, "setup.c")}))
+            add_defines("REVENANT_SETUP_PHASES")
             if library.name == "SecurityBackports" then
                 add_files(os.files(path.join(SRC, "Security", "SecureTransport", "*.m")))
             end

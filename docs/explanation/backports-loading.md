@@ -15,6 +15,11 @@ How a symbol that iOS 6 lacks resolves to a backports library, and how one `.deb
   one runtime subclass of the proxy named `X`, so the public name exists on iOS 6; the binary still binds through the proxy
   symbol. `+load` runs after the proxy's superclass is realized, so the registration is not made from the image's constructor.
   One class carries the name X, and `RevenantX` is never registered twice.
+- **Order of the set-up.** A library sets itself up in three phases (`frameworks/Backports/src/setup.h`, `setup.c`): `load`, then
+  `attach`, then `start`. A `load` entry sees the system as it is, so `instancesRespondToSelector:` answers for the system alone,
+  and the entry wraps a system method only where the system lacks the feature. `attach` then adds the categories, after which the
+  same question answers for the library too. A `start` entry uses what `attach` added. An ordinary library runs the phases from
+  its constructor, a gateway library when dyld reports its framework initialised.
 - **Protocols of a class.** The proxy adopts the protocols that the SDK's `@interface X` lists, with
   `REVENANT_ALIAS_ADOPTS(X, NSCopying, ...)` after its `REVENANT_ALIAS_STATE`. Its `+load` adds them to the runtime subclass,
   because `class_conformsToProtocol` does not look at superclasses. Swift's generic requirements ask `conformsToProtocol:`, so a

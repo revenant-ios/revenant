@@ -7,7 +7,7 @@
 #define REVENANT_SETUP_POOLED(body) body();
 #endif
 
-#ifdef REVENANT_GATEWAY
+#ifdef REVENANT_SETUP_PHASES
 #define REVENANT_SETUP_ENTRY(phase, name) \
     __attribute__((used, section("__DATA,__rv_" #phase))) static void (*const name##_entry)(void) = name;
 #else
