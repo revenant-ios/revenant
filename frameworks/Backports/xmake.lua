@@ -562,6 +562,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("avfoundation_display_layer_formats")
         add_tests("avfoundation_synchronizer_observers")
         add_tests("avfoundation_audio_session_hint")
+        add_tests("avfoundation_audio_session_options")
         add_tests("avfoundation_capture_format")
         add_tests("caspring_animation_cast")
         add_tests("caspring_animation_coding")
