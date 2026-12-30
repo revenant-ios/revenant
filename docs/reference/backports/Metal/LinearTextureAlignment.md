@@ -41,10 +41,25 @@ buffer with one copy per row, and an upload makes one `glTexSubImage2D` call per
 device is one 2D image, so the slice must be 0 and the region's depth 1; anything else is refused with a log line and touches no bytes.
 `bytesPerImage` is not used: a 2D texture has one image per slice.
 
+## A texture on a buffer
+
+`-[MTLBuffer newTextureWithDescriptor:offset:bytesPerRow:]` gives a 2D texture of one level on the buffer's bytes. OpenGL ES 2.0
+cannot use those bytes as texture storage, so the bytes stay the only truth and the ES texture is a picture of them. It is brought
+up to date where Metal lets one side see the other's writes:
+
+- An encoder that samples the texture or draws into it uploads the bytes first, once.
+- What an encoder drew is read back into the bytes when the next encoder of the port begins, and at `commit`. The bytes between
+  the rows are not touched.
+- `replaceRegion`, `getBytes` and the blit encoder's copies work on the bytes themselves.
+
+The upload and the readback each copy the whole texture, and the readback waits for the GPU. A program that draws into such a
+texture every frame pays both.
+
+A texture that does not fit the buffer, or whose offset or row size is not a multiple of the texel, is refused with a log line and
+`nil`. So is one in a float format that is not for `MTLTextureUsageShaderRead` alone, because ES 2.0 cannot read those formats back.
+
 ## Not covered
 
-- A texture made over a buffer (`newTextureWithDescriptor:offset:bytesPerRow:` on an `MTLBuffer`) is refused with a log line and `nil`. The
-  buffer's bytes are plain memory and ES 2.0 cannot map them as texture storage, so the alignment describes a texture this device cannot make.
 - `getBytes` reads 8-bit channels only; half and full float formats are refused with a log line.
 
 ## Checks
@@ -52,3 +67,4 @@ device is one 2D image, so the slice must be 0 and the region's depth 1; anythin
 - `frameworks/Backports/tests/metal_lowering/main.swift`, run by `metal_lowering_test.lua`: an `alignUp` helper and a row size taken from
   `minimumLinearTextureAlignment(for: .bgra8Unorm)` typecheck at armv7 iOS 6.0 against the lowered SDK.
 - The ObjC acceptance probe of `frameworks/Backports/tests/lowering_test.lua` calls the member on an `id<MTLDevice>`.
+- The runtime case `metal_buffer_texture` draws, writes and reads through both sides of a texture on a buffer.
