@@ -2,7 +2,7 @@ add_moduledirs(path.join(os.scriptdir(), "modules"))
 local component = get_config("component") or ""
 local SELECTED = backports_selection and backports_selection() or os.getenv("REVENANT_BACKPORTS_LIBRARIES")
 SELECTED = SELECTED ~= "" and SELECTED or nil
-local BORROWS_LIBRARIES = {SwiftUI = true, Combine = true}
+local BORROWS_LIBRARIES = {SwiftUI = true, SwiftUIDemo = true, Combine = true}
 local selected_by_name = BORROWS_LIBRARIES[component] and SELECTED ~= nil
 if component ~= "" and component ~= "Backports" and component ~= "Swift" and not selected_by_name then
     return
