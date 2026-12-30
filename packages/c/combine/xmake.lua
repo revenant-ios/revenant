@@ -4,8 +4,8 @@ package("combine")
     set_license("MIT")
     set_policy("package.strict_compatibility", true)
 
-    add_urls("https://github.com/revenant-ios/OpenCombine/archive/213cfaee90b9e45b3f9c40cc73d5011726ca400b.tar.gz")
-    add_versions("2026.10.19", "8117709846c70234a9ae9148555e890c170cf6b1322d07775701a57e08f2510c")
+    add_urls("https://github.com/revenant-ios/OpenCombine/archive/ffe10596a700cc2c65bf8de083fc425473d5dbf8.tar.gz")
+    add_versions("2026.10.19", "c4611f7648b87ce1a9f01809ddb5f79946adfa7cba9e85905df4068cca76f558")
 
     add_configs("sources", {description = "Install only the patched sources, laid out as the one module (src/Combine, src/CombineHelpers) beside the upstream tests (src/Tests) and the gyb header with the module its templates import (src/utils), for a project that compiles them itself.", default = false, type = "boolean"})
 

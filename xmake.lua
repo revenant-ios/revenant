@@ -24,6 +24,8 @@ option("tests", {type = "string", default = "host", values = {"host", "device"},
 
 option("emulate", {default = false, showmenu = true,
                    description = "Require the emulator, so that xmake emulate installs this project's packages into an emulated device and runs them there."})
+option("emulate_firmware", {showmenu = true,
+                            description = "The iphoneos-firmware package the emulator boots, as release+device, e.g. 6.1.3+iPhone4.1 (default: the firmware pinned for the architecture and apple_minimum)."})
 
 set_config("apple_minimum", "6.0")
 includes("pin.lua")
