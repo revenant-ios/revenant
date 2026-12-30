@@ -184,7 +184,7 @@ end
 
 local function report_freshness(base, version)
     local answer = os.tmpfile() .. ".json"
-    http.download("https://api.github.com/repos/WebKit/WebKit/compare/" .. base .. "...main", answer)
+    http.download("https://api.github.com/repos/WebKit/WebKit/compare/" .. base .. "...main", answer, {timeout = 10, read_timeout = 30})
     local compared = json.loadfile(answer)
     os.tryrm(answer)
     print("how fresh the base is, against WebKit/WebKit main")
