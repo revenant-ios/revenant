@@ -6,27 +6,15 @@ the project's own `import Combine` probe, and OpenCombine's own test suite.
 
 ## The upstream suite
 
-The full suite (1453 tests) runs in emulation (iLEmu, iPhone 4S profile,
-iOS 6.1.3). Result:
+The suite runs in the [emulator](https://github.com/revenant-ios/emulator) as an iPhone 4S with iOS 6.1.3
+(`xmake emulate run /private/var/revenant/libexec/CombineTests`). All 1454 tests it runs pass, and the program exits with 0.
 
-| passed | failed | crashed | skipped |
-| --- | --- | --- | --- |
-| 1448 | 1 | 3 | 1 |
+`Int` is 32 bits wide on armv7, so two answers differ from a 64-bit device:
 
-The five that do not pass are **documented limits** — each is a property of armv7/iOS 6
-or of a newer Swift, not of Combine's patches:
-
-- **`DispatchQueueSchedulerTests.testStrideFromDispatchTimeInterval`** and
-  **`testStrideFromNumericValue`** — crash. `DispatchQueue.SchedulerTimeType.Stride.magnitude`
-  is typed `Int` by Apple's public API; on armv7 `Int` is 32-bit, and the value
-  is computed from an `Int64` nanosecond count. This is a 64-bit assumption in
-  the public API's shape, reproduced faithfully; it traps on 32-bit.
-- **`RecordTests.testRecordDecode`** — crash inside the runtime's Foundation
-  overlay when bridging a dictionary during JSON decode; not in Combine code.
-- **`MapKeyPathTests.testMapKeyPathReflection`** — failure. Asserts the exact
-  reflection text of a key-path; a newer Swift prints it differently.
-- **`DispatchQueueSchedulerTests.testScheduleActionOnceNow`** — skipped up front.
-  It uses `DispatchQueue.async(qos:)`, a QoS API from iOS 8.
+- `DispatchQueue.SchedulerTimeType.Stride` counts in 64-bit nanoseconds, while its public `magnitude` is an `Int`, as Apple
+  declares it. `magnitude` stops at `Int.max` for a stride above 2.1 seconds. Arithmetic, comparison and `timeInterval` keep
+  the whole value.
+- `Stride.nanoseconds(.max).timeInterval` is `.never`, where a 64-bit device answers `.nanoseconds(.max)`. Both mean no limit.
 
 ## The `import Combine` probe
 
@@ -47,10 +35,10 @@ emulation:
 
 ## What the run leaves out
 
-`frameworks/Combine/tests/data/skip.txt` names what the `CombineTests` daemon does not run, so one run
-reaches its end and its exit status is the verdict: the three crashes and the
-up-front skip above, and `URLSessionTests` (16 tests), whose test classes
-subclass `URLSession`, an iOS 7 class.
+`frameworks/Combine/tests/data/skip.txt` names what the `CombineTests` daemon does not run:
+
+- `DispatchQueueSchedulerTests.testScheduleActionOnceNow` uses `DispatchQueue.async(qos:)`, a QoS API of iOS 8;
+- `URLSessionTests` (16 tests): the test classes subclass `URLSession`, an iOS 7 class.
 
 ## Not covered by upstream's tests
 

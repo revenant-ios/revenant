@@ -5,6 +5,9 @@ end
 
 if is_plat("iphoneos") then
     if component == "Combine" then
+        function backports_selection()
+            return "FoundationBackports,CoreFoundationBackports,UIKitBackports,CoreDataBackports"
+        end
         add_requires("revenant@swift-runtime", {alias = "swift-runtime"})
         add_requires("revenant@libcxx", {alias = "libcxx"})
     end
@@ -26,6 +29,7 @@ if is_plat("iphoneos") then
         add_frameworks("Foundation")
 
     target("CombineTests")
+        set_values("swift.module", "OpenCombineTests")
         set_default(false)
         add_rules("revenant::daemon", "revenant::swift")
         add_deps("CombineXCTest")
