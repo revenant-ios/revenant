@@ -434,7 +434,8 @@ else
                                   webkitdownload = "webkit_download_test.lua", clock = "clock_uptime_test.lua",
                                   translationbehaviour = "translation_behaviour_test.lua", coretelephony = "coretelephony_test.lua",
                                   typing_oracle = "uitextview_typing_oracle_test.lua",
-                                  library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua"})
+                                  library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
+                                  facts_folder = "facts_folder_test.lua"})
 end
 
 -- These read Apple's firmware (the iOS 6.0 inventory, the iOS 6.1.3 dyld cache) or the Backports built for iphoneos.

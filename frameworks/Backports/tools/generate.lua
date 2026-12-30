@@ -131,7 +131,7 @@ end
 function ready(sdk, version, logs, names)
     local root = sdkfiles.shared_root()
     local key = sdkfiles.cache_key(sdk)
-    return exclusive.run(path.join(root, key .. ".lock"), "the facts of " .. key, function ()
+    return exclusive.run(path.join(root, version .. ".lock"), "the facts of iOS " .. version, function ()
         local cache = path.join(root, key)
         os.mkdir(cache)
         local missing = {}
@@ -144,23 +144,16 @@ function ready(sdk, version, logs, names)
             end
         end
         os.tryrm(path.join(sdkfiles.build_root(), "cache"))
-        local cutoff = os.time() - 14 * 24 * 3600
-        for _, other in ipairs(os.dirs(path.join(root, "*"))) do
-            local otherkey = path.filename(other)
-            if otherkey ~= key and os.mtime(other) < cutoff then
-                exclusive.attempt(path.join(root, otherkey .. ".lock"), function ()
-                    if os.isdir(other) and os.mtime(other) < cutoff then
-                        os.tryrm(other)
-                    end
-                end)
-            end
-        end
-        os.vrunv("touch", {cache})
         if #missing > 0 then
             os.mkdir(logs)
             timing.run("generate: facts extraction of " .. #missing .. " of " .. #names .. " frameworks (cache " .. key .. ")", function ()
                 extract_all(sdk, version, cache, logs, missing)
             end)
+        end
+        for _, earlier in ipairs(os.filedirs(path.join(root, version .. "-*"))) do
+            if path.filename(earlier) ~= key then
+                os.tryrm(earlier)
+            end
         end
         return cache
     end)
