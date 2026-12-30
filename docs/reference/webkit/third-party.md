@@ -42,7 +42,7 @@ phone.
 
 | Component | Version | License | Fetched by |
 | --- | --- | --- | --- |
-| ld64, from cctools-port | 956.6.1 | Apple Public Source License 2.0, `licenses/ld64/APPLE_LICENSE` in the package | `packages/l/ld64` |
+| ld64, from cctools-port | 956.6.2 | Apple Public Source License 2.0, `licenses/ld64/APPLE_LICENSE` in the package | `packages/l/ld64` |
 | apple-libtapi, which ld64 loads to read the SDK's `.tbd` stubs | as pinned in the recipe | Apache-2.0 with the LLVM exception (`licenses/libtapi/LICENSE.txt` in the package), plus the University of Illinois/NCSA licenses its tapi and LLVM parts carry | `packages/l/ld64` |
 
 The `ld64` package holds the linker, `libtapi.dylib` and those license files,

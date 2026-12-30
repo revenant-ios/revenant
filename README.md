@@ -63,7 +63,7 @@ runtime, libc++, the SDK and the tools). The components' targets are described i
 device and runs them there.
 
 The toolchain is [revenant-ios/toolchain](https://github.com/revenant-ios/toolchain), an xmake addon. The root `pin.lua`, which
-`xmake.lua` includes, adds it by its commit (`add_addons("toolchain <commit>")`), includes its entry (`includes("@addon/toolchain/toolchain")`)
+`xmake.lua` includes, adds it by its commit (`add_addons("toolchain <commit>")`), includes its entry (`includes("@addon/toolchain/toolchain")`) after it declares that the package recipes come from that commit too (`revenant_toolchain_recipes`)
 and so registers the package repository `toolchain`; its modules, plugins and rules come under the namespace `revenant`
 (`revenant::app`, `revenant::apple-ios`). Requests of toolchain packages are `toolchain@<name>`, and the checkout's own
 packages are `revenant@<name>`. To try a change of the toolchain, push its branch and
