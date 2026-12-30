@@ -22,32 +22,6 @@ if is_plat("iphoneos") then
         add_cflags(WARNINGS)
         add_files("src/reexport.c", "src/support.c")
     target_end()
-
-    local SHIMS = {Foundation = "FoundationBackports", UIKit = "UIKitBackports"}
-    local component = get_config("component") or ""
-    if component ~= "Swift" then
-        for framework, library in pairs(SHIMS) do
-            target(framework .. "Gateway")
-                set_kind("shared")
-                set_default(false)
-                add_rules("revenant::apple-ios")
-                set_languages("c11")
-                add_files("src/shim/empty.c")
-                add_deps(library, {inherit = false})
-                after_load(function (target)
-                    target:add("shflags", "-install_name", "/usr/lib/revenant/lib" .. framework .. "Gateway.dylib",
-                               "-Wl,-reexport_library," .. path.absolute(target:dep(library):targetfile()), {force = true})
-                end)
-                after_build(function (target)
-                    local loaded = os.iorunv("otool", {"-l", target:targetfile()})
-                    local installed = os.iorunv("otool", {"-D", target:dep(library):targetfile()}):trim():split("\n")[2]
-                    if not loaded:find("LC_REEXPORT_DYLIB%s+cmdsize %d+%s+name " .. installed:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")) then
-                        raise("%s does not carry LC_REEXPORT_DYLIB for %s, only a plain load (or none)", target:targetfile(), installed)
-                    end
-                end)
-            target_end()
-        end
-    end
 end
 
 if not is_plat("iphoneos") then
