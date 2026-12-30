@@ -10,6 +10,8 @@ Run before every deploy, from the top of revenant:
 `frameworks/WebKit/tests/packaging` holds the `webkit_packages` suite, which tests the `.deb` that the
 `webkit-engine` package writes. It is part of `xmake test -P .` without any flag. The ICU checks below
 need `--webkit_host_tests=y`.
+The `webkit_light` suite beside it checks that a folder copied out of the engine's build directory keeps no link into it,
+so the build directory can be removed while the installed engine stays.
 
 `icu-sanity` opens the resource bundles, the time zone enumeration and every
 character encoding the engine hands to ICU, against the same trimmed data the

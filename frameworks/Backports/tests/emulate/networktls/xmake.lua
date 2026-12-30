@@ -6,7 +6,9 @@ local network = path.join(backports, "Network")
 set_config("apple_minimum", "6.0")
 set_config("emulate", true)
 includes(path.join(root, "pin.lua"))
-includes(path.join(root, "packages", "apple_sdk.lua"))
+if is_plat("iphoneos") then
+    includes(path.join(root, "packages", "apple_sdk.lua"))
+end
 add_requires("revenant@backports", {alias = "backports", configs = {libraries = "NetworkBackports"}})
 add_requires("revenant@swift-runtime", {alias = "swift-runtime"})
 add_requires("revenant@libcxx", {alias = "libcxx"})
