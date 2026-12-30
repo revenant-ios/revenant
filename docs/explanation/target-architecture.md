@@ -336,6 +336,7 @@ Read in dyld-210.2.3 ([source](https://github.com/apple-oss-distributions/dyld/t
 | B. A framework at the system path overrides the cache | the `enable-dylibs-to-override-cache` flag plus an on-disk framework that re-exports the original image extracted from the cache under another path | the extracted original is not in the cache: its pages are not shared and it is loaded and bound in every process, which on the A5's 512 MB is memory and launch time; how the cache's pre-bound images behave when one of them is overridden is not known | rejected for the frameworks every process loads; kept as the fallback if A cannot be built |
 | C. `DYLD_INSERT_LIBRARIES` or MobileSubstrate | a library inserted into every process | cannot satisfy a two-level import (dyld-210.2.3 `resolveTwolevel`); would need hooking of dyld's lookup | rejected |
 | D. The application links revenant's libraries | today's model: the app names `libFoundationBackports` and its deb depends on `org.revenant.backports` | the app knows revenant | rejected by rule 6 |
+| F. The application's file names revenant's umbrella libraries | when an application is installed, the device rewrites the library names in its own load commands: `/usr/lib/libobjc.A.dylib` becomes `/usr/lib/revenant/objc`, and so for libSystem, CoreFoundation, Foundation and UIKit. Each umbrella re-exports the system's library first and revenant's second | the cache, dyld and running processes are not touched, so the device always boots; it covers libobjc, libSystem and CoreFoundation, which A cannot; the application's file differs from the one its developer signed, so it needs the jailbreak; dearer launch, measured below | **chosen** for what A cannot carry; no list of applications: every installed one is treated alike |
 | E. Another dyld | replace `/usr/lib/dyld` | dyld is APSL, not on the licence list; an error bricks the device | rejected |
 
 With A, a lookup in Foundation finds the system's own export first and revenant's only where Foundation has none,
@@ -377,6 +378,32 @@ Two things follow from the library being a file beside the cache:
 
 Not solved: how the edited cache takes the place of Apple's on the phone without leaving it unable to boot, and what a
 failed jailbreak does with it.
+
+#### An application's file that names the umbrella libraries
+
+`revenant-retarget` (`frameworks/Gateway/src/retarget.c`) replaces library names in the load commands of a Mach-O file, for
+every ARM slice. An umbrella's path is no longer than the system path it replaces, so no byte of the file moves. The tool then
+writes the new digest of the changed pages into the code directory, replaces the file in one rename, and keeps its owner and
+mode. A second run changes nothing. A program's imports are bound by the position of the library in its list, so they need no
+change.
+
+The umbrellas (`frameworks/Backports/gateway.lua`) carry the current and compatibility versions of Apple's stubs, and their
+file names are the names of Apple's libraries, which code that asks for a library's version by name compares.
+
+A program built for iOS 10 that knows only Apple's Foundation and UIKit, calls `objc_alloc` and uses `NSURLComponents`,
+`NSISO8601DateFormatter`, `UIAlertController` and `UIStackView`:
+
+| | as built | retargeted |
+| --- | --- | --- |
+| emulator, iOS 6.1.3, untouched cache | ended by dyld | every check passes |
+| iPhone 4S, iOS 6.1.3, untouched cache | ended by dyld: `NSISO8601DateFormatter` not found | every check passes |
+
+Cost on that iPhone 4S: a program that links UIKit and Foundation and returns from `main` takes 27 ms from spawn to exit as
+built and 120 ms retargeted (best of 20, three rounds), and its resident memory grows from 1.4 MB to 4.3 MB. Only
+applications pay it: system programs keep their files.
+
+Not done: the installer step that runs the tool on an application when it is installed, applications whose main program is
+still encrypted or signed in a way the jailbreak checks, and the same treatment of libc++ and the Swift runtime.
 
 #### What a gateway library must do
 
