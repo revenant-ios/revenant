@@ -159,7 +159,7 @@ local function object(folder, arch, sdk, flags)
 end
 
 function main()
-    local work = path.join(workspace.scratch(), "backports-forwarders")
+    local work = workspace.run("backports-forwarders")
     os.tryrm(work)
     os.mkdir(work)
     local fallback = path.join(work, "fallback.m")

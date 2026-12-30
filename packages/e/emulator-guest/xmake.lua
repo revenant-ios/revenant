@@ -10,15 +10,13 @@ package("emulator-guest")
         local recipes = import("@addon.toolchain.revenant.package_recipes", {anonymous = true})
         local wrapper = import("@addon.toolchain.revenant.apple.wrapper", {anonymous = true})
         local project = path.join(recipes.build_folder(package), "guest")
-        os.mkdir(project)
         local lines = wrapper.preamble(package)
         table.join2(lines, {
             "option(\"component\", {type = \"string\", default = \"\"})",
             "includes(\"" .. path.join(root, "frameworks", "EmulatorGuest", "src", "guest") .. "\")",
             "set_defaultplat(\"iphoneos\")",
-            "set_defaultarchs(\"iphoneos|" .. package:arch() .. "\")",
-            ""})
-        io.writefile(path.join(project, "xmake.lua"), table.concat(lines, "\n"))
+            "set_defaultarchs(\"iphoneos|" .. package:arch() .. "\")"})
+        import("@addon.toolchain.revenant.nested_project", {anonymous = true}).write(project, lines)
         os.vrunv(os.programfile(), {"f", "-P", project, "-p", "iphoneos", "-a", package:arch(), "-m", "release", "-y"}, {curdir = project})
         os.vrunv(os.programfile(), {"build", "-P", project, "-y", "revenant-runner", "revenant-sblaunch", "revenant-shot"}, {curdir = project, envs = {REVENANT_RELEASE = "1"}})
         os.vrunv(os.programfile(), {"install", "-P", project, "-y", "-o", package:installdir(), "revenant-runner", "revenant-sblaunch", "revenant-shot"}, {curdir = project})

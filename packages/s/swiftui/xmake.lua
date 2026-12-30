@@ -20,7 +20,6 @@ package("swiftui")
         local recipes = import("@addon.toolchain.revenant.package_recipes", {anonymous = true})
         local wrapper = import("@addon.toolchain.revenant.apple.wrapper", {anonymous = true})
         local project = path.join(recipes.build_folder(package), "swiftui")
-        os.mkdir(project)
         local lines = wrapper.preamble(package)
         table.join2(lines, {
             "option(\"component\", {type = \"string\", default = \"SwiftUI\"})",
@@ -33,9 +32,8 @@ package("swiftui")
             "    add_values(\"swift.flags\", \"-module-cache-path\", \"" .. path.join(project, "build", "modulecache") .. "\")",
             "target_end()",
             "set_defaultplat(\"iphoneos\")",
-            "set_defaultarchs(\"iphoneos|" .. package:arch() .. "\")",
-            ""})
-        io.writefile(path.join(project, "xmake.lua"), table.concat(lines, "\n"))
+            "set_defaultarchs(\"iphoneos|" .. package:arch() .. "\")"})
+        import("@addon.toolchain.revenant.nested_project", {anonymous = true}).write(project, lines)
         os.vrunv(os.programfile(), {"f", "-P", project, "-p", "iphoneos", "-a", package:arch(), "-m", "release", "-y"}, {curdir = project})
         os.vrunv(os.programfile(), {"build", "-P", project, "-y", "SwiftUI"}, {curdir = project, envs = {REVENANT_RELEASE = "1"}})
         os.vrunv(os.programfile(), {"install", "-P", project, "-y", "-o", package:installdir(), "SwiftUI"}, {curdir = project})

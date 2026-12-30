@@ -8,7 +8,7 @@ revenant has three layers. Every top-level folder belongs to one of them, and ev
 
 **The package repository** holds external code and nothing else. A package is `packages/<letter>/<name>/`: the upstream by url and version or commit, our changes as `patches/` applied in order, and the build glue of an upstream that has no build files of its own (`port/`). The toolchain's inputs are packages too: llvm, swift, the iPhoneOS SDK, ld64 and the rest. 
 
-**The addon and the toolchain** are `toolchain:`, the xmake addon `revenant`. It holds the `apple-ios` toolchain, the rules that build an app, a daemon, a tweak, a library or Swift code, the checks that run against a built binary, and the `deb` and `emulate` plugins. Stock xmake installs it from the toolchain's own addon, made at extraction; inside the checkout, the root `pin.lua` includes `toolchain:` directly, and `REVENANT_TOOLCHAIN` names another location for it. Nested projects (the frameworks, the tools and the packages) take the toolchain through `pin.lua` too.
+**The addon and the toolchain** are `toolchain:`, the xmake addon `revenant`. It holds the `apple-ios` toolchain, the rules that build an app, a daemon, a tweak, a library or Swift code, the checks that run against a built binary, and the `deb` and `emulate` plugins. The root `pin.lua` adds it by its commit, and `xmake-addons.lock` records the installed version. A project a recipe generates gets a lock of its own from `revenant.nested_project`, so it uses the toolchain version that generated it.
 
 ## What each top-level folder is
 

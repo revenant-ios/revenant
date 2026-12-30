@@ -1,14 +1,8 @@
-local override = os.getenv("REVENANT_TOOLCHAIN")
-local pinned = "010939c3fe4cbcc6b64fe6b132dabba227105588"
+local pinned = "dbd03c32a1d5e3f93bdf35a05e4ac4ed80e33273"
 
-if override then
-    add_repositories("toolchain-index " .. path.absolute(override))
-    includes(path.join(path.absolute(override), "includes", "toolchain"))
-else
-    add_repositories("toolchain-index https://github.com/revenant-ios/toolchain.git main")
-    add_addons("toolchain " .. pinned)
-    includes("@addon/toolchain/toolchain")
-end
+add_repositories("toolchain-index https://github.com/revenant-ios/toolchain.git main")
+add_addons("toolchain " .. pinned)
+includes("@addon/toolchain/toolchain")
 
 local ready = revenant_toolchain_root ~= nil
 local root = ready and revenant_toolchain_root() or nil

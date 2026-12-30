@@ -106,7 +106,7 @@ function main()
         sdk = sdkfiles.sdk_folder()
     end
     local source_root = path.absolute(path.join(os.scriptdir(), "..", "src"))
-    local root = path.join(workspace.scratch(), "avfoundation-test")
+    local root = workspace.run("avfoundation-test")
     os.tryrm(root)
     local objects, total = 0, 0
     for _, area in ipairs(AREAS) do

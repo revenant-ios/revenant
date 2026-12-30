@@ -24,15 +24,13 @@ package("apple-compat")
         local wrapper = import("@addon.toolchain.revenant.apple.wrapper", {anonymous = true})
         local recipes = import("@addon.toolchain.revenant.package_recipes", {anonymous = true})
         local project = recipes.compat_project(package)
-        os.mkdir(project)
         local lines = wrapper.preamble(package, {lines = {"set_config(\"apple_compat_only\", true)"}})
         table.join2(lines, {
             "option(\"component\", {type = \"string\", default = \"\"})",
             "includes(\"" .. path.join(package:scriptdir(), "..", "..", "..", "frameworks", "AppleCompat", "src", "apple-compat") .. "\")",
             "set_defaultplat(\"iphoneos\")",
-            "set_defaultarchs(\"iphoneos|" .. package:arch() .. "\")",
-            ""})
-        io.writefile(path.join(project, "xmake.lua"), table.concat(lines, "\n"))
+            "set_defaultarchs(\"iphoneos|" .. package:arch() .. "\")"})
+        import("@addon.toolchain.revenant.nested_project", {anonymous = true}).write(project, lines)
         if #(package:data("provided") or {}) > 0 then
             os.vrunv(os.programfile(), {"f", "-P", project, "-p", "iphoneos", "-a", package:arch(), "-m", "release", "-y"}, {curdir = project})
             os.vrunv(os.programfile(), {"build", "-P", project, "-y", "apple-compat"}, {curdir = project, envs = {REVENANT_RELEASE = "1"}})
