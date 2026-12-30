@@ -1,6 +1,7 @@
 set_project("emulatebaseline")
 set_version("0.0.1")
 local REVENANT = path.absolute(os.getenv("REVENANT_REPO") or path.join(os.scriptdir(), "../../../../.."))
+local SRC = path.join(REVENANT, "frameworks", "Backports", "src")
 set_config("apple_minimum", "6.1.3")
 set_config("emulate", true)
 includes(path.join(REVENANT, "pin.lua"))
@@ -11,8 +12,7 @@ set_defaultarchs("iphoneos|armv7")
 
 target("emulatebaseline")
     add_rules("revenant::daemon")
-    add_files("main.m", "../../../src/UIKit/NSAttributedString+BaselineOffset7.m",
-              "../../../src/CoreText/CTDrawBaselineOffset7.m")
+    add_files("main.m", path.join(SRC, "UIKit", "NSAttributedString+BaselineOffset7.m"), path.join(SRC, "CoreText", "CTDrawBaselineOffset7.m"))
     add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText")
     set_values("revenant.version", "1.0")
     set_values("revenant.control", "control")

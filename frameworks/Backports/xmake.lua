@@ -439,6 +439,8 @@ if not is_plat("iphoneos") and has_config("air2es") then
     backports_tests("backports_air2es", {air2es = "air2es_test.lua"})
 end
 
+emulate_cases("backports", path.join(os.scriptdir(), "tests", "emulate"), {"baseline", "tlsprobe", "networktls"})
+
 option("backports_libs", {type = "string", default = "", showmenu = true,
     description = "A folder of the Backports libraries (lib*Backports.dylib) that the runtime test app links and installs, for example the unpacked backports-libraries artifact of CI; empty uses the libraries this build makes."})
 
