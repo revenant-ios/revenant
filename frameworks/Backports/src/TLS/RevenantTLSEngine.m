@@ -654,7 +654,7 @@ static BIO_METHOD *RevenantCallbackMethod(void)
         if (_callbacks.failure != noErr) {
             OSStatus failure = _callbacks.failure;
             _callbacks.failure = noErr;
-            return failure;
+            return failure == errSSLClosedGraceful ? errSSLClosedAbort : failure;
         }
         return errSSLClosedNoNotify;
     default:
