@@ -3,8 +3,8 @@
 The Foundation of iOS 16 added `URL.host(percentEncoded:)`, `user(percentEncoded:)`, `password(percentEncoded:)`,
 `path(percentEncoded:)`, `query(percentEncoded:)` and `fragment(percentEncoded:)`, and `URL(filePath:directoryHint:relativeTo:)` with
 `URL.DirectoryHint`. The Foundation overlay of this port is the Swift 5.4 one plus
-`toolchain:src/swift-runtime/overlay/Foundation/URLPercentEncoded.swift`, which adds them. Telegram's `UrlHandling.swift`
-(`parsedUrl.host(percentEncoded: true)`) and `DrawingScreen.swift` (`URL(filePath:)`) call them under `#available(iOS 16.0, *)`.
+`toolchain:src/swift-runtime/overlay/Foundation/URLPercentEncoded.swift`, which adds them. They are iOS 16 members,
+so an application calls them under `#available(iOS 16.0, *)`.
 
 The accessors split `absoluteURL.absoluteString` as RFC 3986 does (scheme, authority with user information, host and port, path,
 query, fragment) and decode percent-escapes themselves. They do not go through `URLComponents`: the host's `URLComponents`
@@ -30,8 +30,8 @@ the host's `URL` converts such a host to punycode when it is parsed, which has n
 ## URLComponents.encodedHost and the encodingInvalidCharacters initialisers
 
 The Foundation of iOS 16 added `URLComponents.encodedHost` (`NSURLComponents.encodedHost`), and the Foundation of iOS 17 added
-`URL(string:encodingInvalidCharacters:)` and `URLComponents(string:encodingInvalidCharacters:)`. Telegram's `ListMessageSnippetItemNode.swift`
-reads `components.encodedHost` under `#available(iOS 16.0, *)` in three places, and the Swift 5.4 overlay has no such member.
+`URL(string:encodingInvalidCharacters:)` and `URLComponents(string:encodingInvalidCharacters:)`. The Swift 5.4
+overlay has none of them, so code that names one does not compile, even under `#available(iOS 16.0, *)`.
 
 `toolchain:src/swift-runtime/overlay/Foundation/URLComponentsEncoded.swift` adds the Swift members as thin calls: `encodedHost` reads and writes the
 `NSURLComponents` property through the struct's own handle, and the two initialisers call the Objective-C ones. The Objective-C side is in
@@ -53,17 +53,14 @@ accepts a host with a space; `revenant_url_reference(string, base)` is the form 
 
 `toolchain:src/swift-runtime/overlay/Foundation/URLDirectories.swift` adds `URL.homeDirectory`, `homeDirectory(forUser:)`, `temporaryDirectory`, `cachesDirectory`, `applicationSupportDirectory`,
 `libraryDirectory`, `documentsDirectory`, `desktopDirectory`, `downloadsDirectory`, `moviesDirectory`, `musicDirectory`, `picturesDirectory`,
-`sharedPublicDirectory`, `applicationDirectory`, `userDirectory` and `currentDirectory()` (iOS 16), which Telegram's `WebAppController.swift` uses
-(`URL.documentsDirectory.path(percentEncoded: false)`). Each is `NSSearchPathForDirectoriesInDomains` for the user domain (the local domain for the application
+`sharedPublicDirectory`, `applicationDirectory`, `userDirectory` and `currentDirectory()` (iOS 16). Each is `NSSearchPathForDirectoriesInDomains` for the user domain (the local domain for the application
 and user directories), `NSHomeDirectory`, `NSTemporaryDirectory` or the current directory path, as a directory URL.
 
 ## Checked on the host
 
 `url_percent_encoded_test.lua` also compares the directory properties and `homeDirectory(forUser:)` for the current user, `root` and a
-name that does not exist, identical to the host's. The swift-runtime recipe (`packages/s/swift-runtime/xmake.lua`) builds these overlay files, and the Telegram replay below checks that the Swift members typecheck.
+name that does not exist, identical to the host's. The swift-runtime recipe (`packages/s/swift-runtime/xmake.lua`) builds these overlay files. Without the members a caller fails to
+compile with `value of type 'URLComponents' has no member 'encodedHost'`.
 
-The real Bazel arguments of `//submodules/ListMessageItem` typecheck with the rebuilt `swift-runtime` and the lowered headers of this change. Without
-the members they fail with `value of type 'URLComponents' has no member 'encodedHost'`.
-
-Not covered: the Swift members are typechecked in Telegram's module, but no test runs a Swift program that calls them. The `URL.appending(path:)`, `appending(component:)`, `appending(components:)`, `appending(queryItems:)` and `append(...)` family (iOS 16) is not
-provided; Telegram does not call it.
+Not covered: no test runs a Swift program that calls the Swift members. The `URL.appending(path:)`, `appending(component:)`, `appending(components:)`, `appending(queryItems:)` and `append(...)` family (iOS 16) is not
+provided.

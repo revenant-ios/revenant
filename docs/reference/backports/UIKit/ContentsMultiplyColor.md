@@ -7,10 +7,8 @@ no string of that name, `CALayer` stores the value under the key like any unknow
 
 ## Callers
 
-Telegram tints its text and icons this way: `layerTintColor` in `Display/Source/UIKitUtils.swift` reads and writes the key, and
-`MultilineTextComponent`, `ASImageNode`, the navigation buttons, the chat action bubbles and about thirty other files set it.
-The text is drawn white and the tint gives it its colour, so without the property the text stays white on a light panel. One
-property in the backports serves every caller, and any other application that uses the key.
+An application tints text and icons this way: it draws them white once and sets the key to give them their colour, so without
+the property the text stays white on a light panel. One property in the backports serves every caller of the key.
 
 ## What iOS 13 and later do
 
@@ -48,7 +46,7 @@ has an accessor, so the methods have to exist before the key is first set; the l
 
 On a jailbroken iOS 6.1.3 device, the filter tints the layer as iOS 13 does for the test layers, read back from the screen on a white background:
 
-- A red tint on image contents and on a drawn layer's backing store (what Telegram's text is: `TextView` draws in `draw(_:)`) gives the
+- A red tint on image contents and on a drawn layer's backing store (text that a view draws in `draw(_:)`) gives the
   same pixels as iOS 13.
 - A tint of `(0.4, 0.6, 1.0, 0.7)` matches iOS 13 to within one level per channel.
 - A layer at opacity 0.5 with a red tint matches iOS 13.
@@ -79,7 +77,7 @@ What an application sees that differs from iOS 13:
 - The filter tints the whole layer as it is composited, not only its contents: a background colour, a border and the sublayers of a
   tinted layer are multiplied too. On a jailbroken iOS 6 device, a red tint on a layer with a green background and a blue sublayer turns the
   background under a half-transparent pixel to `128,0,0` (iOS 13: `128,127,0`) and the sublayer to black. A tinted layer with
-  only contents, which is how Telegram uses the property for text and icons, is drawn as on iOS 13.
+  only contents, which is how the property serves text and icons, is drawn as on iOS 13.
 - `filters` lists the filter named `revenantContentsMultiplyColor` while a tint is set.
 - An animation to `nil` or white keeps a white filter on the layer after it ends, until the property is set again.
 - A presentation layer answers white: the colour is kept on the model layer.

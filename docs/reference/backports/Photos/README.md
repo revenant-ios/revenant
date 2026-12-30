@@ -1,6 +1,6 @@
 # Photos on iOS 6
 
-PhotosBackports maps the PhotoKit asset and image APIs used by Telegram to AssetsLibrary.
+PhotosBackports maps the PhotoKit asset and image APIs to AssetsLibrary.
 
 Authorization uses ALAssetsLibrary.authorizationStatus; library changes use ALAssetsLibraryChangedNotification.
 Asset and collection fetches map saved photos, iTunes imports, albums, events, faces, and Photo Stream groups to
@@ -14,7 +14,7 @@ requestImageData reads the selected asset representation in chunks. PHCachingIma
 request path and shares a 12 MiB least-recently-used decoded-image cache with PHImageManager; memory warnings clear it.
 
 PHAssetResource exposes the default AssetsLibrary representation and reports whether that representation exists through
-the locallyAvailable key used by Telegram. An iCloud-only Photo Stream asset cannot be downloaded by AssetsLibrary on
+the locallyAvailable key. An iCloud-only Photo Stream asset cannot be downloaded by AssetsLibrary on
 iOS 6. Image, image-data, video, and resource-data requests return an error when the local representation is absent.
 The Photos change APIs refuse unsupported edits with a change error, including asset deletion, favorites, hidden state,
 and asset metadata changes that AssetsLibrary cannot perform. Resource creation accepts one primary photo or video;

@@ -16,8 +16,6 @@ static const char* targets[][2] = {
     {"www.google.com", "142.251.151.119"},
     {"www.cloudflare.com", "104.16.124.96"},
     {"tls13.cloudflare.com", "104.16.132.229"},
-    {"web.telegram.org", "149.154.167.99"},
-    {"api.telegram.org", "149.154.166.110"},
     {"github.com", "140.82.121.4"},
     {"letsencrypt.org", "63.176.8.218"},
     {"example.com", "172.66.147.243"},

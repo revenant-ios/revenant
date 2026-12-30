@@ -4,7 +4,7 @@ air2es translates the render stages of a Metal library (AIR bitcode) into GLSL E
 folders that the Metal backport loads. This file records what is known to be missing
 and why, so it is not rediscovered later.
 
-## Measured on Telegram's default.metallib (macOS air64, 15 modules)
+## Measured on an application's default.metallib (macOS air64, 15 modules)
 
 - 12 of 14 render functions translate, pass the Appendix A checker, and pass
   glslangValidator in ES mode: basic_vertex, edgeTestVertex, matrixVertex,
@@ -39,7 +39,7 @@ and why, so it is not rediscovered later.
   `toolchain@metal-toolchain`, which pins the image. Set `REVENANT_METAL_TOOLCHAIN_DMG` to
   the exported image, configure with `xmake f --metal_toolchain=y`, then run it with
   `xmake l frameworks/Backports/tools/metal_sampler_table.lua build/macosx/arm64/release/air2es src/air2es/samplers.inc WORKDIR`.
-- The table's rows are checked against the Telegram constants 0x807bff0000080a49 and
+- The table's rows are checked against two constants read from a compiled metallib, 0x807bff0000080a49 and
   0x807bff0000084a92: the generator stops if the compiler does not produce them.
 - The reflection of a texture carries the decoded wrap and filter. The loader applies
   them at each draw, because a constexpr sampler has no MTLSamplerState to bind.
@@ -105,9 +105,9 @@ and why, so it is not rediscovered later.
 ## Corpus check
 
 - `xmake l frameworks/Backports/tools/metal_corpus.lua build/macosx/arm64/release/air2es REFERENCE OUT.tsv`, after the
-  same configure as the sampler table's, compiles the Metal sources of a Telegram checkout to iOS AIR, links them per
+  same configure as the sampler table's, compiles the Metal sources of the tree REFERENCE to iOS AIR, links them per
   directory, translates each library and writes one verdict per entry point.
-- On Telegram-iOS-release-13.0.0 it gives 89 entry points: 43 fragment, 27 vertex and
+- The corpus of application shaders it was measured on has 89 entry points: 43 fragment, 27 vertex and
   19 kernel. 66 translate (32 fragment, 23 vertex, 11 kernel) and 23 are refused, measured after the `air.point_size` and `air.any` change and the host element cap of
   `callBlobVertex`, which follows the half-precision change, the switch change, the bounded integers and the clamp-to-zero
   emulation.
@@ -175,10 +175,9 @@ and why, so it is not rediscovered later.
 - Bounded integers. A division or remainder of two non-negative integers, a shift left by a constant and a logical shift
   right by a constant are computed in float, and each is refused unless its operands have a known bound. A bound is known
   for a constant, a vertex id, a buffer member, and a float converted to an unsigned integer. An instance id has no bound:
-  DustEffect draws one instance per particle, and the count is the item's width times height in points, above 2^16 on the
-  4S, so `dustEffectVertex` is refused. The host's vertex ids, buffer members and converted floats are taken below 2^16: a
-  host contract the shader does not check, with the Telegram values and their citations in the verdict doc's bounded-integers
-  section. A division takes operands below 2^16 and corrects its float quotient by one step from the exact remainder, so the
+  a particle effect draws one instance per point of its area, above 2^16 on the 4S, so a vertex function that divides an
+  instance id is refused. The host's vertex ids, buffer members and converted floats are taken below 2^16: a
+  host contract the shader does not check. A division takes operands below 2^16 and corrects its float quotient by one step from the exact remainder, so the
   result is exact. A divisor of zero is undefined in LLVM, and it is taken as 1. A shift left or a sum keeps its result below
   2^22, so the float arithmetic is exact. The thread-position shift is unchanged. The star hash of `backgroundStarVertex` needs
   all 32 bits and has no bound, so it stays refused.
@@ -238,5 +237,5 @@ and why, so it is not rediscovered later.
 - The diamond's uniform sets are generated in scratch (not committed). They set the stone's `Uniforms` members under their GLES names (`viewport`, `parameters`, ...) and the lens's under the prefixed names (`u_viewport`, `u_parameters`, `lens_viewport`, `lens_parameters`). The harness SKIPs a case whose Metal output is blank.
 - Negative control: replacing a loop bound with `int(inputTexture_size.x)` in the
   scaleAndBlur output keeps glslangValidator at exit 0, and the checker refuses it.
-- The Telegram oracle is an external file, so the harness run on it is not part of CI.
+- The oracle metallib is an external file, so the harness run on it is not part of CI.
   Whether it may run in CI is an owner decision.

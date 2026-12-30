@@ -3,8 +3,7 @@
 A `UITextField` made in code starts with `contentVerticalAlignment` top on iOS 6 and centered on iOS 7 and later. In a field taller
 than its text the text rides at the top. The backports give the field the later start.
 
-Telegram's search field on the country sheet (48 points high, 17-point font, no border) and its phone-number fields on the entry screen
-(57 points high) are taller than their text and start at top, so the text sits above the baseline of the placeholder and of the icon beside it.
+A field without a border that is taller than its text (48 or 57 points high with a 17-point font) starts at top, so the text sits above the baseline of the placeholder and of the icon beside it.
 
 ## What the backports do
 
