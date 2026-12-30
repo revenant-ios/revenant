@@ -79,7 +79,7 @@ xmake writes the section, and to commit it with the pin.
 ### Firmware
 
 The firmware a build, a test or the emulator reads is an `iphoneos-firmware` package, installed like any other package
-into xmake's global folder. Its restore images are downloaded from Apple's servers by its recipe (`packages/i/iphoneos-firmware`).
+into xmake's global folder. Its restore images are downloaded from Apple's servers by its recipe (`toolchain:packages/i/iphoneos-firmware`).
 
 ### Which analysis to share
 
@@ -109,7 +109,7 @@ the folder in the checkout after such a change.
 pointer to the current version. The input key lives in `.input-key` inside that version. A later generator whose key is
 the same stops before it reads any facts or scans `src/`: it prints `skeleton: inputs unchanged (<key>), generation skipped under <path>`
 and changes nothing. The key covers the content of every input the generator reads: all files under
-`frameworks/Backports/tools/` and the lowering lists in `frameworks/Backports/modules/revenant/apple/lowering/` (including the generated `device-globals.txt`), all files under `frameworks/Backports/src/`,
+`frameworks/Backports/tools/` and the lowering lists in `toolchain:modules/revenant/apple/lowering/` (including the generated `device-globals.txt`), all files under `frameworks/Backports/src/`,
 every file under `toolchain:modules/revenant/` that the tools import, `frameworks/Backports/xmake.lua`, the iOS 6.1.3 device class
 inventory, the facts cache folder named by `sdkfiles.cache_key(sdk)`, the list of framework names whose facts must be
 present, and `REVENANT_GEN_SDK` and `REVENANT_BACKPORTS_LIBRARIES`. A missing input yields no key, which runs the generation.
@@ -124,10 +124,10 @@ source, a patch or a generated list does not change the key of a package of ours
 pin, its configs or the toolchain names change, so whoever changes such a file builds the package again on purpose. This
 is the rebuild cost of removing the digests: each package of ours is built once more after the change.
 
-The lookups that the Swift runtime overlays make are checked against `frameworks/Backports/modules/revenant/apple/lowering/reads/swift-overlay-reads.txt`,
+The lookups that the Swift runtime overlays make are checked against `toolchain:modules/revenant/apple/lowering/reads/swift-overlay-reads.txt`,
 and the headers the runtime build reads are listed in `lowered-reads.txt` in the same folder. A lookup outside the list fails
 the build. After a change that adds a read, run the runtime build once with `REVENANT_RUNTIME_READS_RECORD=<folder>` to record
-the lookups, copy `swift-overlay-reads.txt` from that folder into `frameworks/Backports/modules/revenant/apple/lowering/reads/`,
+the lookups, copy `swift-overlay-reads.txt` from that folder into the same folder of a toolchain checkout,
 and add the header the `#error` named to `lowered-reads.txt`. The recording switches the lookup check off, so an install made
 with `REVENANT_RUNTIME_READS_RECORD` set is not checked: build it again without the variable.
 

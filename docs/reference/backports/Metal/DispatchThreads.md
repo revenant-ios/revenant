@@ -3,7 +3,7 @@
 `-[MTLComputeCommandEncoder dispatchThreads:threadsPerThreadgroup:]` is the iOS 11 member that dispatches a grid of
 threads and lets the last group of an axis be smaller than the others. The encoder
 (`frameworks/Backports/src/Metal/MTLComputeCommandEncoder8.m`) implements the SDK's selector, and
-`frameworks/Backports/modules/revenant/apple/lowering/lowered-members.txt` lists it as a protocol member of `MTLComputeCommandEncoder`.
+`toolchain:modules/revenant/apple/lowering/lowered-members.txt` lists it as a protocol member of `MTLComputeCommandEncoder`.
 
 ## What it does
 

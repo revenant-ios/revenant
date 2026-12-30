@@ -4,7 +4,7 @@
 
 An application outside the checkout that includes `frameworks/Backports` is another project. Its plain `xmake deb` writes only the packages whose control file lies under its own folder: the platform's probes and tweaks are not its packages, so they are not written. Its `org.revenant.backports` holds only the Backports libraries its written packages' targets link, directly or through another library, and it depends on the WebKit engine package only when one of them is `WebKitBackports`. `xmake deb <target>` writes that target's package, with the libraries it links.
 
-Run every command from the top of the checkout. A linked worktree needs no setup: its packages are in the shared store ([the machine guide](../machine.md#the-shared-store)).
+Run every command from the top of the checkout. A linked worktree needs no setup: its packages are in xmake's global folder ([the machine guide](../machine.md#build-each-package-once)).
 
 ## What the package holds
 
