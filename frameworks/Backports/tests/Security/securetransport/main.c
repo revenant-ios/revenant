@@ -53,6 +53,13 @@ static CFDataRef readFile(const char *path)
     return data;
 }
 
+static int selectProtocol(SSL *ssl, const uint8_t **selected, uint8_t *length, const uint8_t *offered, unsigned offeredLength, void *argument)
+{
+    static const uint8_t accepted[] = "\x08" "http/1.1";
+    return SSL_select_next_proto((uint8_t **)selected, length, accepted, sizeof accepted - 1, offered, offeredLength) == OPENSSL_NPN_NEGOTIATED
+        ? SSL_TLSEXT_ERR_OK : SSL_TLSEXT_ERR_NOACK;
+}
+
 static SSL_CTX *serverContext(const char *path)
 {
     BIO *bio = BIO_new_file(path, "rb");
@@ -72,6 +79,7 @@ static SSL_CTX *serverContext(const char *path)
     X509_free(cert);
     EVP_PKEY_free(key);
     sk_X509_pop_free(chain, X509_free);
+    SSL_CTX_set_alpn_select_cb(context, selectProtocol, NULL);
     return context;
 }
 
@@ -176,6 +184,81 @@ static int evaluate(SecTrustRef trust, CFArrayRef anchors)
     return result == kSecTrustResultProceed || result == kSecTrustResultUnspecified;
 }
 
+static void printSession(const char *when, SSLContextRef context)
+{
+    SSLSessionState value = (SSLSessionState)99;
+    OSStatus status = SSLGetSessionState(context, &value);
+    printf("state %s %d %d\n", when, (int)status, (int)value);
+}
+
+static void printProtocols(const char *when, SSLContextRef context)
+{
+    CFArrayRef protocols = NULL;
+    OSStatus status = SSLCopyALPNProtocols(context, &protocols);
+    printf("protocols %s %d", when, (int)status);
+    for (CFIndex index = 0; protocols && index < CFArrayGetCount(protocols); index++) {
+        char name[64] = "";
+        CFStringGetCString(CFArrayGetValueAtIndex(protocols, index), name, sizeof name, kCFStringEncodingUTF8);
+        printf(" %s", name);
+    }
+    printf("%s\n", protocols ? "" : " none");
+    if (protocols)
+        CFRelease(protocols);
+}
+
+static void offerProtocols(SSLContextRef context)
+{
+    CFArrayRef names = CFArrayCreate(NULL, (const void **)(const CFStringRef[]){CFSTR("h2"), CFSTR("http/1.1")}, 2, &kCFTypeArrayCallBacks);
+    check(SSLSetALPNProtocols(context, names), "SSLSetALPNProtocols");
+    CFRelease(names);
+}
+
+static void answersOfAClient(void)
+{
+    SSLContextRef context = SSLCreateContext(NULL, kSSLClientSide, kSSLStreamType);
+    printSession("fresh", context);
+    size_t size = 12345;
+    OSStatus status = SSLGetBufferedReadSize(context, &size);
+    printf("fresh buffered read size %d %zu\n", (int)status, size);
+    const void *peer = "unset";
+    size_t length = 12345;
+    status = SSLGetPeerID(context, &peer, &length);
+    printf("unset peer id %d %s %zu\n", (int)status, peer ? "set" : "null", length);
+    char identifier[] = "abc";
+    printf("empty peer id %d\n", (int)SSLSetPeerID(context, NULL, 0));
+    status = SSLSetPeerID(context, identifier, 3);
+    identifier[0] = 'x';
+    check(SSLGetPeerID(context, &peer, &length), "SSLGetPeerID");
+    printf("peer id %d %.*s\n", (int)status, (int)length, (const char *)peer);
+    size = 12345;
+    status = SSLCopyRequestedPeerNameLength(context, &size);
+    printf("requested peer name length %d %zu\n", (int)status, size);
+    char name[8];
+    size = sizeof name;
+    status = SSLCopyRequestedPeerName(context, name, &size);
+    printf("requested peer name %d %zu\n", (int)status, size);
+    printProtocols("unset", context);
+    offerProtocols(context);
+    printProtocols("offered", context);
+    SSLContextRef named = SSLCreateContext(NULL, kSSLClientSide, kSSLStreamType);
+    printf("server settings %d %d %d\n", (int)SSLSetClientSideAuthenticate(context, kTryAuthenticate), (int)SSLAddDistinguishedName(named, "\x30\x00", 2),
+           (int)SSLSetOCSPResponse(context, CFDataCreate(NULL, (const UInt8 *)"x", 1)));
+    size = 12345;
+    printf("datagram settings %d %d %d %d\n", (int)SSLSetDatagramHelloCookie(context, "x", 1), (int)SSLSetMaxDatagramRecordSize(context, 1000),
+           (int)SSLGetMaxDatagramRecordSize(context, &size), (int)SSLGetDatagramWriteSize(context, &size));
+    SSLSessionOption options[] = {kSSLSessionOptionBreakOnClientAuth, kSSLSessionOptionBreakOnClientHello};
+    for (size_t index = 0; index < sizeof options / sizeof *options; index++) {
+        Boolean before = 9, after = 9;
+        OSStatus first = SSLGetSessionOption(context, options[index], &before);
+        OSStatus second = SSLSetSessionOption(context, options[index], true);
+        OSStatus third = SSLGetSessionOption(context, options[index], &after);
+        printf("server option %d %d %d %d %d\n", (int)first, before, (int)second, (int)third, after);
+    }
+    printf("close before the handshake %d\n", (int)SSLClose(context));
+    printSession("closed unused", context);
+    SSLDisposeContext(context);
+}
+
 int main(int argc, char **argv)
 {
     require(argc == 2, "usage: securetransport IDENTITY.p12");
@@ -209,14 +292,17 @@ int main(int argc, char **argv)
     int descriptor = connectTo(port);
     SSLContextRef strict = newClient(descriptor, false);
     printf("strict untrusted handshake status %d\n", (int)drive(strict));
+    printSession("refused", strict);
     SSLClose(strict);
     SSLDisposeContext(strict);
     close(descriptor);
 
     descriptor = connectTo(port);
     SSLContextRef client = newClient(descriptor, true);
+    offerProtocols(client);
     OSStatus status = drive(client);
     printf("break on server auth status %d\n", (int)status);
+    printSession("paused", client);
 #if defined(REVENANT_FIXTURE_VENEER)
     size_t refused = 0;
     printf("write before server auth accepted status %d\n", (int)SSLWrite(client, "ping", 4, &refused));
@@ -227,6 +313,8 @@ int main(int argc, char **argv)
     CFRelease(trust);
     status = drive(client);
     printf("second handshake status %d\n", (int)status);
+    printSession("connected", client);
+    printProtocols("negotiated", client);
     SSLProtocol protocol = kSSLProtocolUnknown;
     check(SSLGetNegotiatedProtocolVersion(client, &protocol), "SSLGetNegotiatedProtocolVersion");
     printf("negotiated protocol %d\n", (int)protocol);
@@ -242,7 +330,11 @@ int main(int argc, char **argv)
     size_t buffered = 12345;
     check(SSLGetBufferedReadSize(client, &buffered), "SSLGetBufferedReadSize");
     printf("buffered read size %zu\n", buffered);
+    status = SSLRead(client, buffer, sizeof buffer, &received);
+    printf("read after the server left %d\n", (int)status);
+    printSession("left", client);
     SSLClose(client);
+    printSession("closed", client);
     SSLDisposeContext(client);
     close(descriptor);
 
@@ -257,6 +349,7 @@ int main(int argc, char **argv)
     SSLDisposeContext(rejecting);
     close(descriptor);
 
+    answersOfAClient();
     SSLContextRef probe = SSLCreateContext(NULL, kSSLClientSide, kSSLStreamType);
     printf("client option status %d\n", (int)SSLSetSessionOption(probe, kSSLSessionOptionBreakOnClientAuth, true));
     SSLDisposeContext(probe);

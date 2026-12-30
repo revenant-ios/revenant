@@ -24,6 +24,10 @@
     SSLWriteFunc writeFunc;
     NSString *peerDomainName;
     RevenantTLSEngine *engine;
+    NSData *peerIdentifier;
+    SSLSessionState ending;
+    Boolean breaksOnClientAuth;
+    Boolean breaksOnClientHello;
 }
 @end
 
@@ -298,10 +302,19 @@ OSStatus SSLSetSessionOption(SSLContextRef context, SSLSessionOption option, Boo
     RevenantSSLContext *target = RevenantSSLOf(context);
     if (target->engine)
         return errSSLBadConfiguration;
-    if (option != kSSLSessionOptionBreakOnServerAuth)
+    switch ((int)option) {
+    case kSSLSessionOptionBreakOnServerAuth:
+        target->options.breaksOnServerAuth = value;
+        return noErr;
+    case kSSLSessionOptionBreakOnClientAuth:
+        target->breaksOnClientAuth = value;
+        return noErr;
+    case kSSLSessionOptionBreakOnClientHello:
+        target->breaksOnClientHello = value;
+        return noErr;
+    default:
         return errSecUnimplemented;
-    target->options.breaksOnServerAuth = value;
-    return noErr;
+    }
 }
 
 OSStatus SSLHandshake(SSLContextRef context)
@@ -336,7 +349,12 @@ OSStatus SSLRead(SSLContextRef context, void *data, size_t dataLength, size_t *p
         return errSecParam;
     if (!value->engine || !RevenantTLSEngineIsEstablished(value->engine))
         return errSSLProtocol;
-    return RevenantTLSEngineRead(value->engine, data, dataLength, processed);
+    OSStatus status = RevenantTLSEngineRead(value->engine, data, dataLength, processed);
+    if (status == errSSLClosedGraceful)
+        value->ending = kSSLClosed;
+    else if (status != noErr && status != errSSLWouldBlock)
+        value->ending = kSSLAborted;
+    return status;
 }
 
 OSStatus SSLWrite(SSLContextRef context, const void *data, size_t dataLength, size_t *processed)
@@ -358,6 +376,7 @@ OSStatus SSLClose(SSLContextRef context)
     RevenantSSLContext *value = RevenantSSLOf(context);
     if (value->engine)
         RevenantTLSEngineClose(value->engine);
+    value->ending = kSSLClosed;
     return noErr;
 }
 
@@ -402,10 +421,19 @@ OSStatus SSLGetSessionOption(SSLContextRef context, SSLSessionOption option, Boo
     RevenantSSLContext *target = RevenantSSLOf(context);
     if (!value)
         return errSecParam;
-    if (option != kSSLSessionOptionBreakOnServerAuth)
+    switch ((int)option) {
+    case kSSLSessionOptionBreakOnServerAuth:
+        *value = target->options.breaksOnServerAuth;
+        return noErr;
+    case kSSLSessionOptionBreakOnClientAuth:
+        *value = target->breaksOnClientAuth;
+        return noErr;
+    case kSSLSessionOptionBreakOnClientHello:
+        *value = target->breaksOnClientHello;
+        return noErr;
+    default:
         return errSecUnimplemented;
-    *value = target->options.breaksOnServerAuth;
-    return noErr;
+    }
 }
 
 OSStatus SSLGetProtocolVersionMin(SSLContextRef context, SSLProtocol *minVersion)
@@ -454,7 +482,16 @@ OSStatus SSLGetSessionState(SSLContextRef context, SSLSessionState *state)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLGetSessionState, errSecUnimplemented, context, state);
-    return errSecUnimplemented;
+    RevenantSSLContext *value = RevenantSSLOf(context);
+    if (!state)
+        return errSecParam;
+    if (value->ending != kSSLIdle)
+        *state = value->ending;
+    else if (!value->engine)
+        *state = kSSLIdle;
+    else
+        *state = RevenantTLSEngineIsEstablished(value->engine) ? kSSLConnected : kSSLHandshake;
+    return noErr;
 }
 
 OSStatus SSLSetSessionConfig(SSLContextRef context, CFStringRef config)
@@ -503,35 +540,41 @@ OSStatus SSLCopyRequestedPeerNameLength(SSLContextRef ctx, size_t *peerNameLen)
 {
     if (!RevenantOwnsContext(ctx))
         RevenantDefer(SSLCopyRequestedPeerNameLength, errSecUnimplemented, ctx, peerNameLen);
-    return errSecUnimplemented;
+    if (!peerNameLen)
+        return errSecParam;
+    *peerNameLen = 0;
+    return noErr;
 }
 
 OSStatus SSLCopyRequestedPeerName(SSLContextRef context, char *peerName, size_t *peerNameLen)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLCopyRequestedPeerName, errSecUnimplemented, context, peerName, peerNameLen);
-    return errSecUnimplemented;
+    if (!peerNameLen)
+        return errSecParam;
+    *peerNameLen = 0;
+    return noErr;
 }
 
 OSStatus SSLSetDatagramHelloCookie(SSLContextRef dtlsContext, const void *cookie, size_t cookieLen)
 {
     if (!RevenantOwnsContext(dtlsContext))
         RevenantDefer(SSLSetDatagramHelloCookie, errSecUnimplemented, dtlsContext, cookie, cookieLen);
-    return errSecUnimplemented;
+    return errSecParam;
 }
 
 OSStatus SSLSetMaxDatagramRecordSize(SSLContextRef dtlsContext, size_t maxSize)
 {
     if (!RevenantOwnsContext(dtlsContext))
         RevenantDefer(SSLSetMaxDatagramRecordSize, errSecUnimplemented, dtlsContext, maxSize);
-    return errSecUnimplemented;
+    return errSecParam;
 }
 
 OSStatus SSLGetMaxDatagramRecordSize(SSLContextRef dtlsContext, size_t *maxSize)
 {
     if (!RevenantOwnsContext(dtlsContext))
         RevenantDefer(SSLGetMaxDatagramRecordSize, errSecUnimplemented, dtlsContext, maxSize);
-    return errSecUnimplemented;
+    return errSecParam;
 }
 
 OSStatus SSLGetNumberSupportedCiphers(SSLContextRef context, size_t *numCiphers)
@@ -650,28 +693,51 @@ OSStatus SSLSetPeerID(SSLContextRef context, const void *peerID, size_t peerIDLe
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLSetPeerID, errSecUnimplemented, context, peerID, peerIDLen);
-    return errSecUnimplemented;
+    RevenantSSLContext *value = RevenantSSLOf(context);
+    if (!peerID || !peerIDLen)
+        return errSecParam;
+    if (value->engine)
+        return errSSLBadConfiguration;
+    value->peerIdentifier = [[NSData alloc] initWithBytes:peerID length:peerIDLen];
+    return noErr;
 }
 
 OSStatus SSLGetPeerID(SSLContextRef context, const void **peerID, size_t *peerIDLen)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLGetPeerID, errSecUnimplemented, context, peerID, peerIDLen);
-    return errSecUnimplemented;
+    RevenantSSLContext *value = RevenantSSLOf(context);
+    if (!peerID || !peerIDLen)
+        return errSecParam;
+    *peerID = value->peerIdentifier.bytes;
+    *peerIDLen = value->peerIdentifier.length;
+    return noErr;
 }
 
 OSStatus SSLCopyALPNProtocols(SSLContextRef context, CFArrayRef *protocols)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLCopyALPNProtocols, errSecUnimplemented, context, protocols);
-    return errSecUnimplemented;
+    RevenantSSLContext *value = RevenantSSLOf(context);
+    if (!protocols)
+        return errSecParam;
+    size_t length = 0;
+    const uint8_t *name = value->engine ? RevenantTLSEngineNegotiatedProtocol(value->engine, &length) : NULL;
+    *protocols = NULL;
+    if (!name)
+        return errSecParam;
+    NSString *protocol = [[NSString alloc] initWithBytes:name length:length encoding:NSUTF8StringEncoding];
+    if (!protocol)
+        return errSecParam;
+    *protocols = (__bridge_retained CFArrayRef)@[protocol];
+    return noErr;
 }
 
 OSStatus SSLSetOCSPResponse(SSLContextRef context, CFDataRef response)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLSetOCSPResponse, errSecUnimplemented, context, response);
-    return errSecUnimplemented;
+    return response ? noErr : errSecParam;
 }
 
 OSStatus SSLSetEncryptionCertificate(SSLContextRef context, CFArrayRef certRefs)
@@ -685,14 +751,14 @@ OSStatus SSLSetClientSideAuthenticate(SSLContextRef context, SSLAuthenticate aut
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLSetClientSideAuthenticate, errSecUnimplemented, context, auth);
-    return errSecUnimplemented;
+    return noErr;
 }
 
 OSStatus SSLAddDistinguishedName(SSLContextRef context, const void *derDN, size_t derDNLen)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLAddDistinguishedName, errSecUnimplemented, context, derDN, derDNLen);
-    return errSecUnimplemented;
+    return derDN && derDNLen ? noErr : errSecParam;
 }
 
 OSStatus SSLSetCertificateAuthorities(SSLContextRef context, CFTypeRef certificateOrArray, Boolean replaceExisting)
@@ -765,9 +831,7 @@ OSStatus SSLGetBufferedReadSize(SSLContextRef context, size_t *bufferSize)
     RevenantSSLContext *value = RevenantSSLOf(context);
     if (!bufferSize)
         return errSecParam;
-    if (!value->engine || !RevenantTLSEngineIsEstablished(value->engine))
-        return errSSLProtocol;
-    *bufferSize = RevenantTLSEngineBufferedReadSize(value->engine);
+    *bufferSize = value->engine && RevenantTLSEngineIsEstablished(value->engine) ? RevenantTLSEngineBufferedReadSize(value->engine) : 0;
     return noErr;
 }
 
@@ -775,7 +839,7 @@ OSStatus SSLGetDatagramWriteSize(SSLContextRef dtlsContext, size_t *bufSize)
 {
     if (!RevenantOwnsContext(dtlsContext))
         RevenantDefer(SSLGetDatagramWriteSize, errSecUnimplemented, dtlsContext, bufSize);
-    return errSecUnimplemented;
+    return errSecParam;
 }
 
 OSStatus SSLSetError(SSLContextRef context, OSStatus status)

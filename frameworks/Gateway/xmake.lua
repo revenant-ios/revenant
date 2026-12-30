@@ -45,10 +45,14 @@ if is_plat("iphoneos") and get_config("tests") == "device" and (get_config("comp
         set_kind("phony")
         set_default(false)
         set_group("device")
-        add_deps("reexport-host", "FoundationGateway", "UIKitGateway")
+        add_deps("reexport-host", "retarget-host")
+        for _, name in ipairs({"System", "objc", "CoreFoundation", "Foundation", "UIKit"}) do
+            add_deps(name .. "Gateway", name .. "Umbrella")
+        end
         add_packages("emulator-guest", "emulator", "ld64")
         add_tests("edited")
         add_tests("untouched")
+        add_tests("retargeted")
         on_test(function (target, opt)
             local check = import("boot_test", {rootdir = path.join(os.scriptdir(), "tests"), anonymous = true})
             return check.passes(target, path.filename(opt.name))

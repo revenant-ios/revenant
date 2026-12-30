@@ -1,5 +1,6 @@
 local emulator = import("revenant.emulator", {anonymous = true})
 local firmware = import("revenant.apple.firmware", {anonymous = true})
+local retarget = import("retarget_test", {rootdir = os.scriptdir(), anonymous = true})
 local reexport = import("reexport_test", {rootdir = os.scriptdir(), anonymous = true})
 local scratch = import("revenant.workspace", {anonymous = true}).scratch
 
@@ -8,6 +9,12 @@ local RELEASE = "6.1.3"
 local BUILD = "10B329"
 local CACHE = "/System/Library/Caches/com.apple.dyld/dyld_shared_cache_armv7"
 local PROBE = "/usr/bin/revenant-gateway-probe"
+local REVENANT = "/usr/lib/revenant/"
+local VARIANTS = {
+    untouched = {gateways = {"Foundation", "UIKit"}, flags = {"-fno-objc-convert-messages-to-runtime-calls"}, lean = true},
+    edited = {gateways = {"Foundation", "UIKit"}, flags = {"-fno-objc-convert-messages-to-runtime-calls"}, edited = true},
+    retargeted = {gateways = {"System", "objc", "CoreFoundation", "Foundation", "UIKit"}, flags = {}, umbrellas = true, lean = true}
+}
 
 local function install(rootfs, file, name)
     local destination = emulator.guest_path(rootfs, name)
@@ -16,29 +23,39 @@ local function install(rootfs, file, name)
     os.vrunv("chmod", {"0755", destination})
 end
 
-local function apple_program(target, folder)
+local function apple_program(target, folder, flags)
     local toolchain = target:dep("UIKitGateway"):toolchain("apple-ios")
     local program = path.join(folder, "probe")
-    os.vrunv(toolchain:tool("cc"), {"-target", "armv7-apple-ios10.0", "-isysroot", toolchain:config("sdkdir"),
+    os.vrunv(toolchain:tool("cc"), table.join({"-target", "armv7-apple-ios10.0", "-isysroot", toolchain:config("sdkdir"),
                                     "-fuse-ld=" .. path.join(target:pkg("ld64"):installdir(), "bin", "ld"),
-                                    "-fobjc-arc", "-fno-objc-convert-messages-to-runtime-calls", "-framework", "Foundation", "-framework", "UIKit",
-                                    path.join(os.scriptdir(), "boot", "probe.m"), "-o", program})
+                                    "-fobjc-arc", "-framework", "Foundation", "-framework", "UIKit",
+                                    path.join(os.scriptdir(), "boot", "probe.m"), "-o", program}, flags))
     return program
 end
 
-local function boot(target, system, folder, edited)
+local function boot(target, system, folder, variant)
     local rootfs = path.join(folder, "rootfs")
     emulator.clone(system, rootfs)
-    for _, name in ipairs({"Foundation", "UIKit"}) do
-        install(rootfs, target:dep(name .. "Gateway"):targetfile(), "/usr/lib/revenant/lib" .. name .. "Gateway.dylib")
+    for _, name in ipairs(variant.gateways) do
+        install(rootfs, target:dep(name .. "Gateway"):targetfile(), REVENANT .. "lib" .. name .. "Gateway.dylib")
+        if variant.umbrellas then
+            install(rootfs, target:dep(name .. "Umbrella"):targetfile(), REVENANT .. name)
+        end
     end
-    install(rootfs, apple_program(target, folder), PROBE)
-    if edited then
+    local program = apple_program(target, folder, variant.flags)
+    if variant.umbrellas then
+        os.vrunv(path.absolute(target:dep("retarget-host"):targetfile()), table.join(retarget.changes(), program))
+    end
+    install(rootfs, program, PROBE)
+    if variant.edited then
         local cache = emulator.guest_path(rootfs, CACHE)
         os.rm(cache)
         reexport.write(target:dep("reexport-host"):targetfile(), system, path.join(system, CACHE), cache)
     end
     emulator.install_runner(rootfs, target:pkg("emulator-guest"):installdir(), {PROBE}, 60, RELEASE)
+    if variant.lean then
+        emulator.lean_run(rootfs)
+    end
     local results = emulator.results(rootfs)
     local booted = emulator.boot({emulator = path.join(target:pkg("emulator"):installdir(), "bin", "emulator"),
                                   rootfs = rootfs, identifier = DEVICE, run = folder, cache = emulator.host_cache(DEVICE, BUILD),
@@ -55,7 +72,6 @@ local function boot(target, system, folder, edited)
 end
 
 function passes(target, name)
-    local edited = name == "edited"
     local system = firmware.rootfs(firmware.required("armv7", RELEASE))
     local folder = path.join(scratch(), "gateway-boot", name)
     emulator.remove(folder)
@@ -64,7 +80,7 @@ function passes(target, name)
     local result
     local failure
     try {
-        function () result = boot(target, system, folder, edited) end,
+        function () result = boot(target, system, folder, VARIANTS[name]) end,
         catch {function (errors) failure = errors end}
     }
     emulator.release(slot)
@@ -73,7 +89,7 @@ function passes(target, name)
         raise(failure)
     end
     print("%s\n%s; the emulator log is %s", result.text, result.verdict, result.log)
-    if not edited then
+    if name == "untouched" then
         return result.state == "crash" and not result.text:find("GATEWAY-DONE", 1, true)
     end
     for _, report in ipairs(result.reports) do

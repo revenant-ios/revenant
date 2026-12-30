@@ -9,7 +9,7 @@ if component ~= "" and component ~= "Backports" and component ~= "Swift" and not
 end
 
 if component == "Swift" then
-    includes("src/Swift")
+    includes("src/Swift", "src/SwiftUIOverlays")
     return
 end
 
@@ -23,14 +23,21 @@ local STD_UNEXPORTED_WRITTEN = false
 
 includes("tools/library_list.lua")
 includes("tools/subset.lua")
-local LIBRARIES = backports_subset(backports_libraries(), SELECTED)
+local LIBRARIES, UNKNOWN_LIBRARY = backports_subset(backports_libraries(), SELECTED)
+if UNKNOWN_LIBRARY then
+    backports_refuse(UNKNOWN_LIBRARY)
+end
 
 add_requires("toolchain@iphoneos-firmware 6.0+iPod4.1", {alias = "iphoneos-firmware-armv7-6.0", host = true})
 add_requires("toolchain@iphoneos-firmware 6.1.3+iPhone4.1", {alias = "iphoneos-firmware-armv7-6.1.3", host = true})
 
 if is_plat("iphoneos") then
     includes(path.join(ROOT, "packages", "apple_sdk.lua"))
-    for _, package in ipairs(backports_requires(LIBRARIES)) do
+    local packages, unknown_package = backports_requires(LIBRARIES)
+    if unknown_package then
+        backports_refuse(unknown_package)
+    end
+    for _, package in ipairs(packages) do
         add_requires(package.requirement, {alias = package.name, configs = package.configs})
     end
 end
@@ -422,7 +429,8 @@ else
                                   webkitmessage = "webkit_script_message_test.lua", webkitwindow = "webkit_window_test.lua",
                                   webkitdownload = "webkit_download_test.lua", clock = "clock_uptime_test.lua",
                                   translationbehaviour = "translation_behaviour_test.lua", coretelephony = "coretelephony_test.lua",
-                                  typing_oracle = "uitextview_typing_oracle_test.lua"})
+                                  typing_oracle = "uitextview_typing_oracle_test.lua",
+                                  library_selection = "library_selection_test.lua"})
 end
 
 -- These read Apple's firmware (the iOS 6.0 inventory, the iOS 6.1.3 dyld cache) or the Backports built for iphoneos.
