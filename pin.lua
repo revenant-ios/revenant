@@ -1,7 +1,10 @@
-local pinned = "dbd03c32a1d5e3f93bdf35a05e4ac4ed80e33273"
+local pinned = "ce4ec524df86c4fc5dd460dc552b68d925a5b24d"
 
 add_repositories("toolchain-index https://github.com/revenant-ios/toolchain.git main")
 add_addons("toolchain " .. pinned)
+function revenant_toolchain_recipes()
+    return "installed"
+end
 includes("@addon/toolchain/toolchain")
 
 local ready = revenant_toolchain_root ~= nil
