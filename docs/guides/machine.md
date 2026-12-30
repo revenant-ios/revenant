@@ -135,9 +135,8 @@ A change to documentation rebuilds nothing. `swift-runtime` takes `swift` as a h
 
 The build hash is described in [the packages reference](https://github.com/revenant-ios/toolchain/blob/main/docs/reference/toolchain/packages.md#the-build-hash).
 
-The emulator's golden images under `golden.noindex` are published by swapping a link to a generation folder
-(`toolchain:modules/revenant/generations.lua`): a new image is built beside the old one, the name is swapped to it in one rename,
-and the replaced generation stays for `REVENANT_GENERATION_GRACE` seconds (an hour by default) and while something holds it.
+The emulator keeps one golden image for each device and release under `golden.noindex`. When the emulator
+package changes, a new image is booted beside the old one and replaces it.
 
 Swift caps its link jobs at one for each 10 GiB of memory (`toolchain:modules/revenant/parallel.lua`;
 `REVENANT_LINK_JOBS` overrides it).

@@ -182,14 +182,14 @@ function failures(arguments)
     end
     local dyld = import("revenant.apple.dyld", {anonymous = true})
     local outside_source = path.join(output, "outside.c")
-    io.writefile(outside_source, "extern char OBJC_CLASS_$_RevenantNotFlat;\nvoid *keep __attribute__((used)) = &OBJC_CLASS_$_RevenantNotFlat;\nint main(void) { return 0; }\n")
+    io.writefile(outside_source, "extern char OBJC_CLASS_$_RevenantNotFlat, OBJC_CLASS_$_NSURLComponents;\nvoid *keep[] __attribute__((used)) = {&OBJC_CLASS_$_RevenantNotFlat, &OBJC_CLASS_$_NSURLComponents};\nint main(void) { return 0; }\n")
     local outside_object = path.join(output, "outside.o")
     local outside = path.join(output, "outside")
     local outside_log = path.join(output, "outside.log")
     local outside_built = os.execv(arguments.clang, table.join(ios6(arguments.sdk), {"-c", outside_source, "-o", outside_object}),
                                    {try = true, stdout = outside_log, stderr = outside_log})
     local outside_linked = outside_built == 0 and os.execv(arguments.clang, table.join(ios6(arguments.sdk), {outside_object, "-framework", "Foundation",
-                                   "-Xlinker", "-U", "-Xlinker", "_OBJC_CLASS_$_RevenantNotFlat", "-o", outside}),
+                                   "-Xlinker", "-U", "-Xlinker", "_OBJC_CLASS_$_RevenantNotFlat", "-o", outside}, flags),
                                    {try = true, stdout = outside_log, stderr = outside_log})
     if outside_linked ~= 0 then
         table.insert(found, "the probe with a flat-bound class outside the table did not link: " .. (io.readfile(outside_log) or ""))
@@ -235,8 +235,14 @@ function failures(arguments)
     if text:find("UIPointer", 1, true) then
         table.insert(found, "a flat-bound UIKit pointer class in the table was reported missing: " .. text)
     end
-    if text:find("NSURLComponents", 1, true) then
-        table.insert(found, "a flat-bound class in the table was reported missing: " .. text)
+    if not bound:find("weak external " .. SYMBOL, 1, true) then
+        table.insert(found, "the app's NSURLComponents reference is not a weak import, so a program without the Backports would abort at load: " .. bound)
+    end
+    if text:find("app " .. SYMBOL, 1, true) then
+        table.insert(found, "a weak flat-bound class was reported missing: " .. text)
+    end
+    if not text:find("outside " .. SYMBOL, 1, true) then
+        table.insert(found, "a strong flat-bound class that nothing provides passed the install check: " .. text)
     end
     shim_failures(arguments, output, stubs, overlay, include, found)
     function_failures(arguments, output, stubs, found)
