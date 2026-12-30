@@ -1,17 +1,3 @@
-//
-//  TextSettings.swift
-//  SwiftUI — the text settings SDK 26.2 added: what language a line is typeset in and what size a
-//  variant of a text is drawn at.
-//
-//  The two types are taken from OpenSwiftUIProject/OpenSwiftUI (MIT, Copyright (c) 2023-2025 Kyle-Ye):
-//  Sources/OpenSwiftUICore/View/Text/Typesetting/TypesettingLanguage.swift ("Status: Complete", ID
-//  E539E054FF6DF2E95534C4C9F8C35428) and Sources/OpenSwiftUICore/View/Text/Text/Text+Scale.swift
-//  ("Status: Complete"), commit efa103755b95bd5a6ab42681a261c7cc66be6f75.
-//  Changed for this port: no availability macros, `package` is internal, and a language is named by its
-//  identifier because the Foundation this port carries has no `Locale.Language`. Everything below
-//  `TypesettingLanguage` is the glue: the modifiers that take these, which Apple's 26.2 interface
-//  declares and which are journalled, because iOS 6 draws text with the one system font it has.
-//
 import Foundation
 
 private let _kCTTextScaleAttributeName = "NSTextScale"

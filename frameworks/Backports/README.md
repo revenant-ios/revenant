@@ -29,11 +29,12 @@ library's is used is decided at load or at first call, the same way on every rel
   name with none keeps the kind of its last occurrence), so the file is the same for any number of shards.
 - Each framework is one TSV in `<cache>/backports/<sdk version>-<key>/`. Four shards run in parallel under `/bin/sh`.
   The key is a hash of: the SDK's content (relative path and sha256 of every file, links by target; not the folder it
-  lies in), `frameworks/Backports/tools/ast.lua`, `facts.lua`, `public.lua` and `sdk.lua`, and the two tools the facts
+  lies in), `frameworks/Backports/tools/ast.lua`, `facts.lua`, `public.lua` and `sdk.lua`, the toolchain's
+  `modules/revenant/apple/sdk.lua`, and the two tools the facts
   run (the `--version` text of `/usr/bin/clang`, and the size and sha256 of the `swift-api-digester` that `xcrun`
   finds). A change to `generate.lua`, `skeleton.lua` or `markers.lua` does not move the key. `sdk.lua` checks that the
   four key files import no module the key does not cover, call `import` without parentheses or through an alias, or
-  load code with `dofile`, `loadfile`, `load`, `require` or `includes` (`facts_import_problems`). The check reads the
+  load code with `dofile`, `loadfile`, `loadstring`, `load`, `require` or `includes` (`facts_import_problems`). The check reads the
   source text; it is a guard against an edit, not a proof about every way Lua can load code. The rows hold no path.
 
 ## Skeleton
@@ -66,17 +67,16 @@ umbrella header; there is no `<N>.c`.
   removes a top-level `const`, including one hidden behind a typedef: a const definition would sit in `__TEXT,__const`,
   and the load constructor would write into read-only memory.
   - A global that the iOS 6.1.3 release exports from an SDK framework that the SDK lists in an image gets no storage.
-    `frameworks/Backports/tools/device-globals.txt` lists each one with its image (written by `generate.lua device-globals` from that
+    `frameworks/Backports/modules/revenant/apple/lowering/device-globals.txt` lists each one with its image (written by `generate.lua device-globals` from that
     release's dyld cache). The skeleton links that image (`-Wl,-weak_framework,NAME` or `-Wl,-weak_library,PATH`, plus
     `-Wl,-U,_X` where the SDK's stub does not list `X`), so in-library references bind to the system's `X` at dyld bind
     time, before any `+load` or constructor.
   - Every other global is copied: `revenant_backports_global` copies the value of the system's `X` into the storage when
     the image that exports `X` has it (`dlopen` of that image, then `dlsym`). The copy is filled by a constructor, so a
-    `+load` must not read a copied global. `frameworks/Backports/tests/device_globals_test.lua` enforces this for every
-    library.
+    `+load` must not read a copied global.
   - A global exported only from a private framework that the SDK has no stub for (`ASErrorDomain`, the ImageCapture and
     ColorSync constants, `kJSClassDefinitionEmpty`) stays a copy. A global the device exports from an SDK framework that
-    the SDK lists in no image (`frameworks/Backports/tools/device-unlisted.txt`) keeps its storage and its export.
+    the SDK lists in no image (`frameworks/Backports/modules/revenant/apple/lowering/device-unlisted.txt`) keeps its storage and its export.
   - When the system has no `X`, an Objective-C global keeps a missing-value object that aborts on use, and a scalar stays
     zero. A global array has no size the copy can use, so it is not copied; `status` counts it as `not copied`.
   - Source that names a global through `BACKPORT_IMPL(X)` uses the library's own fallback, `__revenant_fb_X`, not the
@@ -122,19 +122,19 @@ proxy inherits too.
 
 ## Commands
 
-- `./xmakew l -P . frameworks/Backports/tools/generate.lua`: the facts (cached per SDK content and the digest of the facts
+- `xmake l -P . frameworks/Backports/tools/generate.lua`: the facts (cached per SDK content and the digest of the facts
   files) and the skeleton of every framework. The configure of the component runs it once; its last line counts the
   members that exist on iOS and are not stubbed (`unavailable on iOS`), the globals not copied and the C functions not
   stubbed.
 - `grep 'timing:'` on the log of a configure, a build or a package install: one `timing: <phase>: <seconds> s` line per
   phase.
-- `./xmakew l -P . frameworks/Backports/tools/exports.lua [libdir] [report]`: after a build, reads the objects in
+- `xmake l -P . frameworks/Backports/tools/exports.lua [libdir] [report]`: after a build, reads the objects in
   `build/.objs` and the dylibs in `build/iphoneos/armv7/release` once each, checks every key of the objects against them,
   and writes `exports.txt` (per kind: implemented, exported once, missing, duplicated, not public; then the missing,
   duplicated and not public lines) and `status.txt` (`implemented X of Y, reachable Z of W` per framework) beside
   `report`. It fails when a public symbol or method is missing, or when two libraries export the same class, function,
   global or method.
-- `./xmakew f -P . -p iphoneos -a armv7 --component=Backports` then `./xmakew build -P . FoundationBackports`: one shared
+- `xmake f -P . -p iphoneos -a armv7 --component=Backports` then `xmake build -P . FoundationBackports`: one shared
   library per library, `lib<Name>.dylib` with its install name under `/private/var/revenant/lib/org.revenant.backports`. Each
   compiles `frameworks/Backports/src/<Framework>`, `frameworks/Backports/src/attach.c` and the skeleton of its framework. The build's deployment target is the only
   minimum, with no bands. The component option configures only this component and what it needs; the build reads the
@@ -150,7 +150,7 @@ not public is counted and does not fail the check, and each class that is not pu
 
 - `__NSConcreteUUID` is the one class the report lists as not public among the Foundation keys of the objects. The
   iOS 26.2 SDK's `Foundation.tbd` exports `_OBJC_CLASS_$___NSConcreteUUID`, but no Foundation header declares it. The
-  iOS 6.1.3 shared cache, read with `toolchain/modules/apple/dyld.lua` (`exported_by`), does not export it from
+  iOS 6.1.3 shared cache, read with `toolchain:modules/revenant/apple/dyld.lua` (`exported_by`), does not export it from
   Foundation. The backport owes no export for it.
 - `CABackdropLayer` is the one private class the backports define. No SDK header declares it and no `.tbd` exports it, so
   the report has no key for it. `frameworks/Backports/src/UIKit/CABackdropLayer.m` provides it because consumer code looks it up by name
@@ -170,7 +170,7 @@ not public is counted and does not fail the check, and each class that is not pu
   fails installs the wrapper for that bit only, and the wrapper hands every other option to the system method. A probe
   answers yes when the system method is absent, because the category method is then the implementation.
 
-Methods are read from the libraries with `toolchain/modules/apple/objc.lua` (`binary_inventory`), which folds categories
+Methods are read from the libraries with `toolchain:modules/revenant/apple/objc.lua` (`binary_inventory`), which folds categories
 into their class, and from the objects with `nm`, which lists each method implementation as `-[Class sel]` or `+[Class sel]`.
 
 ## Limits
@@ -225,31 +225,31 @@ it fails to compile against the backport rather than running with a fake:
   has shown. `frameworks/Backports/tests/uikit_test.lua` checks the members, and
   `frameworks/Backports/tests/user_notifications_test.lua` compares the value classes with the host framework and checks
   the trigger-to-date conversion.
-- `PresentationIntent` (the swift-runtime Foundation overlay, `toolchain/src/swift-runtime/overlay/Foundation/PresentationIntent.swift`):
+- `PresentationIntent` (the swift-runtime Foundation overlay, `toolchain:src/swift-runtime/overlay/Foundation/PresentationIntent.swift`):
   the iOS 15 Swift view of `NSPresentationIntent`: the kinds, the components, equality, hashing and Codable. `as? PresentationIntent`
   reads the Backports object, and a value bridges back to it. The SDK declares only `intentKind` and `parentIntent` on the
   class, so the other properties are read by key; the Backports class implements them. Decoding rejects an empty
   `components` array, so untrusted JSON cannot reach the bridge; a value built with no components traps when it is
-  bridged. `frameworks/Backports/tests/presentation_intent_test.lua` compares every chain of depth three with the host's Foundation. The file
+  bridged. `toolchain:tests/swift-runtime/presentation_intent_test.lua` compares every chain of depth three with the host's Foundation. The file
   typechecks at an iOS 7 target against the lowered headers.
-- `Locale.Language` (the swift-runtime Foundation overlay, `toolchain/src/swift-runtime/overlay/Foundation/LocaleLanguage.swift`):
+- `Locale.Language` (the swift-runtime Foundation overlay, `toolchain:src/swift-runtime/overlay/Foundation/LocaleLanguage.swift`):
   the iOS 16 Swift view of a locale's language: `Locale.Language` and its `Components`, `Locale.LanguageCode`,
   `Locale.Script`, `Locale.Region` and `Locale.MeasurementSystem`, and `Locale.language`, `region` and
   `measurementSystem`. A script that the identifier leaves out is inferred with ICU's `uloc_addLikelySubtags`, which the
   overlay opens from `/usr/lib/libicucore.dylib` with `dlopen`. Missing: `parent`, `hasCommonParent(with:)` and
   `systemLanguages`, and the rest of the iOS 16 `Locale` surface (`Collation`, `Currency`, `NumberingSystem` and the other
-  members), which are not declared, so a use of them fails to compile. `frameworks/Backports/tests/locale_language_test.lua` compares the
-  output with the host for the identifiers in `frameworks/Backports/tests/Foundation/locale_language/main.swift`, leaving out the `x-private`
+  members), which are not declared, so a use of them fails to compile. `toolchain:tests/swift-runtime/locale_language_test.lua` compares the
+  output with the host for the identifiers in `toolchain:tests/swift-runtime/Foundation/locale_language/main.swift`, leaving out the `x-private`
   identifier, where the host and the overlay differ. The `uloc_addLikelySubtags` symbol is not yet checked on a device.
 - `Date.formatted(date:time:)` and `Date.FormatStyle` (the swift-runtime Foundation overlay, `DateFormatStyle.swift`): the
   iOS 15 date and time styles, the `FormatStyle` protocol, `FormatStyleCapitalizationContext`, `formatted()` and
   `FormatStyle.dateTime`. The pattern is the best one for the style's skeleton in the locale and its calendar, asked from
   ICU's `udatpg_*`, which the overlay opens from `/usr/lib/libicucore.dylib`; `DateFormatter.dateFormat(fromTemplate:)` is
-  the fallback. `frameworks/Backports/tests/date_format_style_test.lua` compares the output with the host's. Not declared: the field-by-field
+  the fallback. `toolchain:tests/swift-runtime/date_format_style_test.lua` compares the output with the host's. Not declared: the field-by-field
   builders (`year()`, `month()` and the others) and `Date.VerbatimFormatStyle`.
 - `AttributedString` markdown (the Foundation overlay, `AttributedStringMarkdown.swift`, over
   `frameworks/Backports/src/Foundation/NSAttributedStringMarkdown15.m`): `AttributedString(markdown:options:)`, `AttributedString.MarkdownParsingOptions`
-  and `NSAttributedString(markdown:options:baseURL:)`. `frameworks/Backports/tests/attributed_string_markdown_test.lua` compares the Swift side
+  and `NSAttributedString(markdown:options:baseURL:)`. `toolchain:tests/swift-runtime/attributed_string_markdown_test.lua` compares the Swift side
   with the host's; on the host that Swift side calls the host's own parser, so it does not test
   `NSAttributedStringMarkdown15.m`. The parser is `frameworks/Backports/src/Foundation/RevenantMarkdownParser.m`, a port of the cmark-gfm 0.29
   block and inline parser (tables, strikethrough, extended autolinks, the `^[...]` attribute group, and the HTML entity
@@ -258,8 +258,7 @@ it fails to compile against the backport rather than running with a fake:
   `frameworks/Backports/tests/markdown_parser_oracle_test.lua` builds the parser on the host next to the host's own
   `NSAttributedString(markdown:)` and requires the two to agree on `frameworks/Backports/tests/device_probe/markdown_corpus.txt`, on
   `markdown_url_corpus.txt` (parser side only), on the short `<!--` strings, and on fuzzed sources. Behaviour that is a
-  defect of cmark-gfm 0.29 or of Apple's fork is copied on purpose and listed in
-  `docs/explanation/backports/floor-surfaces.md`. One difference is not the parser's: the URL object. iOS 6's `NSURL` is
+  defect of cmark-gfm 0.29 or of Apple's fork is copied on purpose. One difference is not the parser's: the URL object. iOS 6's `NSURL` is
   stricter than the host's and does not do its IDNA mapping, so some strings of `markdown_url_corpus.txt` give the same text
   and runs but a different `NSLink`, or none, on the device. The link destinations come from the `NSURL` backport
   (`revenant_url_reference`), so a space in a host shows as `%20`.
@@ -280,7 +279,7 @@ it fails to compile against the backport rather than running with a fake:
 - `CoreText` `CTFontManagerCreateFontDescriptorsFromURL` (iOS 7; `revenant_CTFontManagerCreateFontDescriptorsFromURL` in
   `frameworks/Backports/src/CoreText/RevenantFontDescriptors.m`): the descriptor of the first font in the file at the URL, as one retained
   array, or NULL when the file is not a font. Swift reaches it through `@_silgen_name` in
-  `frameworks/ReactNative/src/expo/RevenantFontBackport.swift`. Host test `CoreTextBackports_font_descriptors_test`.
+  `react-native:src/expo/RevenantFontBackport.swift`. Host test `CoreTextBackports_font_descriptors_test`.
 - `Network` (`swiftNetwork`, wrapper `revenant@network`): `NWConnection` over TCP and UDP POSIX sockets on the queue it
   starts on, `NWPathMonitor` over `SCNetworkReachability`, and `NWEndpoint` with the address types. A refused TCP connect
   goes to `waiting`, as on iOS. `NWListener` accepts over BSD sockets and a dispatch source, and `NWProtocolTCP.Options`
@@ -337,12 +336,47 @@ arrive through the bridge URL that the policy delegate intercepts. The shim and 
 evaluated from `webView:didClearWindowObject:forFrame:` in the main frame. The UI, form and download delegates are not
 wired yet: the UIKit delegate, the keyboard and the touch path are the next increment. Not run on a device: the `dlopen`
 of the prefixed frameworks, the order of `didClearWindowObject` against page scripts and the tiling mode are unverified.
-`WKSecurityOrigin` is not in the sources. `docs/explanation/backports-open-members.md` lists the open items.
-
-The large members still open, with a design note for each, are in `docs/explanation/backports-open-members.md`.
+`WKSecurityOrigin` is not in the sources.
 
 `WidgetKit` and `WidgetCenter` are provided by the Swift overlay. `PassKitBackports` provides `PKPaymentNetworkAmex`,
 `PKPaymentNetworkDiscover`, `PKPaymentNetworkMasterCard` and `PKPaymentNetworkVisa`.
+
+## tools/
+
+Scripts not already named above, each a one-line purpose. A plain `xmake l -P . frameworks/Backports/tools/<script>.lua`
+runs the standalone ones; the rest are modules other tools import.
+
+- `air2es_check.lua`: validates a Metal-to-GLES shader library's `library.json` manifest against `glslangValidator`
+  (unique name and stage per function, a valid stage, the source and reflection files present).
+- `air2es_limits.lua`: parses the resource-limit expressions `air2es_check.lua` checks a shader against.
+- `metal_corpus.lua`: compiles a whole tree of Metal shader sources through `metal`/`metallib`
+  (`toolchain.bin()`) and `air2es_check.lua`, and reports which libraries pass or are refused, and why.
+- `metal_sampler_table.lua`: builds the sampler-encoding table `air2es` needs from every combination of address,
+  filter, mipmap, coordinate and compare mode, via `metal_toolchain.lua`.
+- `metal_toolchain.lua`: the folder of the `metal` and `metallib` binaries, from the toolchain's `metal-toolchain` package.
+- `device_members.lua`: writes `device-members.txt`, the ObjC members the device's own iOS 6 image declares.
+- `lowered_members.lua`: writes `lowered-members.txt` (the backports' own lowered members) and `consulted-selectors.txt`
+  (every selector `frameworks/Backports/src/` references with `@selector(...)`).
+- `shadowed_classes.lua`: writes `shadowed-classes.txt`, the classes `lowered-members.txt` and `device-members.txt` both declare.
+- `host_alias.lua`: the `-Wl,-alias` linker flags (and their Swift `-Xclang-linker` form) that let a host test call a
+  `BACKPORT_IMPL(name)` definition by its plain C name.
+- `library_list.lua`: the table of every Backports library: its folder, the frameworks, libraries and system
+  libraries it links, read by the build and by `library.lua`/`libraries.lua`.
+- `libraries.lua`: reads the built `lib*Backports.dylib` files and indexes their ObjC classes, categories and methods.
+- `reexports.lua`: reads `reexported-classes.txt` (`<library> <symbol> <framework>` rows) for the classes a backport
+  library re-exports under a system framework's name.
+- `packages.lua`: the table of iOS SDK frameworks a Backports component package pins to a revenant package name
+  (`Network` to `network`, and so on).
+- `probe.lua`: runs `otool -L` on a linked probe binary and fails unless every library it loads is either a Backports
+  library or one of the iOS 6 system libraries and frameworks it is allowed to use.
+- `apinotes.lua`: merges two YAML `.apinotes` documents by their top-level key, for the Swift overlay's API notes.
+- `facts.lua`, `sdk.lua`, `markers.lua`, `memo.lua`, `reader.lua`, `implemented.lua`: the generator's own pipeline — see
+  Facts, Commands and Implemented count above; `reader.lua` batches a list for the other two, and `memo.lua` computes
+  the cache key Facts describes.
+- `demand_scan.lua`, `demand_products.lua`: `demand.lua`'s own source and binary scanners, documented in
+  `docs/guides/backports/demand.md`.
+- `demand.lua` and `subset.lua` are documented in `docs/guides/backports/demand.md` and
+  `docs/guides/backports/out-of-tree.md`.
 
 ## Compile-only declarations
 
@@ -367,7 +401,7 @@ error.
 ## Lowering gaps
 
 These demand-map references are SDK declarations whose availability lowering belongs to
-`toolchain/modules/apple/lowered.lua`:
+`frameworks/Backports/modules/revenant/apple/lowered.lua`:
 
 - `Accelerate.kvImage420Yp8_Cb8_Cr8` and `Accelerate.kvImageARGB8888` are enum values used by a consumer's
   `OngoingCallContext.swift`.

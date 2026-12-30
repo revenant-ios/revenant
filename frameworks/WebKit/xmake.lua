@@ -1,29 +1,25 @@
 option("webkit_host_tests", {default = false, showmenu = true,
-                             description = "Build ICU for this Mac and the WebKit port's host tests of its data, run with ./xmakew test -P . icu-sanity/* icu-locales/*."})
-
-if get_config("component") == "webkit-engine" then
-    includes("src/engine")
-    if is_plat("iphoneos") then
-        add_requires("webkit-engine", {alias = "webkit-engine"})
-    end
-    return
-end
+                             description = "Build ICU for this Mac and the WebKit port's host tests of its data, run with xmake test -P . icu-sanity/* icu-locales/*."})
 
 if get_config("component") ~= "" then
     return
 end
 
 includes("src/device-tools")
+includes("tests/packaging")
 
 local stubs = path.join(os.scriptdir(), "src", "compat", "stubs")
 local version = "0.1.0"
+
+add_requires("toolchain@iphoneos-firmware 6.0+iPod4.1", {alias = "iphoneos-firmware-armv7-6.0", host = true})
 
 if is_plat("iphoneos") then
     add_requires("webkit-engine", {alias = "webkit-engine-prefixed", configs = {variant = "prefixed"}})
     add_requires("webkit-device-tools")
     add_requires("revenant@wasm3", {alias = "wasm3"})
     add_requires("revenant@openssl", {alias = "openssl"})
-    add_requires("revenant@openssl-host 4.0.2", {alias = "openssl-host", host = true})
+    add_requires("revenant@cacert", {alias = "cacert"})
+    add_requires("toolchain@openssl-host 4.0.2", {alias = "openssl-host", host = true})
 
     add_cxflags("-mcpu=cortex-a9", "-mfpu=neon")
     add_defines("WEBKIT_IOS6_NO_READLINE")
@@ -36,7 +32,7 @@ if is_plat("iphoneos") then
     end
 
     target("rev-safari-compat")
-        add_rules("@addon/revenant/tweak")
+        add_rules("revenant::tweak")
         set_values("revenant.library", "rev-safari")
         add_files("src/platform/safari/safari-compat.mm", "src/platform/safari/RevWasm.m")
         add_packages("wasm3")
@@ -50,7 +46,7 @@ if is_plat("iphoneos") then
         on_load(packaged)
 
     target("rev-TLS")
-        add_rules("@addon/revenant/tweak")
+        add_rules("revenant::tweak")
         set_values("revenant.library", "rev-safari")
         add_files("src/platform/safari/tls-openssl.c")
         add_packages("openssl")
@@ -60,7 +56,7 @@ if is_plat("iphoneos") then
         on_load(packaged)
 
     target("RevPrefs")
-        add_rules("@addon/revenant/tweak")
+        add_rules("revenant::tweak")
         set_values("revenant.install", "/Library/PreferenceBundles/RevPrefs.bundle")
         add_files("src/platform/prefs/RevRootListController.m", "src/platform/prefs/RevAppsListController.m")
         add_includedirs("src/platform/prefs")
@@ -83,10 +79,10 @@ if is_plat("iphoneos") then
         add_packages("webkit-engine-prefixed", "libcxx")
 
     target("RevWebViewHost")
-        add_rules("@addon/revenant/app")
+        add_rules("revenant::app")
         set_default(false)
         add_files("examples/webview-host/rev-webview-host.m", "examples/webview-host/ModernTLSURLProtocol.m", "examples/webview-host/WebKitUIKitDelegate.m")
-        add_packages("webkit-engine-prefixed", "openssl", "libcxx")
+        add_packages("webkit-engine-prefixed", "openssl", "cacert", "libcxx")
         add_mflags("-g", "-fno-objc-arc", "-include", path.join(stubs, "ios6_class_prefix.h"))
         add_ldflags("-Wl,-dead_strip", "-Wl,-rpath,@executable_path/Frameworks", {force = true})
         add_frameworks("WebKitLegacy", "UIKit", "Foundation", "QuartzCore", "CoreGraphics", "ImageIO", "MobileCoreServices")
@@ -94,12 +90,13 @@ if is_plat("iphoneos") then
         set_values("revenant.entitlements", "examples/webview-host/entitlements.xml")
         set_values("app.plist-file", "examples/webview-host/Info.plist")
         set_values("app.url-scheme", "revwebviewhost")
-        set_values("app.frameworks", "libcxx", "webkit-engine-prefixed")
-        add_values("app.resources", "examples/webview-host/cacert.pem", "examples/webview-host/start.html")
+        set_values("app.frameworks", "webkit-engine-prefixed")
+        add_values("app.resources", "examples/webview-host/start.html")
         on_config(function (target)
             local engine = target:pkg("webkit-engine-prefixed"):installdir()
             target:add("frameworkdirs", path.join(engine, "frameworks"))
             target:add("sysincludedirs", path.join(engine, "webcore", "PrivateHeaders"))
+            target:add("values", "app.resources", path.relative(target:pkg("cacert"):installdir("cacert.pem"), target:scriptdir()))
         end)
 elseif has_config("webkit_host_tests") then
     add_requires("revenant@icu", {alias = "icu"})
@@ -120,8 +117,3 @@ elseif has_config("webkit_host_tests") then
         add_packages("icu")
         add_tests("locales")
 end
-
-target("webkit-cacert")
-    add_rules("@addon/revenant/check")
-    set_values("check.command", "./xmakew", "l", "frameworks/WebKit/tools/check_cacert.lua")
-    set_values("check.files", "frameworks/WebKit/examples/webview-host/cacert.pem", "frameworks/WebKit/tools/check_cacert.lua")

@@ -1010,6 +1010,15 @@ uint16_t RevenantTLSEngineNegotiatedCipherSuite(const RevenantTLSEngine *engine)
     return cipher ? SSL_CIPHER_get_protocol_id(cipher) : 0;
 }
 
+size_t RevenantTLSEngineBufferedReadSize(const RevenantTLSEngine *engine)
+{
+    RevenantTLSSession *session = RevenantSession(engine);
+    if (!session->_established)
+        return 0;
+    int pending = SSL_pending(session->_ssl);
+    return pending > 0 ? (size_t)pending : 0;
+}
+
 const uint8_t *RevenantTLSEngineNegotiatedProtocol(const RevenantTLSEngine *engine, size_t *length)
 {
     RevenantTLSSession *session = RevenantSession(engine);

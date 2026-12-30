@@ -11,10 +11,10 @@ framework builds and runs where there is no system Combine: legacy iOS (down to
 iOS 6.1.3, armv7). It is the reactive layer under [SwiftUI]'s SwiftUI on the
 [toolchain] toolchain.
 
-There is no copy of the code here. `packages/c/combine/xmake.lua` pins
-OpenCombine at one commit and applies the series in `packages/c/combine/patches/`; this
-module holds the targets that build the patched tree inside revenant and run upstream's
-tests against it.
+There is no copy of the code here. `packages/c/combine/xmake.lua` pins the archive of
+`revenant-ios/OpenCombine` at the head of its `patched/2026.10.19` branch, the series on
+OpenCombine's own commit; this module holds the targets that build the patched tree inside
+revenant and run upstream's tests against it.
 
 ### The one design decision
 
@@ -26,9 +26,9 @@ it compiles the three as one `Combine` module and exposes the plain API**
 (`Timer.publish`, `NotificationCenter.publisher`, `DispatchQueue` / `RunLoop` /
 `OperationQueue` as `Scheduler`, `Timer.TimerPublisher`).
 
-The folders are merged by the recipe, not by the patches; the layout is in
+The folders are merged by the recipe, not by the commits; the layout is in
 [the package reference](../../reference/combine/package.md#how-the-tree-is-laid-out).
-A patch carries only the edits to the contents (the intra-module imports and the
+A commit of the series carries only the edits to the contents (the intra-module imports and the
 `OCombine` namespaces go, the module qualifier is `Combine.`) and never renames a file.
 
 Consequences to respect:
@@ -43,7 +43,7 @@ Consequences to respect:
   compile with it off.
 - **The C helper keeps upstream's name**, `COpenCombineHelpers`, and its
   `opencombine_*` symbols; the archive that holds it is `libCombineHelpers.a`, and the
-  module map names that archive (`link "CombineHelpers"`, patch `0010`), so a link that
+  module map names that archive (`link "CombineHelpers"`, the last commit of the series), so a link that
   names no archive still finds it. Keep that line: without it every Telegram-style link ends
   with the `_opencombine_*` symbols undefined.
 
@@ -61,30 +61,28 @@ Paths in this table are relative to `frameworks/Combine/`.
 | `frameworks/Combine/tools/discover.lua` | finds upstream's tests and writes the `main.swift` that runs them |
 | `frameworks/Combine/tools/helpers.lua` | the host side of `CombineHelpers/locks` and `CombineHelpers/autolink` |
 | `../../docs/guides/combine/`, `../../docs/reference/combine/`, `../../docs/explanation/combine/` | this guide, build and test, and usage; features, test results and the third-party notice; how it works |
-| `../../packages/c/combine/` | the recipe: the pin of OpenCombine, and `patches/`, the series it applies, one patch per file (their `sha256` digests are in the recipe) |
+| `../../packages/c/combine/` | the recipe: the pinned archive of the fork (its URL and `sha256`), and the install's layout and build |
 
 ## 3. How to build, and how to check
 
-- `./xmakew require -P . -y revenant@combine` at the revenant top (configured with
-  `./xmakew f -P . -p iphoneos -a armv7`) builds the module;
-  `./xmakew build -P . CombineTests` the tests. Configured with `--emulate=y` as
-  well, `./xmakew emulate -P . -d iPhone4,1 -r 6.1.3 install` and
-  `./xmakew emulate -P . -d iPhone4,1 -r 6.1.3 run /private/var/revenant/libexec/CombineTests` start
+- `xmake require -P . -y revenant@combine` at the revenant top (configured with
+  `xmake f -P . -p iphoneos -a armv7`) builds the module;
+  `xmake build -P . CombineTests` the tests. Configured with `--emulate=y --emulate_firmware=6.1.3+iPhone4.1`
+  as well, `xmake emulate -P . install` and
+  `xmake emulate -P . run /private/var/revenant/libexec/CombineTests` start
   them in the guest; the repository's skill `emulator-session` says how to use the emulator.
-- `./xmakew test -P . CombineGenerated` expands each `*.swift.gyb` with the `gyb.py` of
+- `xmake test -P . CombineGenerated` expands each `*.swift.gyb` with the `gyb.py` of
   `revenant@swift` and checks the `GENERATED-*` file beside it.
 - Outside revenant: `add_requires("revenant@combine")`, which compiles the module against
   `revenant@swift-runtime` with the runtime's compiler and flags.
 
 ### Changing the code
 
-Work in a clone of OpenCombine at the pinned commit with the series applied
-(`git am packages/c/combine/patches/*.patch`), commit, and regenerate the
-series with `git format-patch --zero-commit --no-renames` from the pinned
-commit. Put the new `sha256` of each file in the recipe's `patches` list. A
-change to a gyb template is followed by its expansion with the `gyb.py` of
-`revenant@swift`, never another one. Why a change is made goes in the patch's
-message.
+Work on the `patched/2026.10.19` branch of a clone of `revenant-ios/OpenCombine`, and commit
+there. Then point the recipe at the new head: the commit in its archive URL and the `sha256`
+of that archive in `add_versions`. A change to a gyb template is followed by its expansion
+with the `gyb.py` of `revenant@swift`, never another one. Why a change is made goes in the
+commit message.
 
 ## 4. Conventions
 
@@ -98,7 +96,7 @@ message.
 ## 5. Traps
 
 - A Swift `private` declaration's mangled name depends on the name of its file.
-  A patch that moves declarations between files changes symbols; keep a file's
+  A commit that moves declarations between files changes symbols; keep a file's
   name when its declarations stay.
 
 ## 6. Upstream
@@ -108,5 +106,5 @@ commit, move the pin in the recipe, rebuild the series on it and check the
 targets and the tests. Do not re-add public product branding beyond what the
 MIT license requires (the copyright notice in `docs/reference/combine/third-party.md`).
 
-[toolchain]: https://github.com/kern0x1b/revenant/tree/main/toolchain
-[SwiftUI]: https://github.com/kern0x1b/revenant/tree/main/frameworks/SwiftUI
+[toolchain]: https://github.com/revenant-ios/revenant/tree/main/toolchain
+[SwiftUI]: https://github.com/revenant-ios/revenant/tree/main/frameworks/SwiftUI

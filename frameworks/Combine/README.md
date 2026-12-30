@@ -2,27 +2,34 @@
 
 **Combine for the platforms Apple's framework never reached: one `import Combine`, down to iOS 6, armv7.**
 
-Combine is [OpenCombine], a source-level reimplementation of Apple's [Combine] framework, patched to vend a single module named `Combine`. Code written against the system framework (`ObservableObject`, `@Published`, publishers, subjects, schedulers, `Timer.publish`) builds and runs unchanged on legacy iOS (tested on iOS 6.1.3, armv7). It is the reactive layer under [SwiftUI](../SwiftUI) in the legacy-iOS work of the [toolchain](../../toolchain). Combine is not a fork: the code is OpenCombine's, pinned at one upstream commit, and what is ours is the patch series in `packages/c/combine/patches/`, applied by the `revenant@combine` recipe.
+Combine is [OpenCombine], a source-level reimplementation of Apple's [Combine] framework, patched to vend a single module named `Combine`. Code written against the system framework (`ObservableObject`, `@Published`, publishers, subjects, schedulers, `Timer.publish`) builds and runs unchanged on legacy iOS (tested on iOS 6.1.3, armv7). It is the reactive layer under [SwiftUI](../SwiftUI) in the legacy-iOS work of the [toolchain](https://github.com/revenant-ios/toolchain). Combine is not a fork: the code is OpenCombine's, built on one upstream commit, and what is ours is the series of commits on the `patched/2026.10.19` branch of `revenant-ios/OpenCombine`, which the `revenant@combine` recipe pins.
 
 ## Build and test
 
 From the top of revenant:
 
 ```bash
-./xmakew f -P . -p iphoneos -a armv7
-./xmakew build -P . CombineTests
-./xmakew test -P . CombineGenerated
+xmake f -P . -p iphoneos -a armv7
+xmake build -P . CombineTests
+xmake test -P . CombineGenerated
 ```
 
 The C helper's locks and the link of a program that names no Combine archive are checked on their own, in the component's configuration:
 
 ```bash
-./xmakew f -P . -p iphoneos -a armv7 --component=Combine -y
-./xmakew build -P . CombineHelpersTests
-./xmakew test -P . 'CombineHelpers/*'
+xmake f -P . -p iphoneos -a armv7 --component=Combine -y
+xmake build -P . CombineHelpersTests
+xmake test -P . 'CombineHelpers/*'
 ```
 
 The build, the emulator and device runs, the gyb check and the helper checks are in [build and test](../../docs/guides/combine/build-and-test.md). The folder's layout is in the [contributor guide](../../docs/guides/combine/contributing.md), and every document is in [the index](../../docs/README.md).
+
+## tools/
+
+- `tools/discover.lua`: reads OpenCombine's `test(...)`/`test("name", .../async)` and `#if`/`#available` lines out of `tests/`
+  and writes the `main.swift` that runs them, honouring `tests/data/skip.txt`; called from `CombineGenerated`'s `on_load`.
+- `tools/helpers.lua`: builds `COpenCombineHelpers.cpp` and runs a Swift program against it on the host, failing if a line
+  starts with `FAIL`; called from `CombineHelpersTests`'s test.
 
 ## License
 

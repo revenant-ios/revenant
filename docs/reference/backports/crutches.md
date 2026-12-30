@@ -1,7 +1,7 @@
 # Crutches: the stand-ins of the Backports lowering
 
 The work that stands in for native behaviour on the Backports lowering, with what each stand-in does, the limit that comes with it, and
-what would remove it. The entry numbers (C2 to C57) are stable references used by other pages; a removed stand-in has no entry.
+what would remove it. The entry numbers (C2 to C60) are stable references used by other pages; a removed stand-in has no entry.
 
 Each entry has the same parts. **Stands in for** names the API. **Behavior** and **Gaps** describe what the code does and where it differs
 from the release. **Checked** names the test that exercises it, and says where the check is only against macOS or only against the
@@ -39,7 +39,7 @@ No test in the tree covers the iOS 6 device path of an entry unless its Checked 
 
 - Stands in for: a compile-time check of the members of `NSDateInterval`. The class keeps its class-level guard by design (the guard table
   records it as a weak import), so the IMPLEMENTED probe refers to it through an `id` receiver. `NSURLComponents` has no guard: its alias
-  exports the class (`toolchain/modules/apple/flat_classes.lua`, the `EXPORTED` list), and the apple-ios rule links every binary against the
+  exports the class (`toolchain:modules/revenant/apple/flat_classes.lua`, the `EXPORTED` list), and the apple-ios rule links every binary against the
   flat-class stubs, so its reference is strong.
 - Checked: the rest of the probe checks typed receivers and the lowered headers at armv7 iOS 6.0.
 - Removal: the export dependency for `NSDateInterval` (a Backports library that exports it, linked into the runtime); the probe then returns to
@@ -211,7 +211,7 @@ No test in the tree covers the iOS 6 device path of an entry unless its Checked 
   (`io_proc_timeline_after`) and adds them to `underruns` in the IO proc registration. The count is printed as `underruns=` on the existing
   `[coreaudio-device] io-proc` lines, next to `callbacks=`.
 - Gaps: the missed buffers are not replayed, so the guest hears them as a gap; the count is in the log, not returned to the guest.
-- Checked: `emulator/tests/unit/io_proc_timeline_test.cpp`: delayed callbacks record underruns, every grid point is either played or an underrun,
+- Checked: the emulator's `tests/unit/io_proc_timeline_test.cpp`: delayed callbacks record underruns, every grid point is either played or an underrun,
   and the negative control shows the old schedule drifting off the grid. No test reads the log field back.
 - Removal: delivering the due buffers to catch up, or a guest-visible count.
 
@@ -345,11 +345,11 @@ that are not text.
 - Why: Tesseract is built with `-DOPENMP_BUILD=OFF`, Leptonica without its codecs, and the TIFF probe is answered in the build
   (`LEPT_TIFF_RESULT`, `LEPT_TIFF_COMPILE_SUCCESS`, `packages/t/tesseract/xmake.lua`). Tesseract finds NEON at run time only through `getauxval`
   or `elf_aux_info`, which Darwin lacks, so the compiled NEON matrix path is not selected by default.
-  `packages/t/tesseract/patches/5.5.3-apple-neon-sysctl.patch` reads `hw.optional.neon` on Apple ARM instead.
+  The package pins a commit of the `revenant-ios/tesseract` fork (`packages/t/tesseract/xmake.lua`), whose commit reads `hw.optional.neon` on Apple ARM instead.
 - Behavior: Tesseract runs on one of the two A5 cores. Leptonica prints `pixReadMemTiff`, `bmfCreate` and `changeFormatForMissingLib` on stderr;
   none changes a result. With the patch the NEON path is selected (`dotproduct neon`), and the text is unchanged.
 - Removal: an OpenMP build of Tesseract for iOS, which lets the LSTM use both cores, or a Tesseract release that reads `hw.optional.neon` on Darwin,
-  which drops the patch.
+  which drops the fork's commit.
 
 ### C36. The recognition time stands in for Vision's latency on the device
 
@@ -372,6 +372,44 @@ that are not text.
 - Behavior: the format warnings stay warnings on armv7. Swift `-warnings-as-errors` is unchanged. The `LegacyComponents` target still fails on a
   different error, `UIActivityIndicatorViewStyleMedium` (iOS 13), which this entry does not cover.
 - Removal: a source change that passes `-Wformat` on armv7, or a decision to keep `-Werror` strict for these targets.
+
+## Metal and Metal Performance Shaders
+
+### C58. air2cpu is a CPU route for Metal kernels air2es cannot translate
+
+- Stands in for: a GPU dispatch for a compute kernel air2es's translator refuses. `frameworks/Backports/src/Metal/MTLComputePipeline8.m` resolves
+  `air2cpu_kernels` via `dlsym(RTLD_DEFAULT, "air2cpu_kernels")`; `MTLComputeCommandEncoder8.m`'s `revenantRunGroup:atGroup:atGroupPosition:threads:`
+  runs each kernel instance on a CPU thread, with a barrier per group (`revenantRunGroups:threadsPerThreadgroup:grid:` dispatches the groups). A
+  kernel air2es does translate reaches the GPU through the GL route (a render pass) instead; only a refused kernel takes this route.
+- Gaps: air2es lowers no kernel of Telegram's iOS corpus today — all 19 kernels in the Telegram-iOS 13.0.0 sources are refused (`metal_corpus.lua`),
+  by an argument air2es does not read, a width other than a texture, a local of a type it does not hold, or an intrinsic it has no rule for
+  (`air.read_texture_2d.v4f16`, `air.fwidth.f32`, `air.dot.v2f16` and others). `compute_main` of the Mac library translates to a 14,597-line GLSL ES
+  fragment and passes `air2es_check.lua` and glslangValidator (13 of 13 functions of the Mac library), but has not run on a device, and whether a
+  real Telegram build puts it in the air2cpu table is not known.
+- Checked: on a jailbroken iPhone4,1 running iOS 6.1.3, the translated GL route runs `k_ok`, `k_local` and `k_ult` (10 of 10 checks pass); `k_cube`
+  is refused by name, so the air2cpu route is not exercised by this check. Each pipeline logs once when a kernel first takes the air2cpu route, so
+  the route is not silent.
+- Removal: air2es needs to translate the kernels air2cpu currently serves, and the translated route needs to run on a jailbroken iOS 6 device (not
+  only through `air2es_check.lua`); then the `air2cpu_kernels` lookup, the rendezvous and the thread pool can go. Whether to invest in that is the
+  owner's call.
+
+### C59. The MPS CPU route carries images the GPU route's format does not
+
+- Stands in for: a GPU convolution pass for an image format `MPSImageConvolution`'s GPU path does not take. `frameworks/Backports/src/MetalPerformanceShaders/MPSImageConvolution13.m`'s
+  `RevenantMPSConvolveRegion` falls through to a CPU loop when `RevenantMPSConvolveOnGPU` declines; `MPSImageElements10.m`'s `MPSImageLaplacian`
+  reaches the same seam.
+- Gaps: the GPU pass takes only single-slice, 4-channel RGBA8 images; RGBA32F, RGBA16F, multi-slice (more than 4 channels), and single- or
+  two-channel images all fall to the CPU loop, which (by reading the code) convolves channel 0 only. On the device, `getBytes` on an RGBA32F
+  texture is refused by name ("OpenGL ES 2.0 reads only 8-bit channels back"); the CPU route's readback helper then returns a zeroed buffer, so a
+  float32 call computes over zeros before reaching that refusal. RGBA16F was not measured, and the iOS 6.1.3 GLES guide lists no
+  `EXT_color_buffer_float` for the SGX543, so float32 is not renderable either way.
+- Checked: on a jailbroken iPhone4,1, the GPU route passes 9 of 9 checks for RGBA8 (`MPSConvolveProbe`), with no CPU-route line in that run. Each
+  CPU-route call logs by name that it took the CPU route because the GPU route takes only single-slice 4-channel RGBA8, so the fallback is not
+  silent. The CPU loop's channel-0-only behavior and the RGBA16F path are not measured on the device.
+- Removal: a working GLES readback and render target for the wider formats (RGBA16F needs `EXT_color_buffer_half_float`, which the guide lists for
+  SGX543 but which is not measured on the device). With those, the GPU route can take the formats the CPU loop now serves. Whether float MPS
+  images must work on iOS 6 is the owner's decision. Separately, the GPU route's shader cache is keyed by shader text and never evicted, so an app
+  that creates many distinct kernels keeps all their programs; this is the same entry's other limit, not removed by the above.
 
 ## WebKit find
 
@@ -525,8 +563,8 @@ The find backport stands in for the find of WebKit behind `UIFindInteraction` (i
 
 ### C47. `UIKeyboardAppearanceLight` is the Default appearance on iOS 6
 
-- Stands in for: `UIKeyboardAppearanceLight`, which the SDK declares as value 2 for iOS 7. The lowered header in `toolchain/modules/apple/lowered.lua`
-  (lines 131 to 137) declares it `UIKeyboardAppearanceLight API_AVAILABLE(ios(6.0)) = UIKeyboardAppearanceDefault`, so the value is 0. On iOS 6 the
+- Stands in for: `UIKeyboardAppearanceLight`, which the SDK declares as value 2 for iOS 7. The lowered header rule for it in `frameworks/Backports/modules/revenant/apple/lowered.lua`
+  (the rule at line 131) replaces its declaration with `UIKeyboardAppearanceLight = UIKeyboardAppearanceDefault,`, so the value is 0. On iOS 6 the
   keyboard has one light appearance, Default, and one dark one, Alert (value 1, the same as Dark).
 - Gaps: the light and default appearances are one value on iOS 6, so an app cannot tell them apart there, and nothing else changes.
 - Checked: the iOS 27.2 SDK header `UIKit.framework/Headers/UITextInputTraits.h` declares the three values and the alias of Alert to Dark. The enum
@@ -624,20 +662,40 @@ The find backport stands in for the find of WebKit behind `UIFindInteraction` (i
 - Removal: a way to make `drawImage:` write working-space values (a named linear colour space, or an output of none that CoreImage honours under a
   default working space), or a Metal texture that CoreImage reads and writes directly; iOS 6 offers neither.
 
+## Text layout
+
+### C60. A UIFont's CTFont slot is swapped in place for a cascade iOS 6 has no setter for
+
+- Stands in for: giving a `UIFont` a glyph-fallback cascade ending in `LastResort`, which the SDK offers through API iOS 6 does not have.
+  `frameworks/Backports/src/UIKit/UIFont+Cascade6.m`'s `revenant_cascaded_font` replaces, after each UIKit font creator (`+fontWithName:size:`,
+  `+systemFontOfSize:`, `+boldSystemFontOfSize:`, `+italicSystemFontOfSize:`, `-fontWithSize:`), the `CTFont` the returned font holds with a
+  cascaded copy, by writing a pointer at offset `0x30` of the object; `revenant_slot_is_known_layout` gates the write.
+- Gaps: on iOS 6 a `UIFont` is a `UICFFont`, not a `CTFont`, and nothing declared sets the `CTFont` it holds — the swap writes into private storage
+  with no published API behind it. The write only happens when the object's layout matches what was measured (class exactly `UICFFont`,
+  `class_getInstanceSize` 4, `malloc_size` 64, the slot at offset `0x30` equal to `-ctFontRef`); for any other layout nothing is written and the
+  font is left as the system made it, so it falls back to walking the font database as on stock 6.1.3.
+- Checked: in the emulator, with the firmware's own UIKit and GraphicsServices, the layout facts above hold; with the swap, 1000 `UIFont`s of new
+  sizes grow the heap by only the UIKit font cache, and a second pass over the same sizes grows nothing. The same facts have not been read on a
+  jailbroken iOS 6 device — a phone run checked the address space, not the object layout.
+- Removal: shadow `CTTypesetterCreateWithAttributedString` (and `...AndOptions`, `CTFramesetterCreateWith...`, `CTLineCreateWithAttributedString`)
+  so a font run reaches CoreText as a cascaded `CTFont` regardless of whether the run holds a `CTFont` or a `UIFont`. That changes what a reader of
+  the run attributes finds, so whichever consumer reads run attributes needs checking first; then the slot write can go.
+
 ## Foundation
 
 ### C48. The download status is Current or NotDownloaded from `NSURLUbiquitousItemIsDownloadedKey`
 
 - Stands in for: `URLResourceValues.ubiquitousItemDownloadingStatus` and `NSURLUbiquitousItemDownloadingStatusKey`, which iOS 7 introduced. The
-  Foundation overlay getter in `toolchain/modules/apple/lowered.lua` returns the status through `NSURLUbiquitousItemDownloadingStatusKey` inside an
+  Foundation overlay getter in `frameworks/Backports/modules/revenant/apple/lowered.lua` returns the status through `NSURLUbiquitousItemDownloadingStatusKey` inside an
   `#available(iOS 7.0)` branch, and otherwise reads `NSURLUbiquitousItemIsDownloadedKey` (iOS 5 to 7, deprecated in the SDK as equal to Current):
   `.current` when the item is downloaded, `.notDownloaded` when it is not, and nil when the key is absent. The fallback builds those two values from the
   status names rather than naming the constants: iOS 6 does not export them, and the backport defines them with the same string values
   (`frameworks/Backports/src/Foundation/NSURL+UbiquitousItemTransfer.m`).
-- Binding: iOS 6.0 and 6.1.3 do not have `NSURLUbiquitousItemDownloadingStatusKey`; no image in either dyld shared cache exports it. The header keeps
-  it at iOS 7.0, so the import binds weakly and is NULL on iOS 6. Lowering it to iOS 6.0 would make the import strong and stop the image from loading on
-  iOS 6. Foundation exports `NSURLUbiquitousItemIsDownloadedKey` on both releases, so it binds strongly; the header lowers its iOS 7 deprecation to
-  iOS 5.0.
+- Binding: iOS 6.0 and 6.1.3 do not have `NSURLUbiquitousItemDownloadingStatusKey`; no image in either dyld shared cache exports it. The lowering
+  adds `__attribute__((weak_import))` to its declaration (`weakify` in `frameworks/Backports/modules/revenant/apple/lowered.lua`), so the import binds weakly and
+  is NULL on iOS 6. Lowering it to iOS 6.0 would make the import strong and stop the image from loading on iOS 6. Foundation exports
+  `NSURLUbiquitousItemIsDownloadedKey` on both releases, so it binds strongly; the lowering drops the SDK's deprecation annotation from its declaration.
+  `frameworks/Backports/tests/lowered_import_test.lua` checks both bindings.
 - Gaps: `.downloaded`, a local copy that is not the newest version, is never returned, because iOS 6 does not report it. Downloading, uploading and
   their errors are not mapped. The deprecated key is only as exact as iOS 6 is.
 - Checked: the getter text was compiled against stand-in types at an iOS 7 target; the Swift overlay itself was not typechecked for iOS 6. The 6.1.3

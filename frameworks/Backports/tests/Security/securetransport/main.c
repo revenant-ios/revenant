@@ -239,6 +239,9 @@ int main(int argc, char **argv)
     size_t received = 0;
     check(SSLRead(client, buffer, sizeof buffer, &received), "SSLRead");
     printf("client received %.*s\n", (int)received, buffer);
+    size_t buffered = 12345;
+    check(SSLGetBufferedReadSize(client, &buffered), "SSLGetBufferedReadSize");
+    printf("buffered read size %zu\n", buffered);
     SSLClose(client);
     SSLDisposeContext(client);
     close(descriptor);

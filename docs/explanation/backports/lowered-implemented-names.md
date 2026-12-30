@@ -1,10 +1,10 @@
 # What the lowering takes as implemented
 
 The lowering removes the availability of an SDK declaration only for a name that Backports implement. A name that is
-missing from `frameworks/Backports/tools/lowered-members.txt` keeps its SDK availability, so a use of it fails to compile
+missing from `frameworks/Backports/modules/revenant/apple/lowering/lowered-members.txt` keeps its SDK availability, so a use of it fails to compile
 at the iOS 6 floor, even when `frameworks/Backports/src/` implements it.
 
-`lowered-members.txt` is read by `toolchain/modules/apple/lowered.lua`. The `MEMBERS` table in that file names exact
+`lowered-members.txt` is read by `frameworks/Backports/modules/revenant/apple/lowered.lua`. The `MEMBERS` table in that file names exact
 header text to change for C functions, which have no inventory entry.
 
 ## Marked C names
@@ -81,7 +81,7 @@ Some Swift members of the SDK exist only in its `.swiftinterface` files. Two of 
 - The `Notification.Name` members of AVFoundation are declared in the SDK's `AVFoundation.swiftinterface`. The `swift-runtime`
   package copies those extensions into the AVFoundation overlay, so a new SDK brings its names without a change here.
 - The `attachments` of `CMSampleBuffer`, `CMBlockBuffer` and `CVBuffer` (`CMAttachmentBearerProtocol`) are written in
-  `toolchain/src/swift-runtime/overlay/CoreMedia/CMAttachmentBearer.swift`, over the CoreMedia attachment functions that exist
+  `toolchain:src/swift-runtime/overlay/CoreMedia/CMAttachmentBearer.swift`, over the CoreMedia attachment functions that exist
   since iOS 4. `propagated` and `nonPropagated` are the two modes of `CMCopyDictionaryOfAttachments`, which returns only the
   attachments of the mode it is asked for.
 
@@ -145,7 +145,7 @@ links the framework and not the archive. The `swift_backports_tests` `linkname` 
 A backport of a name that the release already exports would replace the release's own. Two lists answer whether a name is
 exported, and neither needs source in `src/`:
 
-- A class member that the release implements and the SDK marks later is in `frameworks/Backports/tools/device-members.txt`,
+- A class member that the release implements and the SDK marks later is in `frameworks/Backports/modules/revenant/apple/lowering/device-members.txt`,
   which `frameworks/Backports/tools/device_members.lua` writes from the release's dyld inventory. The reader in
   `lowered.lua` (`device_members_in`) reads `API_AVAILABLE`, `__IPHONE_x_y`, `NS_AVAILABLE(x_y, z_w)` and `NS_AVAILABLE_IOS(z_w)`.
 - A C function has no inventory entry, so a record in `MEMBERS` of `lowered.lua` names the exact header text to change. For
@@ -195,12 +195,12 @@ Backports implement loses the macro.
 
 ## Enumerations the SDK does not freeze
 
-The overlays mark the enumerations that the SDK does not freeze with `@nonexhaustive`. `toolchain/tests/addon/overlay_enums_test.lua`
+The overlays mark the enumerations that the SDK does not freeze with `@nonexhaustive`. `toolchain:tests/addon/overlay_enums_test.lua`
 finds them by comparing each overlay module with the SDK's through `swift-api-digester`, and compiles a client of each.
 
 The type checker honours `@nonexhaustive`, but SIL generation decides whether a `default` is reachable, so a `default` after every
 case still draws a diagnostic there. Until the compiler honours the attribute, `PresentationIntent.Kind` in
-`toolchain/src/swift-runtime/overlay/Foundation/PresentationIntent.swift` has one more case, `_nonfrozen`, marked
+`toolchain:src/swift-runtime/overlay/Foundation/PresentationIntent.swift` has one more case, `_nonfrozen`, marked
 `@available(*, unavailable)`. No code can name it, and a `default` compiles without a diagnostic.
 
 ## Limit: a word that only a comment contains

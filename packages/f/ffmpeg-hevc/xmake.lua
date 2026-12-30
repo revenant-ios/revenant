@@ -10,8 +10,6 @@ package("ffmpeg-hevc")
     add_urls("https://github.com/FFmpeg/FFmpeg/archive/38b88335f99e76ed89ff3c93f877fdefce736c13.tar.gz")
     add_versions("8.1.2", "2ae7e42343cfffb811d15cfe98b6d005f082595fcdf034d30a4ff90cfed9f9c6")
 
-    includes(path.join(os.scriptdir(), "port", "digest.lua"))
-    add_configs("recipe", {description = "The digest of this recipe and of the module that names its package, so a changed build or package name is a different decoder.", default = ffmpeg_hevc_sources_digest, type = "string", readonly = true})
     add_configs("shared", {description = "The libraries are the shared pair a Backports library links dynamically, installed in a package of their own, so the library is replaceable as LGPL-2.1 requires.", default = true, type = "boolean", readonly = true})
 
     if is_plat("iphoneos") then
@@ -19,10 +17,10 @@ package("ffmpeg-hevc")
     end
 
     on_install("iphoneos", function (package)
-        local parallel = import("@addon.revenant.parallel", {anonymous = true})
-        local cmake = import("@addon.revenant.apple.cmake", {anonymous = true})
-        local shared = import("@addon.revenant.apple.shared_runtime", {anonymous = true})
-        local macho = import("@addon.revenant.apple.macho", {anonymous = true})
+        local parallel = import("@addon.toolchain.revenant.parallel", {anonymous = true})
+        local cmake = import("@addon.toolchain.revenant.apple.cmake", {anonymous = true})
+        local shared = import("@addon.toolchain.revenant.apple.shared_runtime", {anonymous = true})
+        local macho = import("@addon.toolchain.revenant.apple.macho", {anonymous = true})
         local chosen = cmake.toolchain(package)
         local deployment = chosen:config("deployment")
         local target = table.concat({"-target", package:arch() .. "-apple-ios" .. deployment, "-isysroot", chosen:config("sdkdir")}, " ")
@@ -50,7 +48,7 @@ package("ffmpeg-hevc")
             os.vrunv("make", {"-j" .. width}, {curdir = build, envs = envs})
         end)
         os.vrunv("make", {"install"}, {curdir = build, envs = envs})
-        import("@addon.revenant.apple.install", {anonymous = true}).finish(package, {
+        import("@addon.toolchain.revenant.apple.install", {anonymous = true}).finish(package, {
             licenses = "LICENSE.md", prune = {"lib/pkgconfig", "share", "bin"}})
         local held = {}
         for _, file in ipairs(os.files(path.join(package:installdir("lib"), "*.dylib"))) do
@@ -70,7 +68,7 @@ package("ffmpeg-hevc")
     end)
 
     on_test(function (package)
-        local shared = import("@addon.revenant.apple.shared_runtime", {anonymous = true})
+        local shared = import("@addon.toolchain.revenant.apple.shared_runtime", {anonymous = true})
         local name = shared.package_name("ffmpeg-hevc", shared.identity(package))
         for _, library in ipairs({"avcodec", "avutil"}) do
             assert(os.isfile(path.join(package:installdir("lib"), "lib" .. library .. ".dylib")), "lib" .. library .. ".dylib is not installed")

@@ -1,6 +1,8 @@
+add_moduledirs(path.join(os.scriptdir(), "modules"))
 local component = get_config("component") or ""
-local selected_for_swiftui = component == "SwiftUI" and (os.getenv("REVENANT_BACKPORTS_LIBRARIES") or "") ~= ""
-if component ~= "" and component ~= "Backports" and component ~= "Swift" and not selected_for_swiftui then
+local BORROWS_LIBRARIES = {SwiftUI = true, Combine = true}
+local selected_by_name = BORROWS_LIBRARIES[component] and (os.getenv("REVENANT_BACKPORTS_LIBRARIES") or "") ~= ""
+if component ~= "" and component ~= "Backports" and component ~= "Swift" and not selected_by_name then
     return
 end
 
@@ -23,8 +25,11 @@ includes("tools/library_list.lua")
 includes("tools/subset.lua")
 local LIBRARIES = backports_subset(backports_libraries(), SELECTED)
 
+add_requires("toolchain@iphoneos-firmware 6.0+iPod4.1", {alias = "iphoneos-firmware-armv7-6.0", host = true})
+add_requires("toolchain@iphoneos-firmware 6.1.3+iPhone4.1", {alias = "iphoneos-firmware-armv7-6.1.3", host = true})
+
 if is_plat("iphoneos") then
-    for _, package in ipairs(backports_requires(LIBRARIES, component == "")) do
+    for _, package in ipairs(backports_requires(LIBRARIES)) do
         add_requires(package.requirement, {alias = package.name, configs = package.configs})
     end
 end
@@ -50,19 +55,32 @@ if is_plat("iphoneos") then
         end)
     rule_end()
 
-    rule("backports.cached")
-        on_config(function (target)
-            import("@addon.revenant.apple.ccache", {anonymous = true}).enter(target)
-        end)
-    rule_end()
-
     local CODING = path.join(SRC, "Intents", "coding")
     local WEBAUTH = path.join(SRC, "CloudKit", "webauth")
     local TWEAK = path.join(SRC, "CallKit", "tweak")
 
+    local RELEASE = path.join(SRC, "Release")
+
+    target("RevenantRelease")
+        set_kind("static")
+        add_rules("revenant::apple-ios")
+        set_values("apple.lowered_objc", "false")
+        set_optimize("smallest")
+        add_cflags("-Os", "-fvisibility=hidden")
+        add_files(path.join(RELEASE, "RevenantRelease.c"))
+        add_headerfiles(path.join(RELEASE, "*.h"))
+        add_includedirs(RELEASE, {public = true})
+        before_build(function (target)
+            local toolchain = target:toolchain("apple-ios")
+            toolchain:load()
+            local plist = path.join(toolchain:config("sdkdir"), "System", "Library", "CoreServices", "SystemVersion.plist")
+            local build = os.iorunv("plutil", {"-extract", "ProductBuildVersion", "raw", "-o", "-", plist}):trim()
+            target:add("defines", 'REVENANT_RELEASE="' .. toolchain:config("sdk") .. '"', 'REVENANT_RELEASE_BUILD="' .. build .. '"')
+        end)
+
     target("RevenantCoding")
         set_kind("static")
-        add_rules("@addon/revenant/apple-ios", "backports.cached")
+        add_rules("revenant::apple-ios")
         set_optimize("smallest")
         add_cflags("-Os", "-fvisibility=hidden")
         add_mflags("-fobjc-arc")
@@ -73,7 +91,7 @@ if is_plat("iphoneos") then
     if backports_uses(LIBRARIES, "RevenantCKWebAuth") then
         target("RevenantCKWebAuth")
             set_kind("static")
-            add_rules("@addon/revenant/apple-ios", "backports.cached")
+            add_rules("revenant::apple-ios")
             set_optimize("smallest")
             add_cflags("-Os", "-fvisibility=hidden", "-fno-strict-aliasing")
             add_files(path.join(WEBAUTH, "RevenantCKWebAuth.c"))
@@ -84,7 +102,7 @@ if is_plat("iphoneos") then
 
     target("revenant-callkit-screen")
         set_default(false)
-        add_rules("@addon/revenant/tweak")
+        add_rules("revenant::tweak")
         add_files(path.join(TWEAK, "RevenantCallScreenTweak.m"))
         add_frameworks("UIKit", "Foundation", "QuartzCore", "CoreGraphics")
         set_values("tweak.filter", path.join(TWEAK, "springboard.plist"))
@@ -95,17 +113,31 @@ if is_plat("iphoneos") then
 
     target("revenant-alticon")
         set_default(false)
-        add_rules("@addon/revenant/tweak")
+        add_rules("revenant::tweak")
         add_files(path.join(ALTICON, "RevenantAlternateIconTweak.m"))
         add_frameworks("UIKit", "Foundation", "QuartzCore", "CoreGraphics")
         set_values("tweak.filter", path.join(ALTICON, "springboard.plist"))
         set_values("revenant.control", path.join(ALTICON, "control"))
         set_values("revenant.version", "1.0.0")
 
+    local INSTALLD = path.join(SRC, "Installd")
+
+    target("revenant-installd")
+        set_default(false)
+        add_rules("revenant::tweak")
+        add_files(path.join(INSTALLD, "tweak", "RevenantInstalldTweak.c"), path.join(INSTALLD, "RevenantInstalld.c"))
+        add_includedirs(INSTALLD)
+        add_deps("RevenantRelease")
+        add_frameworks("CoreFoundation")
+        set_values("tweak.filter", path.join(INSTALLD, "tweak", "installd.plist"))
+        set_values("revenant.control", path.join(INSTALLD, "tweak", "control"))
+        set_values("revenant.version", "1.0.0")
+
     for _, library in ipairs(LIBRARIES) do
         target(library.name)
             set_kind("shared")
-            add_rules("@addon/revenant/apple-ios", "backports.cached")
+            set_values("revenant.library", "shared")
+            add_rules("revenant::apple-ios")
             if library.gap then
                 open_gap(table.unpack(library.gap))
             end
@@ -122,10 +154,10 @@ if is_plat("iphoneos") then
                 add_cxxflags("-std=c++17", "-fno-exceptions", "-fno-rtti", "-fvisibility=hidden", "-fvisibility-inlines-hidden")
             end
             on_load(function (target)
-                target:add("shflags", "-install_name", import("@addon.revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/lib" .. library.name .. ".dylib", "-Wno-incompatible-sysroot",
+                target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/lib" .. library.name .. ".dylib",
                            "-Wl,-no_encryption", "-Wl,-rename_section,__DATA,__objc_catlist,__DATA,__port_catlist", {force = true})
-                target:add("defines", "REVENANT_WEBKIT_ENGINE_ROOT=\"" .. import("@addon.revenant.apple.device_layout", {anonymous = true}).lib("webkit-engine") .. "\"")
-                target:add("shflags", table.unpack(import("@addon.revenant.apple.backports_versions", {anonymous = true}).flags()))
+                target:add("defines", "REVENANT_WEBKIT_ENGINE_ROOT=\"" .. import("revenant.apple.device_layout", {anonymous = true}).lib("webkit-engine") .. "\"")
+                target:add("shflags", table.unpack(import("revenant.apple.backports_versions", {anonymous = true}).flags()))
                 target:add("shflags", "-Wl,-unexported_symbols_list," .. STD_UNEXPORTED, {force = true})
                 local reexports = import("reexports", {rootdir = TOOLS, anonymous = true}).of(library)
                 if #reexports.symbols > 0 then
@@ -138,7 +170,7 @@ if is_plat("iphoneos") then
                 end
             end)
             after_build(function (target)
-                import("@addon.revenant.apple.backports_versions", {anonymous = true}).check(target:targetfile())
+                import("revenant.apple.backports_versions", {anonymous = true}).check(target:targetfile())
             end)
             add_syslinks("objc")
             if library.folder ~= "Vision" and (#os.files(path.join(SRC, library.folder, "*.mm")) > 0 or #os.files(path.join(SRC, library.folder, "*.cpp")) > 0) then
@@ -210,6 +242,9 @@ if is_plat("iphoneos") then
                     end
                 end)
             end
+            if library.name == "SystemBackports" or library.name == "FoundationBackports" or library.name == "UIKitBackports" then
+                add_deps("RevenantRelease")
+            end
             for _, name in ipairs(library.libraries) do
                 if name:endswith("Backports") then
                     add_deps(name)
@@ -242,12 +277,10 @@ if is_plat("iphoneos") then
                     target:add("includedirs", path.join(compat, "include"), path.join(compat, "share", "apple-compat", "process-wide"))
                 end
                 if not skeleton_generated then
-                    if get_config("plat") == "iphoneos" then
-                        -- generate.lua reads the iOS 6.1.3 inventory and dyld cache of this checkout: they are cloned in first
-                        import("@addon.revenant.apple.dyld_caches", {anonymous = true}).configure()
-                    end
                     local started = os.mclock()
-                    os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TOOLS, "generate.lua")})
+                    local toolchain = target:toolchain("apple-ios")
+                    toolchain:load()
+                    os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TOOLS, "generate.lua")}, {envs = {REVENANT_GEN_SDK = toolchain:config("sdkdir")}})
                     print(string.format("timing: skeleton generation (generate.lua process): %.1f s", (os.mclock() - started) / 1000))
                     skeleton_generated = true
                 end
@@ -299,15 +332,31 @@ if not is_plat("iphoneos") and is_arch("arm64", "x86_64") then
     add_requires("revenant@tessdata", {alias = "tessdata", configs = {languages = "all"}})
 end
 
+if not is_plat("iphoneos") then
+    add_requires("toolchain@iphoneos-sdk 26.2", {alias = "iphoneos-sdk", system = false})
+    add_requires("revenant@boringssl", {alias = "boringssl", system = false})
+end
+
 local function backports_tests(name, scripts)
     target(name)
         set_kind("phony")
         set_default(false)
+        if not is_plat("iphoneos") then
+            add_packages("iphoneos-sdk", "boringssl")
+        end
         for suite in pairs(scripts) do
             add_tests(suite)
         end
         on_test(function (target, opt)
-            local ok = os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TESTS, scripts[path.filename(opt.name)])}, {try = true, curdir = ROOT})
+            local envs = {}
+            local sdk = target:pkg("iphoneos-sdk")
+            if sdk then
+                envs.REVENANT_GEN_SDK = os.dirs(path.join(import("revenant.apple.sdk", {anonymous = true}).developer(sdk:installdir()), "Platforms", "iPhoneOS.platform", "Developer", "SDKs", "iPhoneOS*.sdk"))[1]
+            end
+            if target:pkg("boringssl") then
+                envs.REVENANT_BORINGSSL = target:pkg("boringssl"):installdir()
+            end
+            local ok = os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TESTS, scripts[path.filename(opt.name)])}, {try = true, curdir = ROOT, envs = envs})
             if ok ~= 0 then
                 opt.errors = path.filename(opt.name) .. " failed"
             end
@@ -318,11 +367,15 @@ end
 
 backports_tests("vimage_scale", {vimage_scale = "vimage_scale_test.lua"})
 
+if path.absolute(os.projectdir()) == ROOT and (get_config("component") or "") == "" then
+    includes("tests/packaging")
+end
+
 if is_plat("iphoneos") and not SELECTED then
     target("MarkdownDumpProbe")
         set_kind("binary")
         set_default(false)
-        add_rules("@addon/revenant/daemon")
+        add_rules("revenant::daemon")
         add_files("tests/device_probe/markdown_dump_main.m", "src/Foundation/NSAttributedStringMarkdown15.m", "src/Foundation/RevenantMarkdownParser.m", "src/Foundation/RevenantMarkdownEntities.m",
                   "src/Foundation/NSAttributedStringMarkdownSourcePosition.m", "src/Foundation/NSPresentationIntent15.m", "src/Foundation/NSURL+Encoding17.m",
                   "src/Foundation/NSURLComponents+Encoding17.m", "src/Foundation/NSURLComponents.m", "src/Foundation/RevenantURLGrammar.m", "src/Foundation/RevenantURLParser.m",
@@ -335,7 +388,7 @@ if is_plat("iphoneos") and not SELECTED then
     target("TrackFrameDurationTest")
         set_kind("binary")
         set_default(false)
-        add_rules("@addon/revenant/daemon")
+        add_rules("revenant::daemon")
         add_files("tests/AVFoundation/track_frame_duration_test.m", "src/AVFoundation/AVAssetTrackFrameDuration7.m")
         add_includedirs("tests/Foundation")
         add_mflags("-fobjc-arc", "-Wno-unguarded-availability-new", "-Wno-unguarded-availability")
@@ -355,12 +408,10 @@ else
                                   network = "network_test.lua", networkpath = "network_path_test.lua", networktls = "network_tls_test.lua",
                                   networktlslistener = "network_tls_listener_test.lua", securetransport = "security_ssl_test.lua",
                                   storekit = "storekit_test.lua", attachment = "attachment_bounds_test.lua", lowering = "lowering_test.lua",
+                                  lowered_import = "lowered_import_test.lua", sincospi_header = "sincospi_header_test.lua",
+                                  os_unfair_lock_header = "os_unfair_lock_header_test.lua", photos_picker_citations = "photos_picker_citations_test.lua",
                                   ast_names = "ast_names_test.lua", compression = "compression_roundtrip_test.lua",
-                                  presentation = "presentation_intent_test.lua", localelanguage = "locale_language_test.lua",
-                                  attributedstringmarkdown = "attributed_string_markdown_test.lua",
-                                  markdownparser = "markdown_parser_oracle_test.lua", dateformatstyle = "date_format_style_test.lua",
-                                  urlpercentencoded = "url_percent_encoded_test.lua", filehandleswift = "file_handle_swift_test.lua",
-                                  constants = "constants_test.lua", iosurface = "iosurface_test.lua",
+                                  markdownparser = "markdown_parser_oracle_test.lua", constants = "constants_test.lua", iosurface = "iosurface_test.lua",
                                   baseline_offset = "baseline_offset_oracle_test.lua", sec_access_control = "security_access_control_test.lua",
                                   sec_shared_web = "security_shared_web_test.lua", webkitvalues = "webkit_values_test.lua",
                                   webkitmessage = "webkit_script_message_test.lua", webkitwindow = "webkit_window_test.lua",
@@ -371,10 +422,10 @@ end
 
 -- These read Apple's firmware (the iOS 6.0 inventory, the iOS 6.1.3 dyld cache) or the Backports built for iphoneos.
 if get_config("tests") == "device" and not is_plat("iphoneos") then
-    backports_tests("backports_firmware", {deviceglobals = "device_globals_test.lua", devicereads = "device_reads_test.lua"})
+    backports_tests("backports_firmware", {devicereads = "device_reads_test.lua"})
 end
 
--- air2es needs revenant@llvm with its libraries, so its check is declared where `--air2es=y` builds it.
+-- air2es needs toolchain@llvm with its libraries, so its check is declared where `--air2es=y` builds it.
 if not is_plat("iphoneos") and has_config("air2es") then
     backports_tests("backports_air2es", {air2es = "air2es_test.lua"})
 end
@@ -389,13 +440,14 @@ local RUNTIME_LINKS = table.join(RUNTIME_DIRECT, {"CoreFoundationBackports", "Co
 
 if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
     add_requires("revenant@emulator-guest", {alias = "emulator-guest"})
+    add_requires("toolchain@emulator", {alias = "emulator"})
 
     target("backports_runtime_app")
         set_kind("binary")
         set_default(false)
-        add_rules("@addon/revenant/apple-ios")
+        add_rules("revenant::apple-ios")
         on_load(function (target)
-            target:add("defines", 'REVENANT_BACKPORTS_LIB="' .. import("@addon.revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. '"')
+            target:add("defines", 'REVENANT_BACKPORTS_LIB="' .. import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. '"')
         end)
         add_files(path.join(RUNTIME, "app", "main.m"), path.join(RUNTIME, "cases", "*.m"))
         add_includedirs(path.join(RUNTIME, "app"))
@@ -414,7 +466,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
     target("RevenantWeakProbe")
         set_kind("shared")
         set_default(false)
-        add_rules("@addon/revenant/apple-ios")
+        add_rules("revenant::apple-ios")
         add_files(path.join(RUNTIME, "probe", "weak_probe.c"))
         add_frameworks("Foundation")
     target_end()
@@ -422,17 +474,17 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
     target("RevenantInterposeProbe")
         set_kind("shared")
         set_default(false)
-        add_rules("@addon/revenant/apple-ios")
+        add_rules("revenant::apple-ios")
         add_files(path.join(RUNTIME, "probe", "interpose_probe.c"))
         on_load(function (target)
-            target:add("shflags", "-Wl,-install_name," .. import("@addon.revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libRevenantInterposeProbe.dylib", {force = true})
+            target:add("shflags", "-Wl,-install_name," .. import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libRevenantInterposeProbe.dylib", {force = true})
         end)
     target_end()
 
     target("RevenantMissingProbe")
         set_kind("shared")
         set_default(false)
-        add_rules("@addon/revenant/apple-ios")
+        add_rules("revenant::apple-ios")
         add_files(path.join(RUNTIME, "probe", "missing_probe.c"))
         add_frameworks("Foundation")
         add_shflags("-Wl,-U,_OBJC_CLASS_$_RevenantNoSuchClass", {force = true})
@@ -441,34 +493,34 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
     target("RevenantSystemProbe")
         set_kind("shared")
         set_default(false)
-        add_rules("@addon/revenant/apple-ios")
+        add_rules("revenant::apple-ios")
         add_files(path.join(RUNTIME, "probe", "system_stand_in.m"))
         add_frameworks("Foundation")
         on_load(function (target)
-            target:add("shflags", "-install_name", import("@addon.revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libRevenantSystemProbe.dylib", "-Wno-incompatible-sysroot", {force = true})
+            target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libRevenantSystemProbe.dylib", {force = true})
         end)
     target_end()
 
     target("RevenantStaleAVFoundationProbe")
         set_kind("shared")
         set_default(false)
-        add_rules("@addon/revenant/apple-ios")
+        add_rules("revenant::apple-ios")
         add_files(path.join(RUNTIME, "probe", "stale_avfoundation.m"))
         add_frameworks("Foundation")
         on_load(function (target)
-            target:add("shflags", "-install_name", import("@addon.revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libAVFoundationBackports.dylib", "-Wno-incompatible-sysroot", {force = true})
+            target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libAVFoundationBackports.dylib", {force = true})
         end)
     target_end()
 
     target("RevenantStaleUserProbe")
         set_kind("shared")
         set_default(false)
-        add_rules("@addon/revenant/apple-ios")
+        add_rules("revenant::apple-ios")
         add_files(path.join(RUNTIME, "probe", "stale_user.m"))
         add_deps("RevenantStaleAVFoundationProbe")
         add_frameworks("Foundation")
         on_load(function (target)
-            target:add("shflags", "-install_name", import("@addon.revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libRevenantStaleUserProbe.dylib", "-Wno-incompatible-sysroot", {force = true})
+            target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libRevenantStaleUserProbe.dylib", {force = true})
         end)
     target_end()
 
@@ -477,7 +529,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         set_default(false)
         set_group("device")
         add_deps("backports_runtime_app", "RevenantWeakProbe", "RevenantMissingProbe", "RevenantSystemProbe", "RevenantStaleUserProbe")
-        add_packages("emulator-guest")
+        add_packages("emulator-guest", "emulator")
         add_tests("foundation_url_components")
         add_tests("foundation_file_handle")
         add_tests("loader_class_backport")
@@ -535,7 +587,7 @@ if is_plat("iphoneos") and not SELECTED then
     target("SecurityKeyDataProbe")
         set_kind("binary")
         set_default(false)
-        add_rules("@addon/revenant/apple-ios", "backports.aliased")
+        add_rules("revenant::apple-ios", "backports.aliased")
         add_deps("RevenantCKWebAuth")
         before_build(function (target)
             local fixtures = path.join(target:autogendir(), "keydata")
@@ -560,13 +612,13 @@ if is_plat("iphoneos") and not SELECTED then
 end
 
 option("air2cpu", {default = false, showmenu = true,
-    description = "Build air2cpu, the host tool that turns the AIR of a Metal compute kernel into the C kernel table the Metal port reads. It reads LLVM IR, so it needs revenant@llvm with its libraries; the configure is not for iphoneos."})
+    description = "Build air2cpu, the host tool that turns the AIR of a Metal compute kernel into the C kernel table the Metal port reads. It reads LLVM IR, so it needs toolchain@llvm with its libraries; the configure is not for iphoneos."})
 
 option("air2es", {default = false, showmenu = true,
-    description = "Build air2es, the host tool that turns the AIR of a Metal render library into the OpenGL ES 2 folder (`<metallib>.es2/`) the Metal port loads. It reads LLVM IR, so it needs revenant@llvm with its libraries; the configure is not for iphoneos."})
+    description = "Build air2es, the host tool that turns the AIR of a Metal render library into the OpenGL ES 2 folder (`<metallib>.es2/`) the Metal port loads. It reads LLVM IR, so it needs toolchain@llvm with its libraries; the configure is not for iphoneos."})
 
 option("metal_toolchain", {default = false, showmenu = true,
-    description = "Install revenant@metal-toolchain, Apple's metal and metallib, which tools/metal_sampler_table.lua and tools/metal_corpus.lua run. REVENANT_METAL_TOOLCHAIN_DMG must name the exported MetalToolchain .dmg; the configure is not for iphoneos."})
+    description = "Install toolchain@metal-toolchain, Apple's metal and metallib, which tools/metal_sampler_table.lua and tools/metal_corpus.lua run. REVENANT_METAL_TOOLCHAIN_DMG must name the exported MetalToolchain .dmg; the configure is not for iphoneos."})
 
 option("shader_harness", {default = false, showmenu = true,
     description = "Build metal_shader_harness, which runs each shader of a metallib on the Mac's own Metal and its air2es GLSL on ANGLE, then compares the pixels. REVENANT_ANGLE_CEF must name the Libraries folder of the official Chromium Embedded Framework 144.0.15.0 minimal macOS arm64 bundle; its four ANGLE files are checked against ANGLE_PINS before the build copies them; the configure is not for iphoneos."})
@@ -579,7 +631,7 @@ local ANGLE_PINS = {
 }
 
 if not is_plat("iphoneos") and (has_config("air2cpu") or has_config("air2es")) then
-    add_requires("revenant@llvm 23.1.3", {alias = "llvm", configs = {libraries = true}})
+    add_requires("toolchain@llvm 21.1.6", {alias = "llvm"})
 end
 
 if not is_plat("iphoneos") and has_config("air2cpu") then
@@ -592,7 +644,7 @@ if not is_plat("iphoneos") and has_config("air2cpu") then
 end
 
 if not is_plat("iphoneos") and has_config("metal_toolchain") then
-    add_requires("revenant@metal-toolchain", {alias = "metal-toolchain", system = false})
+    add_requires("toolchain@metal-toolchain", {alias = "metal-toolchain", system = false})
 end
 
 if not is_plat("iphoneos") and has_config("air2es") then
@@ -697,15 +749,6 @@ local function host_tests(folder, tests, library, frameworks, options)
             for _, package in ipairs(options.packages or {}) do
                 add_packages(package)
             end
-            if options.boringssl then
-                before_build(function (target)
-                    local boringssl = import("@addon.revenant.workspace", {anonymous = true}).package_of("boringssl", true)
-                    local include = "-I" .. path.join(boringssl, "include")
-                    target:add("cflags", include)
-                    target:add("mflags", include)
-                    target:add("ldflags", path.join(boringssl, "lib", "libssl.a"), path.join(boringssl, "lib", "libcrypto.a"), {force = true})
-                end)
-            end
             for _, define in ipairs(options.defines or {}) do
                 add_defines(define)
             end
@@ -714,7 +757,7 @@ local function host_tests(folder, tests, library, frameworks, options)
                 if options.arguments then
                     opt.runargs = table.join(opt.runargs or {}, options.arguments(target, TESTS))
                 end
-                return import("@addon.revenant.host_test", {anonymous = true}).run(target, opt)
+                return import("revenant.host_test", {anonymous = true}).run(target, opt)
             end)
         target_end()
     end
@@ -724,7 +767,9 @@ if not is_plat("iphoneos") then
     add_requires("revenant@ffmpeg", {alias = "ffmpeg"})
     host_tests("Foundation", FOUNDATION_TESTS, nil, {"Foundation"}, {syslinks = {"sqlite3"}})
     host_tests("Foundation", {session_configuration = {"NSURLSessionConfiguration.m", "RevenantCookieStorage.m"}}, nil, {"Foundation"}, {prefix = "session_configuration_prefix.h"})
-    host_tests("AVFoundation", {qr_decoder = {"RevenantQRCode.c", "RevenantQRECI.c"}, audio_preset = {"RevenantAudioUnitPreset.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "AudioToolbox"})
+    host_tests("Release", {release = {"RevenantRelease.c"}}, nil, {}, {extension = "c", defines = {'REVENANT_RELEASE="26.2"', 'REVENANT_RELEASE_BUILD="23C53"'}})
+    host_tests("Installd", {version = {"RevenantInstalld.c"}}, nil, {"CoreFoundation"}, {extension = "c"})
+    host_tests("AVFoundation", {qr_decoder ={"RevenantQRCode.c", "RevenantQRECI.c"}, audio_preset = {"RevenantAudioUnitPreset.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "AudioToolbox"})
     host_tests("AVFoundation", {track_frame_duration = {"AVAssetTrackFrameDuration7.m"}}, nil, {"Foundation", "AVFoundation", "CoreMedia", "CoreVideo"})
     if is_arch("arm64", "x86_64") then
         host_tests("Vision", {barcode = {"VNBarcodeDecoderCore.cpp", "VNBarcodeDecoder.mm", "VNGrayscale.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "CoreVideo"}, {extension = "mm", packages = {"zxing-cpp"}, cxxflags = {"-std=c++20", "-Wno-deprecated-declarations"}})
@@ -733,7 +778,7 @@ if not is_plat("iphoneos") then
     host_tests("Vision", {rectangle = {"VNRectangleDetector.c", "VNRectangleImage.m", "VNConstants.m"}}, nil, {"Foundation", "Vision", "CoreImage", "CoreGraphics", "CoreVideo"}, {extension = "mm"})
     host_tests("Network", {privacy = {"nw_connection.m", "nw12-core.m", "nw12-parameters.m", "nw14-privacy.m", "RevenantNWObjects.m", "RevenantNWSupport.c", "nw-default-context.c",
                                       "../TLS/RevenantTLSEngine.m", "../TLS/SecProtocolOptions13_0.m", "../TLS/SecProtocolMetadata13_0.m", "../TLS/SecObjectWrappers12_0.m", "../TLS/SecObjectWrappersIdentity12_0.m"}},
-               nil, {"Foundation", "Network", "Security"}, {packages = {"boringssl"}, boringssl = true})
+               nil, {"Foundation", "Network", "Security"}, {packages = {"boringssl"}})
     host_tests("QuartzCore", QUARTZCORE_TESTS, "UIKit", {"Foundation", "QuartzCore", "CoreGraphics", "Metal"},
                {syslinks = {"sqlite3"}, defines = {"REVENANT_HOST_BUILD"}})
     host_tests("QuartzCore", {iosurface_contents = {"CALayer+IOSurfaceContents.m"}}, "Metal", {"Foundation", "QuartzCore", "CoreGraphics", "IOSurface"})

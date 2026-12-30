@@ -1,25 +1,13 @@
 version = 1
 SPDX-PackageName = "revenant"
 SPDX-PackageSupplier = "kern0x1b"
-SPDX-PackageDownloadLocation = "https://github.com/kern0x1b/revenant"
+SPDX-PackageDownloadLocation = "https://github.com/revenant-ios/revenant"
 
 [[annotations]]
 path = "**"
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 kern0x1b"
 SPDX-License-Identifier = "MIT"
-
-[[annotations]]
-path = "emulator/**"
-precedence = "closest"
-SPDX-FileCopyrightText = "2026 kern0x1b"
-SPDX-License-Identifier = "MPL-2.0"
-
-[[annotations]]
-path = "docs/**/emulator/**"
-precedence = "closest"
-SPDX-FileCopyrightText = "2026 kern0x1b"
-SPDX-License-Identifier = "MPL-2.0"
 
 [[annotations]]
 path = "frameworks/Combine/**"
@@ -31,18 +19,6 @@ SPDX-License-Identifier = "MIT"
 path = "docs/reference/combine/third-party.md"
 precedence = "closest"
 SPDX-FileCopyrightText = ["2019 Sergej Jaskiewicz", "2026 kern0x1b"]
-SPDX-License-Identifier = "MIT"
-
-[[annotations]]
-path = "agent-skills/skills/xmake-*/**"
-precedence = "closest"
-SPDX-FileCopyrightText = ["xmake-io and the xmake-skills contributors", "2026 kern0x1b"]
-SPDX-License-Identifier = "Apache-2.0"
-
-[[annotations]]
-path = "agent-skills/skills/init/**"
-precedence = "closest"
-SPDX-FileCopyrightText = ["2026 Matt Pocock", "2026 kern0x1b"]
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
@@ -58,42 +34,6 @@ SPDX-FileCopyrightText = ["2023-2025 Kyle-Ye", "2026 kern0x1b"]
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
-path = "packages/w/webkit/patches/**"
-precedence = "closest"
-SPDX-FileCopyrightText = ["Apple Inc. and the WebKit contributors", "2006 Samuel Weinig", "2026 Igalia S.L.", "2026 kern0x1b"]
-SPDX-License-Identifier = "LGPL-2.1-or-later AND BSD-2-Clause"
-
-[[annotations]]
-path = "packages/w/webkit/patches/0019-WebGL-through-an-ANGLE-backend-on-EAGL.patch"
-precedence = "closest"
-SPDX-FileCopyrightText = ["2026 The ANGLE Project Authors", "Apple Inc. and the WebKit contributors", "2026 kern0x1b"]
-SPDX-License-Identifier = "BSD-3-Clause AND LGPL-2.1-or-later AND BSD-2-Clause"
-
-[[annotations]]
-path = "packages/d/dynarmic/patches/0001-Apply-the-emulator-s-dynarmic-arm64-backend.patch"
-precedence = "closest"
-SPDX-FileCopyrightText = ["2017 merryhime", "2026 kern0x1b"]
-SPDX-License-Identifier = "0BSD"
-
-[[annotations]]
-path = "packages/r/rules-swift/patches/**"
-precedence = "closest"
-SPDX-FileCopyrightText = ["2018 The Bazel Authors", "2026 kern0x1b"]
-SPDX-License-Identifier = "Apache-2.0"
-
-[[annotations]]
-path = "packages/a/apple-support/patches/**"
-precedence = "closest"
-SPDX-FileCopyrightText = ["2018 The Bazel Authors", "2026 kern0x1b"]
-SPDX-License-Identifier = "Apache-2.0"
-
-[[annotations]]
-path = "packages/r/rules-apple/patches/**"
-precedence = "closest"
-SPDX-FileCopyrightText = ["2018 The Bazel Authors", "2026 kern0x1b"]
-SPDX-License-Identifier = "Apache-2.0"
-
-[[annotations]]
 path = "frameworks/Backports/src/CoreML/proto/*.proto"
 precedence = "closest"
 SPDX-FileCopyrightText = "2017 Apple Inc."
@@ -104,15 +44,3 @@ path = "frameworks/Backports/src/CoreML/proto/LICENSE.txt"
 precedence = "closest"
 SPDX-FileCopyrightText = "2020-2023 Apple Inc."
 SPDX-License-Identifier = "BSD-3-Clause"
-
-[[annotations]]
-path = "frameworks/ReactNative/examples/paseo/packaging/brand/paseo-icon.png"
-precedence = "closest"
-SPDX-FileCopyrightText = "2025-present Mohamed Boudra"
-SPDX-License-Identifier = "Apache-2.0"
-
-[[annotations]]
-path = "frameworks/ReactNative/examples/paseo/overlay/node_modules/react-native-unistyles/**"
-precedence = "closest"
-SPDX-FileCopyrightText = ["Jan Szewczyk", "2026 kern0x1b"]
-SPDX-License-Identifier = "MIT"

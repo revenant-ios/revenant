@@ -1,21 +1,12 @@
 local DIR = path.absolute(os.scriptdir())
 
 package("webkit-device-tools")
-    set_homepage("https://github.com/kern0x1b/revenant/tree/main/frameworks/WebKit")
+    set_homepage("https://github.com/revenant-ios/revenant/tree/main/frameworks/WebKit")
     set_description("The probes the WebKit port measures the phone with, docs/reference/webkit/tools.md: revmem, revpid, revtouch and raise-memory-limit, built for the phone and signed with the entitlements each needs")
     set_license("MIT")
     set_policy("package.strict_compatibility", true)
 
-    local digests = {}
-    local inputs = table.join({path.join(os.scriptdir(), "xmake.lua")},
-                              os.files(path.join(os.scriptdir(), "*.c")), os.files(path.join(os.scriptdir(), "entitlements", "*.xml")))
-    table.sort(inputs)
-    for _, file in ipairs(inputs) do
-        table.insert(digests, path.filename(file) .. "=" .. hash.sha256(file))
-    end
-    add_configs("sources", {description = "The digest of this recipe and the tools' sources and entitlements, so a changed probe is a different package.", default = hash.strhash128(table.concat(digests, ";")), type = "string", readonly = true})
-
-    add_deps("revenant@ldid 2.1.5-procursus7+23.gaf86971", {alias = "ldid", host = true})
+    add_deps("toolchain@ldid 2.1.5-procursus7+23.gaf86971", {alias = "ldid", host = true})
 
     local TOOLS = {"revmem", "revpid", "revtouch", "raise-memory-limit"}
 
@@ -42,7 +33,7 @@ package("webkit-device-tools")
         end
         os.mkdir(package:installdir("licenses"))
         os.vcp(path.join(DIR, "..", "..", "LICENSE"), package:installdir("licenses"))
-        local signing = import("@addon.revenant.apple.signing", {anonymous = true})
+        local signing = import("revenant.apple.signing", {anonymous = true})
         local ldid = path.join(package:dep("ldid"):installdir(), "bin", "ldid")
         for _, tool in ipairs(TOOLS) do
             local entitlements = path.join(DIR, "entitlements", tool .. ".xml")

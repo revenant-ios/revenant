@@ -24,10 +24,9 @@ target("App")
 - `add_packages("backports")` binds the app to the libraries at link, by ordinal; the bindings are described in
   [the backports loading explanation](../../explanation/backports-loading.md).
 
-The `apple-ios` include adds `revenant@backports` on its own, with the default `FoundationBackports`, unless
-`REVENANT_BACKPORTS_LIBRARIES` is set or the project is configured with `--component=Backports`. The app's `libraries`
-config takes effect, and the default is not built as a second copy: the requirement may be declared before or after the
-include, and the project records one backports instance. With `UIKitBackports` selected, the wrapper build produces the
+The `apple-ios` include does not require the package: the application requires `revenant@backports` itself, as above. Its
+`libraries` config is the set the package builds, and the package recipe passes that set to the build as
+`REVENANT_BACKPORTS_LIBRARIES`; the config defaults to `FoundationBackports`. With `UIKitBackports` selected, the wrapper build produces the
 seven dylibs of its closure (`UIKitBackports`, `GraphicsBackports`, `CoreGraphicsBackports`, `IOSurfaceBackports`,
 `FoundationBackports`, `CoreFoundationBackports`, `SystemBackports`).
 
@@ -35,7 +34,7 @@ seven dylibs of its closure (`UIKitBackports`, `GraphicsBackports`, `CoreGraphic
 
 The subset rules are a host test, which needs no iOS SDK:
 
-    ./xmakew test -P . 'subset/*'
+    xmake test -P . 'subset/*'
 
 It checks the libraries and packages that `UIKitBackports` alone selects, the same two for `UserNotificationsUIBackports`
 with `UIKitBackports`, the target that `CloudKitBackports` alone needs, the full table's package list, and that an unknown

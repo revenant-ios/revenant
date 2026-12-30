@@ -20,15 +20,15 @@ iOS 6.0; `FetchDescriptor`'s predicate and sort order are `Foundation.Predicate`
 - The seven macros (`Model()` among them) are declared with the framework's own `@attached` roles and compile with no plugin, because
   `#externalMacro` is only resolved when a macro is used.
 - **The expansion is not written.** `SwiftDataMacros`, the host executable that `@Model` and the other macros expand through, is not in a
-  package of ours. It waits on `revenant@swift-syntax`, which will publish the host compiler and the swift-syntax build a plugin is compiled
-  against. A program that writes `@Model` needs that package.
+  package of ours. It is to be built against `revenant@swift-syntax` (`packages/s/swift-syntax`), which builds the SwiftSyntax modules for the
+  host. A program that writes `@Model` needs that plugin.
 - Eight rows wait on `Foundation.Predicate` and `Foundation.SortDescriptor` (listed in `Substrate.md`).
 
 ## Verifying the module
 
 `swift-data` is in no `LIBRARIES` list and no gate config, so the backports gate does not build it. No check in the tree verifies it.
 
-The module is built against a swift-runtime whose recipe digest must match the tree's; when the digest changes, the module has to be
+The module is built against a swift-runtime of the same pin as the tree's; when that runtime changes, the module has to be
 checked again against the runtime the tree produces.
 
 ## Where the module is wired

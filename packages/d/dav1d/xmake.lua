@@ -6,13 +6,13 @@ package("dav1d")
 
     add_urls("https://github.com/videolan/dav1d/archive/330e20672e85f9de1678dccd6957845898ef57a1.tar.gz")
     add_versions("1.5.0-23", "58f57e57a5b614484d8faf908eff09b5fa133026bd099cfda2664f19d7208e02")
-    add_deps("revenant@meson", {kind = "binary", host = true})
+    add_deps("toolchain@meson", {kind = "binary", host = true})
     add_deps("ninja", {kind = "binary", host = true})
     add_links("dav1d")
 
     on_install("iphoneos", function (package)
         import("package.tools.meson").install(package, {"-Denable_tools=false", "-Denable_tests=false",
             "-Denable_examples=false"})
-        import("@addon.revenant.apple.install", {anonymous = true}).finish(package, {
+        import("@addon.toolchain.revenant.apple.install", {anonymous = true}).finish(package, {
             licenses = "COPYING", prune = {"lib/pkgconfig", "share", "bin"}})
     end)

@@ -2,7 +2,7 @@
 
 `UIFeedbackGenerator` and its three subclasses (`UIImpactFeedbackGenerator`, `UINotificationFeedbackGenerator`,
 `UISelectionFeedbackGenerator`) are iOS 10 API. Their Swift members are lowered for an iOS 6 target
-(`frameworks/Backports/tools/lowered-members.txt` lists the classes), and their Objective-C implementations are in
+(`frameworks/Backports/modules/revenant/apple/lowering/lowered-members.txt` lists the classes), and their Objective-C implementations are in
 `frameworks/Backports/src/UIKit/`. iOS 6 has no Taptic Engine and no haptic engine: the shims vibrate through the
 vibrator the phone already has, and do nothing where it is absent.
 
@@ -40,7 +40,7 @@ location and call the plain method. An unknown impact style plays nothing.
 
 `expo-haptics` (`packages/e/expo-haptics`) calls `impactAsync` and `notificationAsync` on these generators, so an impact
 or notification vibrates and a selection does nothing. Its status and what it is missing are in
-[the React Native coverage table](../../react-native/coverage.md).
+[the React Native coverage table](https://github.com/revenant-ios/react-native/blob/main/docs/reference/react-native/coverage.md).
 
 ## Limits
 

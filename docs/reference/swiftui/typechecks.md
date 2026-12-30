@@ -1,7 +1,7 @@
 # Builder typechecks
 
 `frameworks/SwiftUI/tests/typechecks/` holds snippets the result builders must accept or refuse, each one a test of the
-`SwiftUITypeChecks` target: `./xmakew test -P . SwiftUITypeChecks/*` from the top of revenant, after the `SwiftUI`
+`SwiftUITypeChecks` target: `xmake test -P . SwiftUITypeChecks/*` from the top of revenant, after the `SwiftUI`
 target is built. A positive snippet passes when it compiles with nothing said; a negative one passes when the
 compiler refuses it and its first error names the reason the snippet exists. Each test's compiler output is in
 the target's autogen folder, `<name>.log`.
@@ -16,6 +16,10 @@ the target's autogen folder, `<name>.log`.
 | `tables-negative-widget-concrete` | `frameworks/SwiftUI/tests/typechecks/tables/negative-widget-concrete.swift` | `could not be inferred`: the same with a named widget type |
 | `tabs-positive` | `frameworks/SwiftUI/tests/typechecks/tabs/positive.swift` | compiles |
 | `tabs-negative` | `frameworks/SwiftUI/tests/typechecks/tabs/negative.swift` | `conform to specified type 'TabContent'` |
+| `geometry-positive` | `frameworks/SwiftUI/tests/typechecks/geometry/positive.swift` | compiles |
+| `hosting-positive` | `frameworks/SwiftUI/tests/typechecks/hosting/positive.swift` | compiles |
+| `combine-positive` | `frameworks/SwiftUI/tests/typechecks/combine/positive.swift` | compiles |
+| `combine-negative` | `frameworks/SwiftUI/tests/typechecks/combine/negative.swift` | `cannot find type 'AnyCancellable' in scope` |
 
 The widget-bundle tests guard the bundle against a bare `if`. To check that they catch a regression, add the mutant:
 

@@ -15,6 +15,16 @@ if is_plat("iphoneos") then
         add_requires("revenant@combine", {alias = "combine"})
     end
 
+    local foundation = (os.getenv("REVENANT_BACKPORTS_LIBRARIES") or "") == ""
+    if foundation then
+        add_requires("revenant@backports", {alias = "backports"})
+    end
+    local function foundation_packages()
+        if foundation then
+            add_packages("backports")
+        end
+    end
+
     local function weak_import_waiver()
         add_values("revenant.waive.weak-imports",
                    "every weak import is reached only behind #available or carried by the backports: the runtime's overlays built with availability checking on, Combine's run-loop timer tolerance, compiler-rt's version check")
@@ -37,9 +47,10 @@ if is_plat("iphoneos") then
     end
 
     local function demo_application(identifier, name, ...)
-        add_rules("@addon/revenant/app", "@addon/revenant/swift")
+        add_rules("revenant::app", "revenant::swift")
         add_deps("SwiftUI")
         add_packages("combine")
+        foundation_packages()
         add_files("examples/showcase/*.swift")
         add_deps("UIKitBackports", "CoreDataBackports")
         relink_after_backports()
@@ -53,9 +64,10 @@ if is_plat("iphoneos") then
     end
 
     local function probe_daemon(control, ...)
-        add_rules("@addon/revenant/daemon", "@addon/revenant/swift")
+        add_rules("revenant::daemon", "revenant::swift")
         add_deps("SwiftUI")
         add_packages("combine")
+        foundation_packages()
         add_files(...)
         add_deps("UIKitBackports", "CoreDataBackports")
         relink_after_backports()
@@ -68,8 +80,9 @@ if is_plat("iphoneos") then
 
     target("SwiftUI")
         set_kind("static")
-        add_rules("@addon/revenant/swift")
+        add_rules("revenant::swift")
         add_packages("combine", {public = true})
+        foundation_packages()
         set_optimize("fastest")
         add_files("src/*.swift")
         set_values("swift.cxx_interop", "off")
@@ -93,6 +106,8 @@ if is_plat("iphoneos") then
         if only and only ~= "" then
             add_values("app.plist", "SwiftUISnapshotOnly=" .. only)
         end
+
+    includes("examples/showcase/device")
 
     if component == "SwiftUIDemo" then
         return
@@ -121,7 +136,7 @@ if is_plat("iphoneos") then
         add_tests("maps-positive", {source = "tests/typechecks/maps/positive.swift"})
         add_tests("maps-negative", {source = "tests/typechecks/maps/negative.swift", rejected = "conform to 'View'"})
         on_test(function (target, opt)
-            local swift = import("@addon.revenant.apple.swift")
+            local swift = import("revenant.apple.swift")
             local module = target:dep("SwiftUI")
             local toolchain = module:toolchain("apple-ios")
             toolchain:load()

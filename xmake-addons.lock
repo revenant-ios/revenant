@@ -1,0 +1,20 @@
+{
+    __meta__ = {
+        version = "1.0"
+    },
+    toolchain = {
+        repo = {
+            branch = "main",
+            commit = "bc020208aea58ef73d5f1a3709f99d65dc5082d0",
+            url = "https://github.com/revenant-ios/toolchain.git"
+        },
+        version = "0e0c2ae8"
+    },
+    ["xmake-luals"] = {
+        repo = {
+            commit = "03564d0a12829965317ce34ada021518531b2e5b",
+            url = "https://github.com/gabriel-andreescu/xmake-luals.git"
+        },
+        version = "0.1.1"
+    }
+}

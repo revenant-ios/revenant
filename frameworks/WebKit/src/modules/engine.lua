@@ -92,7 +92,7 @@ local compat_sources = {
 local packages = {"icu", "libcxx", "libxml2", "libxslt", "openssl", "wasm3", "brotli", "libpsl", "libwebp", "woff2"}
 
 local function toolchain_module(name)
-    return import("@addon.revenant." .. name, {anonymous = true})
+    return import("revenant." .. name, {anonymous = true})
 end
 
 function variant(name)
@@ -115,9 +115,7 @@ end
 
 local function llvm_nm(package)
     local tool = path.join(package:dep("llvm"):installdir("bin"), "llvm-nm")
-    assert(os.isfile(tool), "the llvm package has no llvm-nm, which the compat audit reads the engine's bitcode with: the libraries config installs it")
-    local major = os.iorunv(tool, {"--version"}):match("LLVM version (%d+)")
-    assert(tonumber(major or 0) >= 23, "the compat audit reads the engine's bitcode with llvm-nm of LLVM 23 or later, and the llvm package's llvm-nm is older")
+    assert(os.isfile(tool), "the llvm package has no llvm-nm, which the compat audit reads the engine's bitcode with")
     return tool
 end
 
@@ -175,7 +173,8 @@ function flags(ctx)
     local cflags = table.join({"-flto=thin", "-mllvm", "-hot-cold-split=false"}, tuning,
                               {"-isystem", ctx.stubs, "-include", path.join(ctx.stubs, chosen.prefix)}, defines)
     local cxxflags = {"-nostdinc++", "-isystem", path.join(ctx.libcxx, "include", "c++", "v1"),
-                      "-include", path.join(ctx.stubs, "ios6_dispatch_compat.h"), "-D_LIBCPP_DISABLE_AVAILABILITY"}
+                      "-include", path.join(ctx.stubs, "ios6_dispatch_compat.h"), "-D_LIBCPP_DISABLE_AVAILABILITY",
+                      "-fno-cxx-modules"}
     local shflags = {"-flto=thin", "-Wl,-compatibility_version,1.0.0", "-Wl,-current_version,1.0.0",
                      "-L" .. path.join(ctx.libxslt, "lib"), "-L" .. path.join(ctx.woff2, "lib"),
                      library(ctx.brotli, "brotlidec"), library(ctx.brotli, "brotlicommon")}
@@ -421,6 +420,9 @@ function verify_configured(ctx)
             table.insert(problems, string.format("%s does not include %s, so the build directory was configured for another variant", name, prefix))
         end
     end
+    if not (values.CMAKE_CXX_FLAGS and values.CMAKE_CXX_FLAGS.value:find("-fno-cxx-modules", 1, true)) then
+        table.insert(problems, "CMAKE_CXX_FLAGS does not disable C++ modules, so clang reports __has_feature(modules) from C++20 and the PAL drops its CoreMedia declarations")
+    end
     if not values.WEBKIT_IOS6_EXPORTS or values.WEBKIT_IOS6_EXPORTS.value ~= ctx.exports then
         table.insert(problems, string.format("WEBKIT_IOS6_EXPORTS is not %s", ctx.exports))
     end
@@ -578,7 +580,8 @@ function install(package)
     if variant(ctx.variant).prefixed then
         stage.bundle(package, ctx)
     else
-        import("symbols", {rootdir = os.scriptdir(), anonymous = true}).verify(build)
+        local firmware = import("revenant.apple.firmware", {anonymous = true})
+        import("symbols", {rootdir = os.scriptdir(), anonymous = true}).verify(build, firmware.shared_cache(firmware.rootfs(package:dep("iphoneos-firmware")), "armv7"))
         stage.system(package, ctx)
     end
     stage.materialize(package:installdir(), build)

@@ -1,5 +1,5 @@
 local sdkfiles = import("sdk", {rootdir = os.scriptdir(), anonymous = true})
-local byteorder = import("@addon.revenant.byteorder", {anonymous = true})
+local byteorder = import("revenant.byteorder", {anonymous = true})
 
 local KEY_FILE = ".input-key"
 local ENVIRONMENT = {"REVENANT_GEN_SDK", "REVENANT_BACKPORTS_LIBRARIES"}
@@ -45,7 +45,7 @@ function compute(opt)
     local sdk = opt.sdk or sdkfiles.sdk_folder()
     local tools = opt.tools or path.join(root, "frameworks", "Backports", "tools")
     local src = opt.src or path.join(root, "frameworks", "Backports", "src")
-    local modules = opt.modules or path.join(root, "toolchain/modules")
+    local modules = opt.modules or import("revenant.data", {anonymous = true}).modules()
     local xmake = opt.xmake or path.join(root, "frameworks", "Backports", "xmake.lua")
     local inventory = opt.inventory
     local facts_key = opt.facts_key or sdkfiles.cache_key(sdk)

@@ -1,12 +1,10 @@
 package("network")
-    set_homepage("https://github.com/kern0x1b/revenant/tree/main/frameworks/Backports")
+    set_homepage("https://github.com/revenant-ios/revenant/tree/main/frameworks/Backports")
     set_description("The Network framework's Swift module as one dylib a port writes `import Network` for, built against the revenant@swift-runtime a port carries: the endpoints, the path monitor, and connections over TCP and UDP sockets; TLS is not yet backported")
     set_license("MIT")
     set_policy("package.strict_compatibility", true)
     add_configs("apple_sdk", {description = "The iPhoneOS SDK the generated project names: the one the consumer installed, so the package is not built against a second SDK.", type = "string"})
 
-    includes(path.join(os.scriptdir(), "port", "digest.lua"))
-    add_configs("sources", {description = "The digest of this recipe and the module's sources, so a changed declaration is a different package.", default = network_sources_digest, type = "string", readonly = true})
 
     add_configs("evolution", {description = "arm64 only: compile the path monitor of the module (NWPathMonitor, NWPath, NWInterface, NWEndpoint and the two IP address types) directly with swiftc and library evolution, against the swift-runtime built with it, and link libswiftNetwork.dylib on SystemConfiguration, so the symbols of the Network that a program compiled by the SDK's Swift binds to resolve (its enums and protocol requirements are resilient). Connections, listeners and the protocol options are not built, and no backports package is built.", default = false, type = "boolean"})
 
@@ -16,7 +14,7 @@ package("network")
         assert(not package:config("evolution") or package:is_arch("arm64"), "network with evolution is an arm64 guest build")
         package:add("deps", "revenant@swift-runtime", {alias = "swift-runtime", configs = {library_evolution = package:config("evolution") or nil}})
         if package:config("evolution") then
-            package:add("deps", "revenant@ld64", {alias = "ld64"})
+            package:add("deps", "toolchain@ld64", {alias = "ld64"})
             package:add("linkdirs", "lib")
         end
         package:add("links", "swiftNetwork")
@@ -25,7 +23,7 @@ package("network")
     on_install("iphoneos", function (package)
         local root = path.translate(path.join(package:scriptdir(), "..", "..", ".."))
         if package:config("evolution") then
-            local swift = import("@addon.revenant.apple.swift", {anonymous = true})
+            local swift = import("@addon.toolchain.revenant.apple.swift", {anonymous = true})
             local toolchain = assert(package:toolchains(), "network is built with the apple-ios toolchain")[1]
             toolchain:load()
             local runtime = assert(package:dep("swift-runtime"), "network is compiled against revenant@swift-runtime")
@@ -42,7 +40,7 @@ package("network")
             for _, name in ipairs(EVOLUTION_SOURCES) do
                 table.insert(sources, path.join(root, "frameworks", "Backports", "src", "Network", name .. ".swift"))
             end
-            local argv = swift.runtime_flags({architecture = package:arch(), deployment = "7.0", sdk = sdk, resources = resources, module = "Network"})
+            local argv = swift.runtime_flags({architecture = package:arch(), deployment = "7.0", availability = toolchain:config("availability"), sdk = sdk, resources = resources, module = "Network"})
             table.join2(argv, {"-swift-version", "5", "-parse-as-library", "-O", "-wmo", "-c", "-enable-library-evolution",
                                "-module-name", "Network", "-I", path.join(resources, "iphoneos"),
                                "-module-cache-path", path.join(objects, "modulecache"),
@@ -68,7 +66,7 @@ package("network")
             print("%s: libswiftNetwork.dylib is in %s", package:name(), package:installdir("lib"))
             return
         end
-        import("@addon.revenant.apple.wrapper", {anonymous = true}).install(package, {root = root,
+        import("@addon.toolchain.revenant.apple.wrapper", {anonymous = true}).install(package, {root = root,
             includes = {path.join(root, "frameworks", "Backports", "src", "Swift")}, targets = {"swiftNetwork"}, modules = true})
         local modules = path.join(package:installdir("lib"), "swift", "iphoneos")
         local clang = path.join(root, "frameworks", "Backports", "src", "Network", "RevenantNetworkC")

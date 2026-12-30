@@ -1,6 +1,6 @@
-local swift = import("@addon.revenant.apple.swift", {anonymous = true})
-local lowered = import("@addon.revenant.apple.lowered", {anonymous = true})
-local workspace = import("@addon.revenant.workspace", {anonymous = true})
+local swift = import("revenant.apple.swift", {anonymous = true})
+local lowered = import("@addon.toolchain.revenant.apple.lowered", {anonymous = true})
+local workspace = import("revenant.workspace", {anonymous = true})
 local backports = path.absolute(path.join(os.scriptdir(), ".."))
 local fixture = path.join(backports, "tests", "UniformTypeIdentifiers", "bridge.swift")
 local sources = path.join(backports, "src", "UniformTypeIdentifiers")
@@ -8,7 +8,7 @@ local sources = path.join(backports, "src", "UniformTypeIdentifiers")
 local function flags_for(module, runtime, sdk, vfs, include)
     local flags = swift.runtime_flags({architecture = "armv7", deployment = "6.0", sdk = sdk,
                                        resources = path.join(runtime, "lib", "swift"), module = module, optimize = "none"})
-    table.join2(flags, {"-vfsoverlay", vfs, "-Xcc", "-I" .. include, "-Xfrontend", "-application-availability-floor", "-Xfrontend", "15"})
+    table.join2(flags, {"-vfsoverlay", vfs, "-Xcc", "-I" .. include, "-availability-target-version", "26.2"})
     return flags
 end
 

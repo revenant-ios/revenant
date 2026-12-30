@@ -1,12 +1,10 @@
-local lowered = import("@addon.revenant.apple.lowered", {anonymous = true})
-local workspace = import("@addon.revenant.workspace", {anonymous = true})
+local lowered = import("@addon.toolchain.revenant.apple.lowered", {anonymous = true})
+local workspace = import("revenant.workspace", {anonymous = true})
 
 function main()
     local inventory = lowered.inventory_file()
-    if not os.isfile(inventory) then
-        raise("device_members: no iOS 6.0 inventory at %s; the release's dyld cache inventory is read from the cache's dyld folder, read only", inventory)
-    end
     local set = lowered.device_members_of(workspace.sdk(), inventory)
-    io.writefile(lowered.device_members_file(), lowered.device_text(set))
-    print(lowered.device_members_file())
+    local file = path.join(lowered.lowering_folder(), "device-members.txt")
+    io.writefile(file, lowered.device_text(set))
+    print(file)
 end

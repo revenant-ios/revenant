@@ -1,10 +1,10 @@
 local TARGETS = {RevenantCoding = true, RevenantCKWebAuth = true}
 
 local PACKAGES = {
-    ["lzfse"] = {"revenant@lzfse lzfse-1.0"},
+    ["lzfse"] = {"toolchain@lzfse lzfse-1.0"},
     ["zlib"] = {"revenant@zlib v1.3.2"},
     ["lz4"] = {"revenant@lz4 v1.9.2"},
-    ["xz"] = {"revenant@xz v5.8.4"},
+    ["xz"] = {"toolchain@xz v5.8.4"},
     ["box2d"] = {"revenant@box2d 2.2.1"},
     ["micro-ecc"] = {"revenant@micro-ecc"},
     ["boringssl"] = {"revenant@boringssl"},
@@ -15,7 +15,7 @@ local PACKAGES = {
     ["tesseract"] = {"revenant@tesseract 5.5.3"},
     ["leptonica"] = {"revenant@leptonica 1.85.0"},
     ["tessdata"] = {"revenant@tessdata", {languages = "all"}},
-    ["libcxx"] = {"revenant@libcxx", whole = {packaged = true}},
+    ["libcxx"] = {"revenant@libcxx"},
     ["ffmpeg-hevc"] = {"revenant@ffmpeg-hevc"},
     ["apple-compat"] = {"revenant@apple-compat"},
     ["glslang"] = {"revenant@glslang"},
@@ -65,14 +65,14 @@ function backports_uses(rows, target)
     return false
 end
 
-function backports_requires(rows, whole)
+function backports_requires(rows)
     local out, seen = {}, {}
     for _, library in ipairs(rows) do
         for _, name in ipairs(library.archives) do
             if not backports_is_target(name) and not seen[name] then
                 local spec = PACKAGES[name] or raise("%s uses package %s, which subset.lua does not require", library.name, name)
                 seen[name] = true
-                table.insert(out, {name = name, requirement = spec[1], configs = whole and spec.whole or spec[2]})
+                table.insert(out, {name = name, requirement = spec[1], configs = spec[2]})
             end
         end
     end
