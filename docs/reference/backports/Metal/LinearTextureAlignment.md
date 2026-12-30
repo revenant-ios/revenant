@@ -18,7 +18,7 @@ The size in bytes of one texel of the pixel format, from the device's own format
 | RGBA16Float | 8 |
 | RGBA32Float | 16 |
 
-Every value is a power of two, which Telegram's `alignUp` requires. A pixel format the device cannot make a texture of
+Every value is a power of two, which the usual round-up by a mask requires. A pixel format the device cannot make a texture of
 (none, depth, stencil, compressed) raises `NSInvalidArgumentException`.
 
 The alignment is the texel size because the textures of this device are OpenGL ES 2.0 textures, not linear memory. Rows go in
@@ -46,11 +46,9 @@ device is one 2D image, so the slice must be 0 and the region's depth 1; anythin
 - A texture made over a buffer (`newTextureWithDescriptor:offset:bytesPerRow:` on an `MTLBuffer`) is refused with a log line and `nil`. The
   buffer's bytes are plain memory and ES 2.0 cannot map them as texture storage, so the alignment describes a texture this device cannot make.
 - `getBytes` reads 8-bit channels only; half and full float formats are refused with a log line.
-- Telegram's `DrawingMetalView.swift` uses the slice forms. `MetalImageView` and `AnimationCompression` use Metal only behind
-  `#available(iOS 12.0, *)`, which is false on iOS 6.
 
 ## Checks
 
-- `frameworks/Backports/tests/metal_lowering/main.swift`, run by `metal_lowering_test.lua`: Telegram's `alignUp` and a row size taken from
+- `frameworks/Backports/tests/metal_lowering/main.swift`, run by `metal_lowering_test.lua`: an `alignUp` helper and a row size taken from
   `minimumLinearTextureAlignment(for: .bgra8Unorm)` typecheck at armv7 iOS 6.0 against the lowered SDK.
 - The ObjC acceptance probe of `frameworks/Backports/tests/lowering_test.lua` calls the member on an `id<MTLDevice>`.

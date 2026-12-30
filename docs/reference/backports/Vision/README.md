@@ -24,7 +24,7 @@ accessors return empty arrays, and `-[VNFaceLandmarkRegion2D pointsInImageOfSize
 ## Checked
 
 `frameworks/Backports/tests/framework_overlay_test.lua` builds the module for armv7 iOS 6.0 and typechecks
-`frameworks/Backports/tests/Vision/overlay.swift`, the lines of Telegram's `CameraPreviewView.swift` and
-`ImageContentAnalysis.swift`, and checks that the same file fails without the module.
+`frameworks/Backports/tests/Vision/overlay.swift`, which takes the boxes of the words of recognized text,
+draws a face landmark region and reads a contour, and checks that the same file fails without the module.
 
 No device probe covers Vision recognition.

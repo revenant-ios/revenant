@@ -120,7 +120,7 @@ built without `Bridging.swift`, which must stop with `Array<UTType>` in the log.
 `SceneKit`, `Vision` and `CoreML` (with `TabularData`, `CreateMLComponents` and `CreateML`, which its Swift side needs) are
 Swift modules whose names are the names of SDK frameworks. The SDK has a `*.swiftmodule` folder for each at armv7. Such a
 module is compiled with `-Xfrontend -import-underlying-module`, and its sources do not import it. The flag is the list
-`UNDERLYING` in `frameworks/Backports/src/Swift/xmake.lua`, which the framework overlays, the CoreML module and the dylib
+`UNDERLYING` in `frameworks/Backports/src/Swift/overlays.lua`, which the framework overlays, the CoreML module and the dylib
 overlay all take.
 
 `AuthenticationServices` is a dylib overlay (`swiftAuthenticationServices`, from the `revenant@authenticationservices` package)
@@ -131,7 +131,9 @@ for every file that imports `AuthenticationServices`. What each module carries i
 
 ## Swift target settings
 
-Every Swift target of the `Swift` component is made by one function, `swift_target` in `frameworks/Backports/src/Swift/xmake.lua`.
+Every Swift target of the `Swift` component is made by one function, `swift_target` in `frameworks/Backports/src/Swift/overlays.lua`.
+The overlays that need SwiftUI are in `frameworks/Backports/src/SwiftUIOverlays`, a folder of their own, so a package of
+another overlay does not require `revenant@swiftui`.
 It sets the kind, the swift rule, the optimisation, and `swift.cxx_interop` to `off`. A module built with C++ interoperability
 cannot be imported by a program that does not enable it, so every target must keep `off`.
 

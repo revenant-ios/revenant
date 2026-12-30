@@ -1,7 +1,6 @@
 # CoreHaptics on iOS 6
 
-CoreHaptics is an iOS 13 framework. The backport covers the haptic surface Telegram uses in
-`Display/Source/HapticFeedback.swift` (`ContinuousHaptic`): the event parameter, the event, the pattern, the engine
+CoreHaptics is an iOS 13 framework. The backport covers the surface of a continuous haptic: the event parameter, the event, the pattern, the engine
 and the pattern player. It maps haptic events to the phone's vibration motor. The motor has one strength and no
 sharpness, so only the timing of a haptic is mapped.
 

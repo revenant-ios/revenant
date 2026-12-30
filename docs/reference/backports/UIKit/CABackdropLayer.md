@@ -8,10 +8,9 @@ an iOS 6 target has no class of that name.
 
 ## Callers
 
-Telegram's glass views create the layer with `NSClassFromString("CABackdropLayer")` and message it through method
-pointers, so no link-time symbol is involved and a missing class gives `nil` and a view that draws nothing. Five components do
-it (`LegacyGlassView` for the alerts and glass buttons, `EdgeEffect`, `LiquidGlassShapes`, `SpaceWarpView`,
-`PeerInfoAvatarListNode`). The class answers to the name for all of them and for any other application that looks the class up
+An application's glass views create the layer with `NSClassFromString("CABackdropLayer")` and message it through method
+pointers, so no link-time symbol is involved and a missing class gives `nil` and a view that draws nothing. The class answers
+to the name for any application that looks the class up
 the same way.
 
 On iOS 6.1.3 `CABackdropLayer` is missing, `CAFilter` is present (`gaussianBlur`, `colorMatrix` and `variableBlur` answer
@@ -29,9 +28,9 @@ On iOS 6.1.3 `CABackdropLayer` is missing, `CAFilter` is present (`gaussianBlur`
   Removing the layer, disabling it, or setting filters without a `gaussianBlur` removes the effect view.
 - It only blurs a panel: a layer whose smaller side is under 100 points (a glass button, a search pill, a toolbar) gets no effect
   view and stays as the caller draws it without the class, a translucent fill. See "Cost" for why.
-- The blur style follows the filter: a `gaussianBlur` with `inputRadius` above 4 (Telegram's clear glass on iOS 6) takes
+- The blur style follows the filter: a `gaussianBlur` with `inputRadius` above 4 (a clear glass) takes
   `UIBlurEffectStyleExtraLight`, the others `UIBlurEffectStyleLight`.
-- A `variableBlur` filter (the progressive blur of `EdgeEffect`, with a mask image) is stored and not drawn: a uniform blur
+- A `variableBlur` filter (a progressive blur at an edge, with a mask image) is stored and not drawn: a uniform blur
   would show a hard edge where the mask fades, which is worse than no blur.
 - `scale`, `groupName`, the colour matrix and the mesh transform change nothing on screen on iOS 6.
 

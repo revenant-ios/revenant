@@ -8,7 +8,7 @@ iOS 7 added four public members to `NSData`: `base64EncodedStringWithOptions:`, 
 
 ## Reachability
 
-The members exist in a process only after `libFoundationBackports.dylib` has loaded. In an application built with the Revenant toolchain it always has: the executable and the frameworks of the Telegram build carry a strong `LC_LOAD_DYLIB` for it, among them `RecaptchaEnterprise.dylib` itself, so dyld loads it before the SDK runs and the category is attached by the library's constructor. A process that links no Backports library (a test host built against the plain SDK) does not have them.
+The members exist in a process only after `libFoundationBackports.dylib` has loaded. In an application built with the Revenant toolchain it always has: the executable and its frameworks carry a strong `LC_LOAD_DYLIB` for it, a prebuilt framework with rebound imports among them, so dyld loads it before their code runs and the category is attached by the library's constructor. A process that links no Backports library (a test host built against the plain SDK) does not have them.
 
 ## The release's two members
 

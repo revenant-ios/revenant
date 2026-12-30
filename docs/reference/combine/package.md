@@ -11,8 +11,8 @@ beside the runtime and libcxx, and writes `import Combine`.
 | --- | --- |
 | Upstream | [OpenCombine](https://github.com/OpenCombine/OpenCombine), MIT — the reimplementation of Apple's Combine |
 | Base commit | `1c6f02c7ed8140c0ba7a783aaddb6e0685a0037b`, the upstream commit the series is built on |
-| Pinned archive | `revenant-ios/OpenCombine` at `213cfaee90b9e45b3f9c40cc73d5011726ca400b`, the head of its `patched/2026.10.19` branch, nine commits above the base; version `2026.10.19` |
-| Our patches | the nine commits of that branch, in order (below): the three modules made one named `Combine`, the iOS 6 adaptations, what OpenCombine lacks and Apple declares, and the helper archive named in the C module's map |
+| Pinned archive | `revenant-ios/OpenCombine` at `ffe10596a700cc2c65bf8de083fc425473d5dbf8`, the head of its `patched/2026.10.19` branch, twelve commits above the base; version `2026.10.19` |
+| Our patches | the twelve commits of that branch, in order (below): the three modules made one named `Combine`, the iOS 6 adaptations, what OpenCombine lacks and Apple declares, and the helper archive named in the C module's map |
 | The licence | the upstream's `LICENSE`, installed with the package under `licenses/LICENSE`: MIT License, Copyright (c) 2019 Sergej Jaskiewicz |
 | Our terms | the patches claim no new licence over Sergej Jaskiewicz's work, and the upstream's copyright and permission notice travel with the code unchanged |
 
@@ -42,7 +42,7 @@ and `opencombine_next_combine_identifier`, defined in `libCombineHelpers.a`. The
 names its archive with `link "CombineHelpers"` (the last commit of the series), so the compiler records
 `-lCombineHelpers` in `Combine.o` itself, and the `-module-link-name Combine` the recipe passes makes
 every Swift object that imports Combine record `-lCombine`. A link that names no archive, as
-Telegram's Bazel link does, needs only the package's `lib` folder on its `-L` path: ld64 loads
+a Bazel application's link does, needs only the package's `lib` folder on its `-L` path: ld64 loads
 `libCombine.a` because an object references it, reads `-lCombineHelpers` from that member, and
 finds `libCombineHelpers.a` in the same folder. Without the `link` line the helper archive is
 never asked for, and the link ends with the `_opencombine_*` symbols undefined. With the line
@@ -69,6 +69,9 @@ The series is the commits of `patched/2026.10.19` in the fork, in order. Each ro
 | `fca9a7b917` | `Publishers.TimeGroupingStrategy`, `Publishers.CollectByTime`, `collect(_:options:)` |
 | `4f5d732c7b` | the `==`, `hash(into:)` and `hashValue` Apple's interface declares in the open, and `Publishers.MapError`'s labelled initializer |
 | `213cfaee90` | the C module's map names its archive, `link "CombineHelpers"`, so a link that takes its archives from the objects' records finds the helper |
+| `bdba7dd906` | dispatch strides counted in 64-bit nanoseconds, so delays above 2.1 s work where `Int` is 32-bit, and distances in nanoseconds instead of Mach ticks |
+| `d6446317eb` | `==` of `Empty` and of `Publishers.Contains` compares all they hold, as Apple's does |
+| `ffe10596a7` | the reflection test of `map(_:)` expects the key path itself, whatever text Swift prints for it |
 
 ## Equality
 

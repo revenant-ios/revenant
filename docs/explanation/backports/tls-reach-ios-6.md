@@ -27,4 +27,23 @@ Its handshake lines depend on the network and are not asserted; only the offline
   `SecTrustGetTrustResult`. Otherwise the call goes to the system function.
 - For a context that the system does not own, a function the system does not export returns its unavailable value.
   `SSLSetALPNProtocols` returns `errSecUnimplemented` in that case.
-- `frameworks/Backports/tests/security_ssl_test.lua` runs the SecureTransport backport against the engine.
+- A client context of the engine answers as Apple's library does: the session state, the peer identifier, the negotiated
+  application protocol, and the settings of a server or a datagram connection. A connection whose transport ends without
+  a TLS close is `errSSLClosedAbort` and the state `kSSLAborted`, so a cut answer is not taken for a whole one. The
+  engine keeps the peer identifier but resumes no session.
+- A server's request for a certificate is answered as Apple answers it. `SSLSetCertificate` takes an identity and the
+  chain after it, before the handshake or during the pause of `kSSLSessionOptionBreakOnCertRequested`;
+  `SSLCopyDistinguishedNames` gives the authorities the server named and `SSLGetClientCertificateState` what was sent.
+  When both pauses are asked for, the engine reports the server's certificate first and the request second. Apple's TLS 1.2
+  reports them in the other order. A caller that goes on after either pause works with both.
+- The cipher lists hold what BoringSSL has: no RC4, finite-field Diffie-Hellman or anonymous suite, and none with a
+  CBC SHA-256 or SHA-384 MAC except `0xC027`. `SSLSetEnabledCiphers` and `SSLSetSessionConfig` drop the others, as Apple drops a number
+  it does not know. `kSSLSessionConfig_anonymous` would leave nothing, and is `errSSLBadCipherSuite`.
+- `SSLSetError` sends the alert of the error and ends the session. During the pause for the server's certificate, Apple's
+  library on the Mac accepts the error and goes on; the header says it becomes an alert, and the engine does that.
+- `SSLReHandshake` on a connected session is `errSecUnimplemented`: BoringSSL starts no renegotiation, and TLS 1.3 has none.
+- The calls that only the Mac exports, such as `SSLSetTrustedRoots` and `SSLSetEnableCertVerify`, are not in the backport: no
+  program for iOS can name them.
+- `frameworks/Backports/tests/security_ssl_test.lua` runs one program against the engine and against the Secure
+  Transport of the Mac, and expects the same lines from both, except the version, the cipher suite, the write before
+  the server is accepted and the order of the two pauses.

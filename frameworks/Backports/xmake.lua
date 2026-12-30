@@ -9,7 +9,7 @@ if component ~= "" and component ~= "Backports" and component ~= "Swift" and not
 end
 
 if component == "Swift" then
-    includes("src/Swift")
+    includes("src/Swift", "src/SwiftUIOverlays")
     return
 end
 
@@ -23,14 +23,21 @@ local STD_UNEXPORTED_WRITTEN = false
 
 includes("tools/library_list.lua")
 includes("tools/subset.lua")
-local LIBRARIES = backports_subset(backports_libraries(), SELECTED)
+local LIBRARIES, UNKNOWN_LIBRARY = backports_subset(backports_libraries(), SELECTED)
+if UNKNOWN_LIBRARY then
+    backports_refuse(UNKNOWN_LIBRARY)
+end
 
 add_requires("toolchain@iphoneos-firmware 6.0+iPod4.1", {alias = "iphoneos-firmware-armv7-6.0", host = true})
 add_requires("toolchain@iphoneos-firmware 6.1.3+iPhone4.1", {alias = "iphoneos-firmware-armv7-6.1.3", host = true})
 
 if is_plat("iphoneos") then
     includes(path.join(ROOT, "packages", "apple_sdk.lua"))
-    for _, package in ipairs(backports_requires(LIBRARIES)) do
+    local packages, unknown_package = backports_requires(LIBRARIES)
+    if unknown_package then
+        backports_refuse(unknown_package)
+    end
+    for _, package in ipairs(packages) do
         add_requires(package.requirement, {alias = package.name, configs = package.configs})
     end
 end
@@ -333,9 +340,13 @@ if not is_plat("iphoneos") and is_arch("arm64", "x86_64") then
     add_requires("revenant@tessdata", {alias = "tessdata", configs = {languages = "all"}})
 end
 
+local HOST_LIBRARIES = {"boringssl", "lzfse", "lz4", "xz"}
+
 if not is_plat("iphoneos") then
     add_requires("toolchain@iphoneos-sdk 26.2", {alias = "iphoneos-sdk", system = false})
-    add_requires("revenant@boringssl", {alias = "boringssl", system = false})
+    for _, name in ipairs(HOST_LIBRARIES) do
+        add_requires(backports_requirement(name), {alias = name, system = false})
+    end
 end
 
 local function backports_tests(name, scripts)
@@ -343,7 +354,7 @@ local function backports_tests(name, scripts)
         set_kind("phony")
         set_default(false)
         if not is_plat("iphoneos") then
-            add_packages("iphoneos-sdk", "boringssl")
+            add_packages("iphoneos-sdk", table.unpack(HOST_LIBRARIES))
         end
         for suite in pairs(scripts) do
             add_tests(suite)
@@ -354,8 +365,10 @@ local function backports_tests(name, scripts)
             if sdk then
                 envs.REVENANT_GEN_SDK = os.dirs(path.join(import("revenant.apple.sdk", {anonymous = true}).developer(sdk:installdir()), "Platforms", "iPhoneOS.platform", "Developer", "SDKs", "iPhoneOS*.sdk"))[1]
             end
-            if target:pkg("boringssl") then
-                envs.REVENANT_BORINGSSL = target:pkg("boringssl"):installdir()
+            for _, name in ipairs(HOST_LIBRARIES) do
+                if target:pkg(name) then
+                    envs["REVENANT_" .. name:upper()] = target:pkg(name):installdir()
+                end
             end
             local ok = os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TESTS, scripts[path.filename(opt.name)])}, {try = true, curdir = ROOT, envs = envs})
             if ok ~= 0 then
@@ -418,7 +431,8 @@ else
                                   webkitmessage = "webkit_script_message_test.lua", webkitwindow = "webkit_window_test.lua",
                                   webkitdownload = "webkit_download_test.lua", clock = "clock_uptime_test.lua",
                                   translationbehaviour = "translation_behaviour_test.lua", coretelephony = "coretelephony_test.lua",
-                                  typing_oracle = "uitextview_typing_oracle_test.lua"})
+                                  typing_oracle = "uitextview_typing_oracle_test.lua",
+                                  library_selection = "library_selection_test.lua"})
 end
 
 -- These read Apple's firmware (the iOS 6.0 inventory, the iOS 6.1.3 dyld cache) or the Backports built for iphoneos.

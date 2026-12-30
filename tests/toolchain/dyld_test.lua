@@ -143,7 +143,7 @@ function failures(opt)
                                    {"-dynamiclib", "-install_name", layout.lib_root() .. "/libprovider.dylib"})
     io.writefile(path.join(folder, "weak.c"), "extern int arrived(void) __attribute__((weak_import));\nint use(void) { return arrived ? arrived() : 0; }\n")
     local system_first = fixtures.link(folder, opt.ld64, "system-first.dylib", "armv7-apple-ios6.0", "weak.c", {"-dynamiclib", "-lprovider"})
-    fixtures.run(folder, "xcrun", {"clang", "-target", "armv7-apple-ios6.0", "-Wno-incompatible-sysroot", "-fuse-ld=" .. opt.ld64, "-nostdlib", "-L.",
+    fixtures.run(folder, "xcrun", {"clang", "-target", "armv7-apple-ios6.0", "-fuse-ld=" .. opt.ld64, "-nostdlib", "-L.",
                                    "-lprovider", "-lSystem", "-dynamiclib", "-o", "provider-first.dylib", "weak.c"})
     local provider_first = path.join(folder, "provider-first.dylib")
     local unprovided = fixtures.link(folder, opt.ld64, "unprovided.dylib", "armv7-apple-ios6.0", "weak.c", {"-dynamiclib"})
@@ -272,10 +272,6 @@ function failures(opt)
     end
     local guards = import("apple.runtime_guards", {rootdir = opt.modules, anonymous = true})
     local declared = guards.guards()
-    local autofill = declared.TelegramUIFramework and declared.TelegramUIFramework._UIMenuAutoFill or ""
-    if not autofill:find("WalletSendAmountField.swift:243%-244", 1) or not autofill:find("#available(iOS 17.0", 1, true) then
-        table.insert(found, "apple.runtime_guards must record UIMenuAutoFill for the TelegramUIFramework image and cite the guarded use in its wallet send amount field")
-    end
     local root = path.absolute(os.projectdir())
     local source_roots = {packages = true, toolchain = true, frameworks = true, docs = true, tools = true}
     for library, rows in pairs(declared) do

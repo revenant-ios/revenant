@@ -12,8 +12,8 @@ result is the `LastResort` glyph (glyph 8). The answer is not cached per code po
 point walks again.
 
 On iOS 6.1.3 the walk maps every font file of the device's font cache. The address space it maps is large, and the walk takes noticeable
-time. The first layout that reaches an uncovered code point keeps that address space mapped, since the files stay mapped, and Telegram's emoji
-panel can then fail with `ENOMEM`.
+time. The first layout that reaches an uncovered code point keeps that address space mapped, since the files stay mapped, and a later
+large mapping of the application can then fail with `ENOMEM`.
 
 ## What the backports do
 

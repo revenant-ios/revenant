@@ -22,6 +22,20 @@ local PACKAGES = {
     ["spirv-cross"] = {"revenant@spirv-cross"},
 }
 
+function backports_requirement(name)
+    return PACKAGES[name][1]
+end
+
+function backports_refuse(problem)
+    target("backports-selection")
+        set_kind("phony")
+        set_default(false)
+        on_load(function ()
+            raise(problem)
+        end)
+    target_end()
+end
+
 function backports_subset(rows, selected)
     if selected == nil then
         return rows
@@ -34,7 +48,10 @@ function backports_subset(rows, selected)
     while #pending > 0 do
         local name = table.remove(pending)
         if not keep[name] then
-            local library = byname[name] or raise("the selection of Backports libraries names %s, which is no Backports library", name)
+            local library = byname[name]
+            if not library then
+                return {}, "REVENANT_BACKPORTS_LIBRARIES names " .. name .. ", which is no Backports library"
+            end
             keep[name] = true
             for _, dependency in ipairs(library.libraries) do
                 if dependency:endswith("Backports") then
@@ -70,7 +87,10 @@ function backports_requires(rows)
     for _, library in ipairs(rows) do
         for _, name in ipairs(library.archives) do
             if not backports_is_target(name) and not seen[name] then
-                local spec = PACKAGES[name] or raise("%s uses package %s, which subset.lua does not require", library.name, name)
+                local spec = PACKAGES[name]
+                if not spec then
+                    return {}, library.name .. " uses package " .. name .. ", which subset.lua does not require"
+                end
                 seen[name] = true
                 table.insert(out, {name = name, requirement = spec[1], configs = spec[2]})
             end

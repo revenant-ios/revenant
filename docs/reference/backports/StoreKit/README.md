@@ -1,6 +1,6 @@
 # StoreKit on iOS 6: manage subscriptions
 
-`AppStore.showManageSubscriptions(in:)` is the call that Telegram makes for "Manage Subscriptions". Apple's `AppStore` enum is StoreKit 2,
+`AppStore.showManageSubscriptions(in:)` opens "Manage Subscriptions". Apple's `AppStore` enum is StoreKit 2,
 which is Swift only and has no Objective-C header, so the SDK declares it in a Swift module that iOS 6 does not have. The package
 `revenant@storekit` is the Swift overlay `swiftStoreKit` that carries it (`frameworks/Backports/src/StoreKit/AppStore.swift`).
 
@@ -31,6 +31,6 @@ No test in the tree covers the account page behind the Apple ID, or the call fro
 
 - `frameworks/Backports/tests/storekit_test.lua`: the URL the overlay opens, and that the compiled `SKPayment+ApplicationUsername.o`
   implements the two members it adds.
-- `frameworks/Backports/tests/framework_overlay_test.lua`: the overlay builds for armv7 iOS 6.0 against the lowered SDK, and Telegram's
-  lines (`AppStore.showManageSubscriptions(in:)` and the `SKPaymentQueue` observer in `InAppPurchaseManager`) typecheck with it. The same
+- `frameworks/Backports/tests/framework_overlay_test.lua`: the overlay builds for armv7 iOS 6.0 against the lowered SDK, and a call
+  of `AppStore.showManageSubscriptions(in:)` and an `SKPaymentQueue` observer typecheck with it. The same
   fixture fails with `cannot find 'AppStore' in scope` without it.

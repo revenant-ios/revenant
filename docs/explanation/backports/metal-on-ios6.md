@@ -27,7 +27,7 @@ tree or the SDK.
 
 - air2es reads AIR from a precompiled metallib. It reads no MSL text. Code that builds MSL at run time has no route:
   `RevenantMetalLibrary` keeps the source, and `RevenantMetalPipeline.m` passes it to `glShaderSource` unchanged.
-- The Telegram 13.0.0 corpus has 89 entry points. 66 translate and 23 are refused by name. The refusals are named by the
+- The corpus of application shaders it was measured on has 89 entry points. 66 translate and 23 are refused by name. The refusals are named by the
   corpus run, `frameworks/Backports/tools/metal_corpus.lua`, with their reasons.
 - A refusal is named at pipeline creation. A kernel that cannot be expressed is never run on a silent fallback.
 - Translated fragment shaders declare `precision mediump float;`, or `highp` for sample coordinates, size queries and the
