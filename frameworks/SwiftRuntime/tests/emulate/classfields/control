@@ -1,0 +1,5 @@
+Package: org.revenant.emulateclassfields
+Name: emulate class fields probe
+Architecture: iphoneos-arm
+Description: A Swift program whose classes store values of the runtime's resilient types, to tell a class laid out for this
+ release's Objective-C runtime from one that relies on a newer one.
