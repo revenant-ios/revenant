@@ -402,8 +402,20 @@ Cost on that iPhone 4S: a program that links UIKit and Foundation and returns fr
 built and 120 ms retargeted (best of 20, three rounds), and its resident memory grows from 1.4 MB to 4.3 MB. Only
 applications pay it: system programs keep their files.
 
-Not done: the installer step that runs the tool on an application when it is installed, applications whose main program is
-still encrypted or signed in a way the jailbreak checks, and the same treatment of libc++ and the Swift runtime.
+The package `org.revenant.gateway` holds the libraries, the tool and a launchd job. The job keeps the tool running with
+`--watch` on `/private/var/mobile/Applications`: it goes over every application there when it starts, and over an application
+again when its folder is added or its contents are replaced. Only a program built with an SDK newer than the running release
+is changed, which its own load commands say, so there is no list of applications and an application of iOS 6 keeps its file.
+Removing the package gives every program its first library names back, byte for byte.
+
+- The job is one process that waits, not a job that launchd starts for each change (`WatchPaths`). launchd does not tell such
+  a job what changed, so it would read every installed application again, and it starts a job at most once in ten seconds.
+- The tool changes each program in a child process. A damaged file ends that child, is named in the log and stops nothing else.
+- Between the moment an application appears and the moment its program is replaced, it starts as built, and dyld ends it.
+
+Not done: applications whose main program is still encrypted or signed in a way the jailbreak checks, applications that
+packages put in `/Applications`, a changed iOS version for the applications that ask for one, and the same treatment of libc++
+and the Swift runtime.
 
 #### What a gateway library must do
 
