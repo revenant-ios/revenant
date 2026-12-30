@@ -27,4 +27,11 @@ Its handshake lines depend on the network and are not asserted; only the offline
   `SecTrustGetTrustResult`. Otherwise the call goes to the system function.
 - For a context that the system does not own, a function the system does not export returns its unavailable value.
   `SSLSetALPNProtocols` returns `errSecUnimplemented` in that case.
-- `frameworks/Backports/tests/security_ssl_test.lua` runs the SecureTransport backport against the engine.
+- A client context of the engine answers as Apple's library does: the session state, the peer identifier, the negotiated
+  application protocol, and the settings of a server or a datagram connection. A connection whose transport ends without
+  a TLS close is `errSSLClosedAbort` and the state `kSSLAborted`, so a cut answer is not taken for a whole one. The
+  engine keeps the peer identifier but resumes no session. The calls that would change a handshake the engine does not
+  perform return `errSecUnimplemented`.
+- `frameworks/Backports/tests/security_ssl_test.lua` runs one program against the engine and against the Secure
+  Transport of the Mac, and expects the same lines from both, except the version, the cipher suite and the write before
+  the server is accepted.
