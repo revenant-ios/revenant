@@ -2,7 +2,9 @@ add_moduledirs(path.join(os.scriptdir(), "modules"))
 local component = get_config("component") or ""
 local SELECTED = backports_selection and backports_selection() or os.getenv("REVENANT_BACKPORTS_LIBRARIES")
 SELECTED = SELECTED ~= "" and SELECTED or nil
-if component ~= "" and component ~= "Backports" and component ~= "Swift" and not SELECTED then
+local BORROWS_LIBRARIES = {SwiftUI = true, Combine = true}
+local selected_by_name = BORROWS_LIBRARIES[component] and SELECTED ~= nil
+if component ~= "" and component ~= "Backports" and component ~= "Swift" and not selected_by_name then
     return
 end
 
@@ -153,7 +155,7 @@ if is_plat("iphoneos") then
                 add_cxxflags("-std=c++17", "-fno-exceptions", "-fno-rtti", "-fvisibility=hidden", "-fvisibility-inlines-hidden")
             end
             on_load(function (target)
-                target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/lib" .. library.name .. ".dylib", "-Wno-incompatible-sysroot",
+                target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/lib" .. library.name .. ".dylib",
                            "-Wl,-no_encryption", "-Wl,-rename_section,__DATA,__objc_catlist,__DATA,__port_catlist", {force = true})
                 target:add("defines", "REVENANT_WEBKIT_ENGINE_ROOT=\"" .. import("revenant.apple.device_layout", {anonymous = true}).lib("webkit-engine") .. "\"")
                 target:add("shflags", table.unpack(import("revenant.apple.backports_versions", {anonymous = true}).flags()))
@@ -500,7 +502,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_files(path.join(RUNTIME, "probe", "system_stand_in.m"))
         add_frameworks("Foundation")
         on_load(function (target)
-            target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libRevenantSystemProbe.dylib", "-Wno-incompatible-sysroot", {force = true})
+            target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libRevenantSystemProbe.dylib", {force = true})
         end)
     target_end()
 
@@ -511,7 +513,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_files(path.join(RUNTIME, "probe", "stale_avfoundation.m"))
         add_frameworks("Foundation")
         on_load(function (target)
-            target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libAVFoundationBackports.dylib", "-Wno-incompatible-sysroot", {force = true})
+            target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libAVFoundationBackports.dylib", {force = true})
         end)
     target_end()
 
@@ -523,7 +525,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_deps("RevenantStaleAVFoundationProbe")
         add_frameworks("Foundation")
         on_load(function (target)
-            target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libRevenantStaleUserProbe.dylib", "-Wno-incompatible-sysroot", {force = true})
+            target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/libRevenantStaleUserProbe.dylib", {force = true})
         end)
     target_end()
 

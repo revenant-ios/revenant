@@ -63,12 +63,6 @@ open class TextureResource {
         if #available(iOS 10, *) {
             isGrey = (color.colorSpace?.name as String?) == "pattern"
         } else {
-            // Below iOS 10 the name API does not exist: CGColorSpaceCopyName is API_AVAILABLE(ios(10.0)) and
-            // CGColorSpaceGetName is API_AVAILABLE(ios(11.0)) (CoreGraphics CGColorSpace.h, iOS 26.2 SDK, lines 368 and 364).
-            // The name is NULL for every colour space that is not a system space made by name, an ICC space equal to one, or a
-            // device space (CGColorSpace.h:350-357). A pattern space from CGColorSpaceCreatePattern is none of those, so no name
-            // can equal "pattern": the answer is no on every release, iOS 8 included. kCGColorSpacePattern occurs only in a
-            // comment (CGColorSpace.h:456).
             isGrey = false
         }
         let scalar = isGrey ? components : [components.count > 0 ? components[0] : 0,

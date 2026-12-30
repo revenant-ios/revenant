@@ -2,7 +2,9 @@ if get_config("component") ~= "" or not is_plat("iphoneos") then
     return
 end
 
-add_requires("toolchain@swift 6.4.0", {alias = "swift", host = true, system = false})
+local SWIFT_VERSION = "6.4.0"
+
+add_requires("toolchain@swift " .. SWIFT_VERSION, {alias = "swift", host = true, system = false})
 
 local function source(target)
     return path.join(target:pkg("swift"):installdir(), "share", "swift-source")
@@ -24,7 +26,7 @@ target("swiftUnicodeDataTables")
     on_config(function (target)
         local swift = import("revenant.apple.swift", {anonymous = true})
         local generated = path.join(target:autogendir(), "generated")
-        io.writefile(path.join(generated, "swift", "Runtime", "CMakeConfig.h"), swift.runtime_config(target:pkg("swift"):version_str()))
+        io.writefile(path.join(generated, "swift", "Runtime", "CMakeConfig.h"), swift.runtime_config(SWIFT_VERSION))
         target:add("includedirs", generated)
     end)
     after_build(function (target)

@@ -204,11 +204,6 @@ public class TranslationSession {
         }
     }
 
-    /// The error Apple's translation service throws for a request it cannot serve. This release has no
-    /// service, so every request with text is refused, and the error names the first thing that is missing:
-    /// the text (empty), then the target language, then the source language, then the pair itself.
-    /// The source language is checked before the pair because a source that is nil leaves the language to be
-    /// identified from the text, which fails with unableToIdentifyLanguage.
     static func refusal(for text: String, source: Locale.Language?, target: Locale.Language?) -> TranslationError {
         if text.isEmpty {
             return .nothingToTranslate

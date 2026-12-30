@@ -56,8 +56,8 @@ What it asserts about a merged tree:
   `assembler/{ARMv7Assembler,ARMv7Registers,MacroAssemblerARMv7}.h`,
   `MacroAssemblerARMv7.cpp`, `llint/LowLevelInterpreter32_64.asm`,
   `dfg/DFGSpeculativeJIT32_64.cpp`, `jit/JITOpcodes32_64.cpp`,
-  `jit/CallFrameShuffler32_64.cpp`, `offlineasm/arm.rb`, the `bmalloc` iOS 6
-  variant, the WebKitLegacy tree, the ANGLE EAGL backend the port carries.
+  `jit/CallFrameShuffler32_64.cpp`, `offlineasm/arm.rb`, the WebKitLegacy
+  tree, the ANGLE EAGL backend the port carries.
 - **Build facts that must hold**: `ENABLE_JIT` on and `ENABLE_C_LOOP` off for
   armv7, `USE(JSVALUE32_64)` reached by the armv7 configuration, the CMake
   entries that name the files above.

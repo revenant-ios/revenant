@@ -12,8 +12,6 @@ static NSArray *revenant_categories(void)
              UIContentSizeCategoryAccessibilityExtraLarge, UIContentSizeCategoryAccessibilityExtraExtraLarge, UIContentSizeCategoryAccessibilityExtraExtraExtraLarge];
 }
 
-// The one registration of the content-size trait: the iOS 10 and iOS 17 registrations both call it, so its
-// categories and its default (index 3, Large, the iOS default) are stated once.
 void revenant_register_content_size(void)
 {
     revenant_register_trait_kind((RevenantTraitKind){RevenantContentSize, 3, 2, @"XS,S,M,L,XL,XXL,XXXL,AccessibilityM,AccessibilityL,AccessibilityXL,AccessibilityXXL,AccessibilityXXXL", nil});

@@ -4,7 +4,6 @@
 
 #if __IPHONE_OS_VERSION_MIN_REQUIRED < 70000
 
-// Below iOS 7 the system has no memset_s: apple-compat ships the shim (frameworks/AppleCompat).
 #include <revenant/memset_s.h>
 #undef memset_s
 
@@ -15,7 +14,6 @@ __attribute__((visibility("default"))) int BACKPORT_IMPL(memset_s)(void *bytes, 
 
 #else
 
-// From iOS 7 on the system provides memset_s, so the backport forwards to it.
 extern int memset_s(void *bytes, size_t capacity, int value, size_t count);
 
 __attribute__((visibility("default"))) int BACKPORT_IMPL(memset_s)(void *bytes, size_t capacity, int value, size_t count)
