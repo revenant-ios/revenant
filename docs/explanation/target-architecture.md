@@ -304,7 +304,10 @@ Read in dyld-210.2.3 ([source](https://github.com/apple-oss-distributions/dyld/t
 - **A library path in the shared cache** is taken from the cache by path alone; the file on disk is not looked at
   (`findInSharedCacheImage`, `loadPhase5load`). The exception is the flag file
   `/System/Library/Caches/com.apple.dyld/enable-dylibs-to-override-cache`, which makes dyld look on disk first
-  (`mapSharedCache`, `loadPhase5stat`).
+  (`mapSharedCache`, `loadPhase5stat`). It replaces a whole image: Foundation and UIKit have one path each in the 6.0
+  and 6.1.3 caches, so a replacement has no second path through which to re-export the system's own image. The flag is
+  absent from dyld-132.13 and present from dyld-195.5 to dyld-1378, the newest source read. From dyld-421.1 the file
+  selects a development cache, and an override also needs development firmware.
 - **A library path not in the cache** is loaded from disk normally (`loadPhase5stat`, `loadPhase5open`,
   `loadPhase6`).
 - **A two-level import** is looked up only in the library it names: `resolveTwolevel` calls
