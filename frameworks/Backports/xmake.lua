@@ -13,7 +13,7 @@ if component == "Swift" then
     return
 end
 
-local ROOT = path.absolute(path.join(os.scriptdir(), "..", ".."))
+local ROOT = path.normalize(path.absolute(path.join(os.scriptdir(), "..", "..")))
 local TOOLS = path.absolute(path.join(os.scriptdir(), "tools"))
 local TESTS = path.absolute(path.join(os.scriptdir(), "tests"))
 local SKELETON = path.join(ROOT, "build", "generated", "backports", "skeleton")
