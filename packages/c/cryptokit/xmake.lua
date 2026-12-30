@@ -9,7 +9,7 @@ package("cryptokit")
 
     on_load("iphoneos", function (package)
         package:add("deps", "revenant@swift-runtime", {alias = "swift-runtime"})
-        package:add("deps", "revenant@swift-crypto", {alias = "swift-crypto"})
+        package:add("deps", "revenant@swift-crypto", {alias = "swift-crypto", configs = {shared = package:config("shared") or nil}})
         package:add("links", "swiftCryptoKit")
     end)
 
