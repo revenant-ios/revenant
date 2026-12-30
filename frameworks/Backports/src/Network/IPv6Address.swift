@@ -104,7 +104,17 @@ public struct IPv6Address: Hashable, CustomDebugStringConvertible {
     }
 
     public var debugDescription: String {
-        let groups = (0..<8).map { UInt16(bytes[2 * $0]) << 8 | UInt16(bytes[2 * $0 + 1]) }
+        var groups = (0..<8).map { UInt16(bytes[2 * $0]) << 8 | UInt16(bytes[2 * $0 + 1]) }
+        let scoped = bytes[0] == 0xfe && bytes[1] & 0xc0 == 0x80 || bytes[0] == 0xff && (1...2).contains(bytes[1] & 0x0f)
+        var zone = ""
+        if scoped && groups[1] != 0 {
+            var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+            guard if_indextoname(UInt32(groups[1]), &name) != nil else {
+                return "?"
+            }
+            zone = "%" + String(cString: name)
+            groups[1] = 0
+        }
         let dotted = isIPv4Mapped || (isIPv4Compatabile && groups[6] != 0)
         let count = dotted ? 6 : 8
         var start = -1
@@ -133,9 +143,9 @@ public struct IPv6Address: Hashable, CustomDebugStringConvertible {
             text = head.joined(separator: ":") + "::" + tail.joined(separator: ":")
         }
         guard let interface = interface else {
-            return text
+            return text + zone
         }
-        return text + "%" + interface.name
+        return text + zone + "%" + interface.name
     }
 
     public static func == (lhs: IPv6Address, rhs: IPv6Address) -> Bool {
