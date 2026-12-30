@@ -354,18 +354,28 @@ if not is_plat("iphoneos") then
     end
 end
 
-local function backports_tests(name, scripts)
+local function backports_tests(name, scripts, deps)
     target(name)
         set_kind("phony")
         set_default(false)
         if not is_plat("iphoneos") then
             add_packages("iphoneos-sdk", table.unpack(HOST_LIBRARIES))
         end
+        for _, dep in ipairs(deps or {}) do
+            add_deps(dep, {inherit = false})
+        end
         for suite in pairs(scripts) do
             add_tests(suite)
         end
         on_test(function (target, opt)
             local envs = {}
+            for _, dep in ipairs(target:orderdeps()) do
+                if dep:name() == "air2es" then
+                    envs.REVENANT_AIR2ES = path.absolute(dep:targetfile())
+                elseif dep:name() == "FoundationBackports" then
+                    envs.REVENANT_BACKPORT_LIBRARIES = path.absolute(dep:targetdir())
+                end
+            end
             local sdk = target:pkg("iphoneos-sdk")
             if sdk then
                 envs.REVENANT_GEN_SDK = os.dirs(path.join(import("revenant.apple.sdk", {anonymous = true}).developer(sdk:installdir()), "Platforms", "iPhoneOS.platform", "Developer", "SDKs", "iPhoneOS*.sdk"))[1]
@@ -419,7 +429,12 @@ if is_plat("iphoneos") and not SELECTED then
 
     backports_tests("backports_uikit", {uikit = "uikit_test.lua"})
     backports_tests("backports_avfoundation", {avfoundation = "avfoundation_test.lua"})
-    backports_tests("backports_aliases", {alias_adoption = "alias_adoption_test.lua", alias_metaclass = "alias_metaclass_arm64_test.lua"})
+    backports_tests("backports_aliases", {alias_metaclass = "alias_metaclass_arm64_test.lua"})
+    local built = {}
+    for _, library in ipairs(LIBRARIES) do
+        table.insert(built, library.name)
+    end
+    backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua"}, built)
 else
     backports_tests("backports", {alias_protocols = "alias_protocols_test.lua", forwarders = "forwarders_test.lua", libsystem = "libsystem_test.lua",
                                   libsystem_at = "libsystem_at_test.lua", libsystem_dispatch = "libsystem_dispatch_test.lua",
@@ -443,14 +458,9 @@ else
                                   facts_folder = "facts_folder_test.lua"})
 end
 
--- These read Apple's firmware (the iOS 6.0 inventory, the iOS 6.1.3 dyld cache) or the Backports built for iphoneos.
-if get_config("tests") == "device" and not is_plat("iphoneos") then
-    backports_tests("backports_firmware", {devicereads = "device_reads_test.lua"})
-end
-
 -- air2es needs toolchain@llvm with its libraries, so its check is declared where `--air2es=y` builds it.
 if not is_plat("iphoneos") and has_config("air2es") then
-    backports_tests("backports_air2es", {air2es = "air2es_test.lua"})
+    backports_tests("backports_air2es", {air2es = "air2es_test.lua"}, {"air2es"})
 end
 
 if path.absolute(os.projectdir()) == ROOT then

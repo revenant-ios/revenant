@@ -1,5 +1,4 @@
 local backports = path.absolute(path.join(os.scriptdir(), ".."))
-local root = path.absolute(path.join(backports, "..", ".."))
 
 local REQUIRED = {
     {framework = "Foundation", class = "NSURLComponents", protocols = {"NSCopying"}},
@@ -60,7 +59,7 @@ local function adopted(library)
 end
 
 function main()
-    local folder = os.getenv("REVENANT_ALIAS_LIBRARIES") or path.join(root, "build", "iphoneos", "armv7", "release")
+    local folder = os.getenv("REVENANT_BACKPORT_LIBRARIES")
     local entries = listed(path.join(backports, "src"))
     for _, required in ipairs(REQUIRED) do
         local present = false
@@ -77,7 +76,6 @@ function main()
     local libraries, errors = {}, {}
     for _, entry in ipairs(entries) do
         local library = path.join(folder, "lib" .. entry.framework .. "Backports.dylib")
-        assert(os.isfile(library), library .. " is not built: build the Backports component first")
         libraries[library] = libraries[library] or adopted(library)
         local found = libraries[library][entry.class]
         for _, protocol in ipairs(entry.protocols) do
@@ -90,7 +88,6 @@ function main()
 
     for _, required in ipairs(DEVICE_CLASSES) do
         local library = path.join(folder, "lib" .. required.framework .. "Backports.dylib")
-        assert(os.isfile(library), library .. " is not built: build the Backports component first")
         assert(not exported(library, required.symbol), path.filename(library) .. " still exports " .. required.symbol
                .. ": the device already exports this class, so a Backports proxy makes a Swift or Objective-C dynamic cast to it trap "
                .. "(the __NSCFDictionary -> RevenantNSMutableDictionary crash). The class symbol must resolve to the system image; "

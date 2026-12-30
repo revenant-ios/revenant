@@ -61,7 +61,7 @@ Refused by name, with the reason in the translator's message:
 
 ## Verification
 
-- `xmake l -P frameworks/Backports frameworks/Backports/tests/air2es_test.lua` runs the translator's checker
+- `xmake f -P . --air2es=y`, then `xmake test -P . 'backports_air2es/*'` builds the translator and runs its checker
   cases and the sampler checks. `frameworks/Backports/tools/air2es_check.lua` runs `glslangValidator` in ES 1.00 mode over
   translated folders.
 - The corpus of Metal sources is run by `frameworks/Backports/tools/metal_corpus.lua`, which prints each refusal with its reason.
