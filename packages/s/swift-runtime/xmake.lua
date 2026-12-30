@@ -917,7 +917,7 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
         os.mkdir(folder)
         io.writefile(path.join(folder, "port.c"), "int main(void) { return 0; }\n")
         local common = {"-target", package:arch() .. "-apple-ios", "-miphoneos-version-min=" .. toolchain:config("deployment"),
-                        "-isysroot", toolchain:config("sdkdir"), "-Wno-incompatible-sysroot"}
+                        "-isysroot", toolchain:config("sdkdir")}
         for _, flag in ipairs(table.wrap(toolchain:get("shflags"))) do
             if flag:startswith("-fuse-ld=") or flag:startswith("-mlinker-version=") then
                 table.insert(common, flag)

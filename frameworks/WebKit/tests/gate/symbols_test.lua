@@ -12,7 +12,7 @@ exports:
 
 local function compile(folder, name, source)
     io.writefile(path.join(folder, name .. ".c"), source)
-    os.vrunv("xcrun", {"clang", "-target", "armv7-apple-ios6.0", "-Wno-incompatible-sysroot", "-c", name .. ".c", "-o", name .. ".o"}, {curdir = folder})
+    os.vrunv("xcrun", {"clang", "-target", "armv7-apple-ios6.0", "-c", name .. ".c", "-o", name .. ".o"}, {curdir = folder})
     return name .. ".o"
 end
 

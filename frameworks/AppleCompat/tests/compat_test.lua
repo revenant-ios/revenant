@@ -2,7 +2,7 @@ import("async.runjobs")
 local shared = import("shared", {rootdir = path.join(os.projectdir(), "tests", "toolchain"), anonymous = true})
 local fixtures = import("fixtures", {rootdir = shared.folder("tests", "addon"), anonymous = true})
 
-local IOS6 = {"-target", "armv7-apple-ios6.0", "-Wno-incompatible-sysroot"}
+local IOS6 = {"-target", "armv7-apple-ios6.0"}
 
 local PROCESS_WIDE = {"os_unfair_lock_lock", "os_unfair_lock_trylock", "os_unfair_lock_unlock",
                       "os_unfair_recursive_lock_lock_with_options", "os_unfair_recursive_lock_unlock"}
@@ -601,7 +601,7 @@ local function definition_failures(folder, shims, headers)
         for _, target in ipairs({{"armv7", "6.0"}, {"arm64", "7.0"}}) do
             local architecture, release = target[1], target[2]
             local object = "ios-" .. symbol .. "-" .. architecture .. ".o"
-            local shim = clang(folder, {"-target", architecture .. "-apple-ios" .. release, "-Wno-incompatible-sysroot", "-Os", "-fvisibility=hidden",
+            local shim = clang(folder, {"-target", architecture .. "-apple-ios" .. release, "-Os", "-fvisibility=hidden",
                                         "-c", path.join(shims, symbol .. ".c"), "-o", object})
             local listing = tool(folder, "nm", {"-m", object})
             local line = ending(listing, " " .. defined)
@@ -630,7 +630,7 @@ end
 
 local function late_failures(folder)
     io.writefile(path.join(folder, "late.c"), LATE)
-    local late = clang(folder, {"-target", "armv7-apple-ios9.0", "-Wno-incompatible-sysroot", "-O2", "-D_FORTIFY_SOURCE=2", "-c", "late.c", "-o", "late.o"})
+    local late = clang(folder, {"-target", "armv7-apple-ios9.0", "-O2", "-D_FORTIFY_SOURCE=2", "-c", "late.c", "-o", "late.o"})
     local wanted = words(tool(folder, "nm", {"-u", "late.o"}))
     if late.code ~= 0 or not contains(wanted, "___sincos_stret") or not contains(wanted, "___strlcpy_chk") then
         table.sort(wanted)

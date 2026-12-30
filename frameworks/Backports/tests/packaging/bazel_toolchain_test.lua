@@ -347,7 +347,7 @@ function failures(opt)
         local slices = {}
         for _, architecture in ipairs({"armv7", "armv7s"}) do
             local slice = path.join(folder, "Prebuilt-" .. architecture)
-            os.vrunv(opt.clang, {"-target", architecture .. "-apple-ios6.0", "-isysroot", opt.sdk, "-Wno-incompatible-sysroot",
+            os.vrunv(opt.clang, {"-target", architecture .. "-apple-ios6.0", "-isysroot", opt.sdk,
                                  "-fuse-ld=" .. opt.ld64, "-nostdlib", "-lSystem", "-dynamiclib", "-install_name",
                                  "@rpath/" .. IMPORTED, "-o", slice, path.join(sources, "prebuilt.c")})
             table.insert(slices, slice)

@@ -1,23 +1,3 @@
-//
-//  SymbolVariants.swift
-//  SwiftUI — the variant of a symbol an Image or a Label is drawn with.
-//
-//  Taken from OpenSwiftUIProject/OpenSwiftUI, Sources/OpenSwiftUICore/View/Image/SymbolVariants.swift,
-//  commit efa103755b95bd5a6ab42681a261c7cc66be6f75, MIT (Copyright (c) 2023-2025 Kyle-Ye). Its doc comments come with it.
-//  Changed for this port: no availability macros, `package` is internal, the corner radius is a
-//  CGFloat, `nonisolated` is dropped (there is no actor isolation here), and the name a variant
-//  gives a symbol is what the glyph lookup asks for. Nothing was added: an earlier version of this port
-//  carried `EnvironmentValues.symbolBackgroundCornerRadius` and `symbolsGrowToFitBackground`, which no
-//  SDK declares and nothing read, and both are gone.
-//
-//
-//  SymbolVariants.swift
-//  OpenSwiftUICore
-//
-//  Audited for 6.5.4
-//  Status: Complete
-//  ID: 10D838C6E672964CE3DB0EADFD20CA25 (SwiftUICore)
-
 import Foundation
 
 public struct SymbolVariants: Hashable, Sendable {

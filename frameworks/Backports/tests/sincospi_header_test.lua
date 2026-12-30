@@ -2,7 +2,7 @@ local workspace = import("revenant.workspace", {anonymous = true})
 local lowered = import("@addon.toolchain.revenant.apple.lowered", {anonymous = true})
 
 local function ios6(sdk)
-    return {"-target", "armv7-apple-ios6.0", "-miphoneos-version-min=6.0", "-Wno-incompatible-sysroot", "-isysroot", sdk}
+    return {"-target", "armv7-apple-ios6.0", "-miphoneos-version-min=6.0", "-isysroot", sdk}
 end
 
 local function clang(args, log)

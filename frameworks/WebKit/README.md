@@ -23,6 +23,20 @@ The root writes the compat dylib, TLS and the Settings pane; the loader project 
 
 The requirements, the whole sequence and the install on the phone are in [build and test](../../docs/guides/webkit/build-and-test.md). The engine is upstream WebKit at a commit of `main` plus the port's series of commits on branch `patched/2026.09.14` of `revenant-ios/WebKit`. Every document is in [the index](../../docs/README.md).
 
+## tools/
+
+Each takes `--help` for its full usage; one line each:
+
+- `tools/carry_audit.lua`: lists sources whose port markers (`WEBKIT_IOS6` and friends) thinned out against another
+  WebKit tree, to catch an upstream refactor or a dropped carry before a release.
+- `tools/carry_check.lua`: checks the patched tree still holds what `carry-manifest.txt` says this port depends on.
+- `tools/port_delta.lua`: measures how much the patch series changes upstream WebKit, by area and by kind, and how
+  far upstream `main` has moved past the base commit.
+- `tools/required_encodings.lua`: writes `tests/host/required-encodings.txt` from the patched tree's ICU codec table;
+  run after moving the series to a newer upstream.
+- `tools/symbol_check.lua`: compares the engine's imported symbols and exported Objective-C classes against
+  `carry-symbols.txt`, accepting an import the iOS 6.0 cache itself exports.
+
 ## License
 
 MIT, see [`LICENSE`](LICENSE), for the code in this repository. The engine keeps WebKit's terms (LGPL-2.1-or-later and BSD-2-Clause), and [third-party](../../docs/reference/webkit/third-party.md) lists every dependency and its licence.

@@ -762,7 +762,13 @@ OSStatus SSLGetBufferedReadSize(SSLContextRef context, size_t *bufferSize)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLGetBufferedReadSize, errSecUnimplemented, context, bufferSize);
-    return errSecUnimplemented;
+    RevenantSSLContext *value = RevenantSSLOf(context);
+    if (!bufferSize)
+        return errSecParam;
+    if (!value->engine || !RevenantTLSEngineIsEstablished(value->engine))
+        return errSSLProtocol;
+    *bufferSize = RevenantTLSEngineBufferedReadSize(value->engine);
+    return noErr;
 }
 
 OSStatus SSLGetDatagramWriteSize(SSLContextRef dtlsContext, size_t *bufSize)

@@ -175,3 +175,15 @@ The camera of a format is the one whose `formats` hold that object. The answer i
 lists, for a size not in the table, and on every other model: no other camera is covered.
 
 The runtime case `avfoundation_capture_format` checks the table with cameras made by the case.
+
+## Audio session category, mode and options
+
+`-[AVAudioSession setCategory:mode:options:error:]` is built on the iOS 6 calls `setCategory:withOptions:error:` and
+`setMode:error:`. Measured on iOS 6.1.3 (iPhone 4S):
+
+- iOS 6 applies `MixWithOthers`, `DuckOthers`, `AllowBluetooth` and `DefaultToSpeaker` itself, for the categories that
+  allow them.
+- `setMode:` with the default mode clears `AllowBluetooth`, and `setCategory:withOptions:` then no longer applies it. The
+  backport sets a mode only when it changes, sets the category again after that, and restores Bluetooth through
+  `kAudioSessionProperty_OverrideCategoryEnableBluetoothInput`.
+- An option iOS 6 does not apply, such as `AllowAirPlay`, is an error, and the earlier category, mode and options return.
