@@ -1,7 +1,7 @@
 package("dav1d")
     set_kind("library")
     set_homepage("https://code.videolan.org/videolan/dav1d")
-    set_description("dav1d, the AV1 decoder Telegram decodes with, as a static libdav1d for armv7 iOS 6, at 1.5.0 plus 23 commits, the snapshot Telegram vendors")
+    set_description("dav1d, the AV1 decoder, as a static libdav1d for armv7 iOS 6, at 1.5.0 plus 23 commits")
     set_license("BSD-2-Clause")
 
     add_urls("https://github.com/videolan/dav1d/archive/330e20672e85f9de1678dccd6957845898ef57a1.tar.gz")
