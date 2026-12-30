@@ -143,7 +143,7 @@ function failures(opt)
                                    {"-dynamiclib", "-install_name", layout.lib_root() .. "/libprovider.dylib"})
     io.writefile(path.join(folder, "weak.c"), "extern int arrived(void) __attribute__((weak_import));\nint use(void) { return arrived ? arrived() : 0; }\n")
     local system_first = fixtures.link(folder, opt.ld64, "system-first.dylib", "armv7-apple-ios6.0", "weak.c", {"-dynamiclib", "-lprovider"})
-    fixtures.run(folder, "xcrun", {"clang", "-target", "armv7-apple-ios6.0", "-Wno-incompatible-sysroot", "-fuse-ld=" .. opt.ld64, "-nostdlib", "-L.",
+    fixtures.run(folder, "xcrun", {"clang", "-target", "armv7-apple-ios6.0", "-fuse-ld=" .. opt.ld64, "-nostdlib", "-L.",
                                    "-lprovider", "-lSystem", "-dynamiclib", "-o", "provider-first.dylib", "weak.c"})
     local provider_first = path.join(folder, "provider-first.dylib")
     local unprovided = fixtures.link(folder, opt.ld64, "unprovided.dylib", "armv7-apple-ios6.0", "weak.c", {"-dynamiclib"})
