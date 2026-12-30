@@ -144,6 +144,12 @@ static void RevenantMetalWaitFence(GLsync fence)
         _startTime = CACurrentMediaTime();
 }
 
+- (void)revenantBeginEncoder
+{
+    [self revenantBeginWork];
+    RevenantMetalBeginEncoder();
+}
+
 - (void)enqueue
 {
     if (_status == MTLCommandBufferStatusNotEnqueued)
@@ -270,19 +276,19 @@ static void RevenantMetalWaitFence(GLsync fence)
 
 - (id<MTLComputeCommandEncoder>)computeCommandEncoder
 {
-    [self revenantBeginWork];
+    [self revenantBeginEncoder];
     return (id<MTLComputeCommandEncoder>)[[RevenantMetalComputeEncoder alloc] init];
 }
 
 - (id<MTLBlitCommandEncoder>)blitCommandEncoder
 {
-    [self revenantBeginWork];
+    [self revenantBeginEncoder];
     return (id<MTLBlitCommandEncoder>)[[RevenantMetalBlitEncoder alloc] init];
 }
 
 - (id<MTLRenderCommandEncoder>)renderCommandEncoderWithDescriptor:(MTLRenderPassDescriptor *)renderPassDescriptor
 {
-    [self revenantBeginWork];
+    [self revenantBeginEncoder];
     return (id<MTLRenderCommandEncoder>)[[RevenantMetalEncoder alloc] initWithDescriptor:renderPassDescriptor];
 }
 

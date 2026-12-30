@@ -152,6 +152,7 @@ typedef struct {
 @property (nonatomic, readonly) NSUInteger height;
 - (instancetype)initWithDescriptor:(MTLTextureDescriptor *)descriptor;
 - (instancetype)initWithDescriptor:(MTLTextureDescriptor *)descriptor iosurface:(IOSurfaceRef)iosurface plane:(NSUInteger)plane;
+- (instancetype)initWithDescriptor:(MTLTextureDescriptor *)descriptor buffer:(RevenantMetalBuffer *)buffer offset:(NSUInteger)offset bytesPerRow:(NSUInteger)bytesPerRow;
 + (instancetype)revenantTextureFromImage:(CVImageBufferRef)image device:(RevenantMetalDevice *)device pixelFormat:(MTLPixelFormat)pixelFormat width:(size_t)width height:(size_t)height plane:(size_t)plane status:(CVReturn *)status;
 - (instancetype)initWithOpenGLESTexture:(CVOpenGLESTextureRef)texture pixelFormat:(MTLPixelFormat)pixelFormat width:(NSUInteger)width height:(NSUInteger)height usage:(MTLTextureUsage)usage;
 - (CVOpenGLESTextureRef)revenantOpenGLESTexture;
@@ -312,6 +313,7 @@ typedef struct {
 
 extern NSUInteger RevenantMetalBindEpoch;
 void RevenantMetalSynchroniseSurfaceTextures(void);
+void RevenantMetalBeginEncoder(void);
 void RevenantIOSurfaceLayersRefresh(void);
 void RevenantMetalRegisterResident(id<RevenantMetalResident> resident);
 void RevenantMetalDropPrograms(void);

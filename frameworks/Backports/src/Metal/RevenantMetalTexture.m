@@ -104,6 +104,8 @@ static NSUInteger levelExtent(NSUInteger extent, NSUInteger level)
 NSUInteger RevenantMetalBindEpoch;
 
 static NSHashTable *RevenantMetalSurfaceTextures;
+static NSMutableSet *RevenantMetalBufferTextures;
+static NSUInteger RevenantMetalEncoderEpoch = 1;
 
 @implementation RevenantMetalTexture {
     GLuint _name;
@@ -129,6 +131,10 @@ static NSHashTable *RevenantMetalSurfaceTextures;
     CVImageBufferRef _image;
     size_t _plane;
     NSArray *_levelBytes;
+    __strong RevenantMetalBuffer *_buffer;
+    NSUInteger _bufferOffset;
+    NSUInteger _bufferBytesPerRow;
+    NSUInteger _uploadedEpoch;
 }
 
 @synthesize label;
@@ -262,6 +268,95 @@ static int depthKind(MTLPixelFormat pixelFormat)
         [self revenantUploadSurface];
     }
     return self;
+}
+
+- (instancetype)initWithDescriptor:(MTLTextureDescriptor *)descriptor buffer:(RevenantMetalBuffer *)buffer offset:(NSUInteger)offset bytesPerRow:(NSUInteger)bytesPerRow
+{
+    RevenantFormat format;
+    if (descriptor.textureType != MTLTextureType2D || descriptor.sampleCount != 1 || descriptor.mipmapLevelCount > 1 || !formatFor(descriptor.pixelFormat, &format)) {
+        NSLog(@"Metal: a texture of type %d, pixel format %d, %d samples and %lu levels cannot be made on a buffer", (int)descriptor.textureType, (int)descriptor.pixelFormat, (int)descriptor.sampleCount, (unsigned long)descriptor.mipmapLevelCount);
+        return nil;
+    }
+    NSUInteger rowBytes = descriptor.width * format.bytes;
+    if (offset % format.bytes || bytesPerRow % format.bytes || bytesPerRow < rowBytes || descriptor.height == 0 || offset > buffer.length ||
+        rowBytes > buffer.length - offset || (descriptor.height - 1) > (buffer.length - offset - rowBytes) / bytesPerRow) {
+        NSLog(@"Metal: a %lux%lu texture of pixel format %d at offset %lu with %lu bytes per row does not fit a buffer of %lu bytes", (unsigned long)descriptor.width, (unsigned long)descriptor.height, (int)descriptor.pixelFormat, (unsigned long)offset, (unsigned long)bytesPerRow, (unsigned long)buffer.length);
+        return nil;
+    }
+    if (format.channel != 1 && descriptor.usage != MTLTextureUsageShaderRead) {
+        NSLog(@"Metal: a texture on a buffer in pixel format %d can only be read by shaders: OpenGL ES 2.0 reads only 8-bit channels back, so what is drawn could not reach the buffer", (int)descriptor.pixelFormat);
+        return nil;
+    }
+    if ((self = [self initWithDescriptor:descriptor])) {
+        _buffer = buffer;
+        _bufferOffset = offset;
+        _bufferBytesPerRow = bytesPerRow;
+    }
+    return self;
+}
+
+- (id<MTLBuffer>)buffer
+{
+    return _buffer;
+}
+
+- (NSUInteger)bufferOffset
+{
+    return _bufferOffset;
+}
+
+- (NSUInteger)bufferBytesPerRow
+{
+    return _bufferBytesPerRow;
+}
+
+- (uint8_t *)revenantBufferBytes
+{
+    return (uint8_t *)_buffer.bytes + _bufferOffset;
+}
+
+- (void)revenantRefreshFromBuffer
+{
+    if (_gpuDirty || _uploadedEpoch == RevenantMetalEncoderEpoch)
+        return;
+    MTLRegion region = {{0, 0, 0}, {_width, _height, 1}};
+    if ([self revenantUploadRegion:region level:0 bytes:[self revenantBufferBytes] bytesPerRow:_bufferBytesPerRow])
+        _uploadedEpoch = RevenantMetalEncoderEpoch;
+    else
+        NSLog(@"Metal: the bytes of a buffer cannot be uploaded into the texture on it");
+}
+
+- (void)revenantSynchroniseBuffer
+{
+    if (!_gpuDirty)
+        return;
+    MTLRegion region = {{0, 0, 0}, {_width, _height, 1}};
+    if (![self revenantReadPixels:region level:0 bytesPerRow:_bufferBytesPerRow into:[self revenantBufferBytes]])
+        NSLog(@"Metal: a texture cannot be read back into the buffer it is on");
+    _gpuDirty = NO;
+}
+
+- (BOOL)revenantCopyRegion:(MTLRegion)region bytesPerRow:(NSUInteger)bytesPerRow from:(const void *)source to:(void *)target
+{
+    RevenantFormat format;
+    if (!formatFor(_pixelFormat, &format) || region.origin.x + region.size.width > _width || region.origin.y + region.size.height > _height)
+        return NO;
+    NSUInteger rowBytes = region.size.width * format.bytes;
+    if (!bytesPerRow)
+        bytesPerRow = rowBytes;
+    if (bytesPerRow < rowBytes)
+        return NO;
+    [self revenantSynchroniseBuffer];
+    uint8_t *own = [self revenantBufferBytes] + region.origin.y * _bufferBytesPerRow + region.origin.x * format.bytes;
+    for (NSUInteger row = 0; row < region.size.height; row++) {
+        if (source)
+            memmove(own + row * _bufferBytesPerRow, (const uint8_t *)source + row * bytesPerRow, rowBytes);
+        else
+            memmove((uint8_t *)target + row * bytesPerRow, own + row * _bufferBytesPerRow, rowBytes);
+    }
+    if (source)
+        _uploadedEpoch = 0;
+    return YES;
 }
 
 + (instancetype)revenantTextureFromImage:(CVImageBufferRef)image device:(RevenantMetalDevice *)device pixelFormat:(MTLPixelFormat)pixelFormat width:(size_t)width height:(size_t)height plane:(size_t)plane status:(CVReturn *)status
@@ -447,7 +542,7 @@ static int depthKind(MTLPixelFormat pixelFormat)
 {
     RevenantFormat format = {0};
     formatFor(_pixelFormat, &format);
-    return RevenantMetalResidencyPlanFor(_iosurface != NULL, _image != NULL, _kind != 0, (unsigned)format.channel);
+    return RevenantMetalResidencyPlanFor(_iosurface != NULL || _buffer != nil, _image != NULL, _kind != 0, (unsigned)format.channel);
 }
 
 - (NSArray *)revenantSnapshot
@@ -537,7 +632,9 @@ static int depthKind(MTLPixelFormat pixelFormat)
     switch ([self revenantPlan]) {
     case RevenantMetalResidencySurface:
         [self revenantAllocateColour];
-        [self revenantUploadSurface];
+        _uploadedEpoch = 0;
+        if (_iosurface)
+            [self revenantUploadSurface];
         break;
     case RevenantMetalResidencyImage:
         [self revenantRestoreImage];
@@ -570,6 +667,8 @@ static int depthKind(MTLPixelFormat pixelFormat)
 {
     if (_iosurface)
         [self revenantRefreshSurface];
+    if (_buffer)
+        [self revenantRefreshFromBuffer];
     return _name;
 }
 
@@ -588,6 +687,13 @@ static int depthKind(MTLPixelFormat pixelFormat)
     if (_iosurface) {
         [self revenantRefreshSurface];
         [self revenantMarkSurfaceDirty];
+    }
+    if (_buffer) {
+        [self revenantRefreshFromBuffer];
+        _gpuDirty = YES;
+        if (!RevenantMetalBufferTextures)
+            RevenantMetalBufferTextures = [NSMutableSet set];
+        [RevenantMetalBufferTextures addObject:self];
     }
     return [self framebufferAtLevel:0];
 }
@@ -766,6 +872,13 @@ static int depthKind(MTLPixelFormat pixelFormat)
 
 - (BOOL)revenantReadRegion:(MTLRegion)region level:(NSUInteger)level bytesPerRow:(NSUInteger)bytesPerRow into:(void *)pointer
 {
+    if (_buffer)
+        return level == 0 && [self revenantCopyRegion:region bytesPerRow:bytesPerRow from:NULL to:pointer];
+    return [self revenantReadPixels:region level:level bytesPerRow:bytesPerRow into:pointer];
+}
+
+- (BOOL)revenantReadPixels:(MTLRegion)region level:(NSUInteger)level bytesPerRow:(NSUInteger)bytesPerRow into:(void *)pointer
+{
     RevenantFormat format;
     if (_kind || !formatFor(_pixelFormat, &format) || level >= _levels)
         return NO;
@@ -814,6 +927,13 @@ static int depthKind(MTLPixelFormat pixelFormat)
 }
 
 - (BOOL)revenantWriteRegion:(MTLRegion)region level:(NSUInteger)level bytes:(const void *)pointer bytesPerRow:(NSUInteger)bytesPerRow
+{
+    if (_buffer)
+        return level == 0 && [self revenantCopyRegion:region bytesPerRow:bytesPerRow from:pointer to:NULL];
+    return [self revenantUploadRegion:region level:level bytes:pointer bytesPerRow:bytesPerRow];
+}
+
+- (BOOL)revenantUploadRegion:(MTLRegion)region level:(NSUInteger)level bytes:(const void *)pointer bytesPerRow:(NSUInteger)bytesPerRow
 {
     RevenantFormat format;
     if (_screen || _kind || !formatFor(_pixelFormat, &format) || level >= _levels)
@@ -867,8 +987,25 @@ static int depthKind(MTLPixelFormat pixelFormat)
 
 @end
 
+void RevenantMetalSynchroniseBufferTextures(void)
+{
+    for (RevenantMetalTexture *texture in RevenantMetalBufferTextures)
+        [texture revenantSynchroniseBuffer];
+    [RevenantMetalBufferTextures removeAllObjects];
+}
+
+void RevenantMetalBeginEncoder(void)
+{
+    RevenantMetalDevice *device = [RevenantMetalDevice shared];
+    [device acquire];
+    RevenantMetalSynchroniseBufferTextures();
+    RevenantMetalEncoderEpoch++;
+    [device relinquish];
+}
+
 void RevenantMetalSynchroniseSurfaceTextures(void)
 {
+    RevenantMetalSynchroniseBufferTextures();
     for (RevenantMetalTexture *texture in [RevenantMetalSurfaceTextures allObjects])
         [texture revenantSynchroniseSurface];
     [RevenantMetalSurfaceTextures removeAllObjects];
