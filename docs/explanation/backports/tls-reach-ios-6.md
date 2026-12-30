@@ -35,6 +35,9 @@ Its handshake lines depend on the network and are not asserted; only the offline
   `SSLCopyDistinguishedNames` gives the authorities the server named and `SSLGetClientCertificateState` what was sent.
   When both pauses are asked for, the engine reports the server's certificate first and the request second. Apple's TLS 1.2
   reports them in the other order. A caller that goes on after either pause works with both.
+- TLS 1.3 accepts an RSA signature only with PSS padding, and `SecKeyRawSign` of iOS 6 has no such padding. The engine
+  builds the PSS block with BoringSSL and has `SecKeyRawSign` apply the private key to it with no padding, so the key
+  stays in the Security framework. A server or a client certificate with an RSA key therefore works over TLS 1.3.
 - The cipher lists hold what BoringSSL has: no RC4, finite-field Diffie-Hellman or anonymous suite, and none with a
   CBC SHA-256 or SHA-384 MAC except `0xC027`. `SSLSetEnabledCiphers` and `SSLSetSessionConfig` drop the others, as Apple drops a number
   it does not know. `kSSLSessionConfig_anonymous` would leave nothing, and is `errSSLBadCipherSuite`.
