@@ -7,7 +7,7 @@ if component ~= "" and component ~= "Backports" and component ~= "Swift" and not
 end
 
 if component == "Swift" then
-    includes("src/Swift")
+    includes("src/Swift", "src/SwiftUIOverlays")
     return
 end
 
@@ -32,6 +32,7 @@ add_requires("toolchain@iphoneos-firmware 6.0+iPod4.1", {alias = "iphoneos-firmw
 add_requires("toolchain@iphoneos-firmware 6.1.3+iPhone4.1", {alias = "iphoneos-firmware-armv7-6.1.3", host = true})
 
 if is_plat("iphoneos") then
+    includes(path.join(ROOT, "packages", "apple_sdk.lua"))
     local packages, unknown_package = backports_requires(LIBRARIES)
     if unknown_package then
         backports_refuse(unknown_package)
