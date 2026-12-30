@@ -44,7 +44,7 @@ Consequences to respect:
 - **The C helper keeps upstream's name**, `COpenCombineHelpers`, and its
   `opencombine_*` symbols; the archive that holds it is `libCombineHelpers.a`, and the
   module map names that archive (`link "CombineHelpers"`, the last commit of the series), so a link that
-  names no archive still finds it. Keep that line: without it every Telegram-style link ends
+  names no archive still finds it. Keep that line: without it every such link ends
   with the `_opencombine_*` symbols undefined.
 
 ## 2. Layout

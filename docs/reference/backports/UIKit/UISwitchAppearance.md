@@ -7,8 +7,8 @@ backports draw the later switch on iOS 6, at its size.
 ## The switch the backports draw
 
 The model is the switch of iOS 13 to 18, as UIKit draws it in a Mac Catalyst program built with `-platform_version mac-catalyst 17.0
-17.0`: UIKit gives a program built against an SDK older than 26 the switch from before iOS 26, which is the one Telegram lays out for (its
-`SwitchNode` answers 51 by 31 below iOS 26, and 63 by 28 from iOS 26). The values below were read from the switch's layers, its animations
+17.0`: UIKit gives a program built against an SDK older than 26 the switch from before iOS 26, which is 51 by 31
+points (63 by 28 from iOS 26). The values below were read from the switch's layers, its animations
 and the private getters of `UISwitchModernVisualElement`, and checked against rendered bitmaps of every state:
 
 - Size: `initWithFrame:` with any size, `setFrame:` and `sizeThatFits:` of any size give 51 by 31, keeping the origin. `intrinsicContentSize`
@@ -46,7 +46,7 @@ its `+load` puts every method of it on `UISwitch` (`class_replaceMethod`): `init
 in them goes to `UIControl`, so the iOS 6 switch's own view (`_UISwitchInternalView`) and its pan and tap recognisers are never made, and
 the methods of UISwitch that are not replaced find no internal view and do nothing. The state is one associated object.
 
-The switch draws with layers, never with `drawRect:` (Telegram's `SwitchNodeView` gives its layer a class whose `setNeedsDisplay` does
+The switch draws with layers, never with `drawRect:` (a subclass may give its layer a class whose `setNeedsDisplay` does
 nothing): a grey capsule, a capsule for the on colour that holds the strip, and the knob, whose image stretches at its middle column when
 pressed. The knob has two images, for the off and the on place, each with its shadow cut to the track's capsule at that place, so the
 track needs no mask for it. The white knob images and the green strip are made once per process; a switch with its own `thumbTintColor`

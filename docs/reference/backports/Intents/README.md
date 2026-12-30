@@ -1,9 +1,9 @@
 # Intents on iOS 6: the data model, and the Swift module
 
-iOS 6 has no Intents framework. A Siri extension is never launched there, but Telegram's `IntentsExtensionLib`,
-`NotificationServiceExtensionLib` and the app itself build against the Intents API, and the notification service builds an
+iOS 6 has no Intents framework. A Siri extension is never launched there, but a messaging application, its
+Siri extension and its notification service extension build against the Intents API, and the notification service builds an
 `INSendMessageIntent` and keeps an image in it. The backport carries the value objects, the responses and the resolution results
-that code names, so that it links, runs and behaves as the SDK describes. Nothing here talks to Siri.
+such code names, so that it links, runs and behaves as the SDK describes. Nothing here talks to Siri.
 
 ## What is implemented
 
@@ -26,7 +26,7 @@ superclasses. `revenant_intents_equal` and `revenant_intents_hash` compare only 
 
 The SDK's Swift overlay of Intents is not shipped for armv7, so `INSendMessageIntent.setImage(_:forParameterNamed:)` with a key
 path, `INParameter(keyPath:)`, the `INCallRecord` initializers with `Double?` and `Bool?`, and `INSearchCallHistoryIntent`'s `unseen`
-are missing from an armv7 build (the calls Telegram's notification service and message code make).
+are missing from an armv7 build.
 `src/Intents/Intents.swift` is the backport's overlay for them, built with `-import-underlying-module`: the `_INIntentSetImageKeyPath`
 and `INIntentSetImageKeyPath` protocols, adopted by `INIntent`, over the refined `__setImage` and `__image`; the `INParameter`
 key path initializer, which turns the key path into its KVC string; the `INCallRecord` initializers and accessors; and the

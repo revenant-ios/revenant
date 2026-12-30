@@ -1,8 +1,8 @@
 # What revenant is for
 
 An application written for the current iOS SDK runs on an old device. The first targets are the iPhone 4S and the
-iPad 2 on iOS 6.1.3; later ones go lower (iOS 5, 4, 3, less memory). Building Telegram from source is one proof
-of it, not the goal.
+iPad 2 on iOS 6.1.3; later ones go lower (iOS 5, 4, 3, less memory). Building a large
+application from its source is one proof of it, not the goal.
 
 ## The backports
 

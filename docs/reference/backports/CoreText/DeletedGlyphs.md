@@ -47,8 +47,8 @@ library. Each one asks what it is to draw or measure and calls the system's func
   Until the flag is set, no line of the process has an offset: the five metrics entry points are one call of the system's, and the
   three draw entry points skip the lookup of the offset in the attributes of every run (`revenant_may_offset()`). Once it is set, every
   entry point looks at the runs of its line or frame, and a line or a frame without an offset still goes to the system whole. The
-  scan cannot be avoided: Telegram sets `.baselineOffset` at many sites (the stars of the service messages, the sub- and superscripts
-  of the instant pages, the input panels, alerts, list headers), through `NSMutableAttributedString` methods that the backports do not wrap.
+  scan cannot be avoided: an application sets `.baselineOffset` (for sub- and superscripts, for a symbol inside a line) through
+  `NSMutableAttributedString` methods that the backports do not wrap.
 - **A deleted glyph** (`frameworks/Backports/src/CoreText/revenant_deleted_glyphs.h`, only before iOS 7). The glyphs of the range are read,
   and the system's `CTRunDraw` draws each stretch of live glyphs by its own call with the range of the stretch, never an empty one. A range
   without the marker goes to the system as one unchanged call. The glyphs keep their positions, since `CTRunDraw` places glyph *i* at the text

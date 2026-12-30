@@ -1,6 +1,6 @@
 # MediaPlayer on iOS 6: the remote command center
 
-`MPRemoteCommandCenter` (iOS 7.1) is the API Telegram's `MediaManager.swift` uses for the lock screen and headset
+`MPRemoteCommandCenter` (iOS 7.1) is the API for the lock screen and headset
 controls. iOS 6.1.3 has none of the 19 classes below in a system framework. iOS 6 delivers the same controls as
 `UIEventTypeRemoteControl` events to `UIApplication`, which `MPRemoteCommandCenter71.m` turns into command events.
 
@@ -34,8 +34,8 @@ event for them: `changePlaybackPositionCommand`, `skipForwardCommand` and `skipB
 current types), and the two language option commands. Their event classes exist with every property, so an app's handler code
 compiles and links. No handler of these is called, and a status a handler returns is not relayed to anything.
 
-An app that needs a seek bar on the lock screen, or skip buttons, has nothing to hook on iOS 6. Telegram's
-`changePlaybackPositionCommand` handler is therefore never called on iOS 6.
+An app that needs a seek bar on the lock screen, or skip buttons, has nothing to hook on iOS 6. A
+`changePlaybackPositionCommand` handler is therefore never called there.
 
 ## Availability markers
 

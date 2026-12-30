@@ -1,7 +1,7 @@
 package("opus")
     set_kind("library")
     set_homepage("https://opus-codec.org")
-    set_description("The Opus audio codec as a static library for armv7 iOS 6: Telegram encodes its voice messages and calls with it, and its own build uses the same release")
+    set_description("The Opus audio codec as a static library for armv7 iOS 6")
     set_license("BSD-3-Clause")
     if is_mode("debug") then
         add_configs("debug", {description = "Build in the Debug configuration, which the debug mode of the project asks for.", default = true, readonly = true})

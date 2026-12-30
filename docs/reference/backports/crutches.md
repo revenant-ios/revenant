@@ -368,9 +368,9 @@ that are not text.
   generator adds `-Wno-error=format` only when `is_arch("armv7")`, so the relaxation is armv7-only. Every other `-Werror` stays strict, and no source
   is edited.
 - Why: on armv7 (ILP32) `NSInteger` is `int`, the same width as `long`, so passing an `NSInteger` to `%ld` is the same size and benign at runtime.
-  Clang still reports the type mismatch as `-Wformat`, which `-Werror` makes fatal, for example in `submodules/LegacyComponents/Sources/PGPhotoProcessPass.m`.
-- Behavior: the format warnings stay warnings on armv7. Swift `-warnings-as-errors` is unchanged. The `LegacyComponents` target still fails on a
-  different error, `UIActivityIndicatorViewStyleMedium` (iOS 13), which this entry does not cover.
+  Clang still reports the type mismatch as `-Wformat`, which `-Werror` makes fatal, in upstream sources written for arm64.
+- Behavior: the format warnings stay warnings on armv7. Swift `-warnings-as-errors` is unchanged. Other errors of such a target, a name newer
+  than its availability allows among them, are not covered by this entry.
 - Removal: a source change that passes `-Wformat` on armv7, or a decision to keep `-Werror` strict for these targets.
 
 ## Metal and Metal Performance Shaders
@@ -381,11 +381,11 @@ that are not text.
   `air2cpu_kernels` via `dlsym(RTLD_DEFAULT, "air2cpu_kernels")`; `MTLComputeCommandEncoder8.m`'s `revenantRunGroup:atGroup:atGroupPosition:threads:`
   runs each kernel instance on a CPU thread, with a barrier per group (`revenantRunGroups:threadsPerThreadgroup:grid:` dispatches the groups). A
   kernel air2es does translate reaches the GPU through the GL route (a render pass) instead; only a refused kernel takes this route.
-- Gaps: air2es lowers no kernel of Telegram's iOS corpus today — all 19 kernels in the Telegram-iOS 13.0.0 sources are refused (`metal_corpus.lua`),
+- Gaps: air2es lowers few compute kernels today: of the 19 in the corpus of application shaders it was measured on, 11 translate and 8 are refused (`metal_corpus.lua`),
   by an argument air2es does not read, a width other than a texture, a local of a type it does not hold, or an intrinsic it has no rule for
   (`air.read_texture_2d.v4f16`, `air.fwidth.f32`, `air.dot.v2f16` and others). `compute_main` of the Mac library translates to a 14,597-line GLSL ES
-  fragment and passes `air2es_check.lua` and glslangValidator (13 of 13 functions of the Mac library), but has not run on a device, and whether a
-  real Telegram build puts it in the air2cpu table is not known.
+  fragment and passes `air2es_check.lua` and glslangValidator (13 of 13 functions of the Mac library), but has not run on a device, and whether an
+  application's build puts it in the air2cpu table is not known.
 - Checked: on a jailbroken iPhone4,1 running iOS 6.1.3, the translated GL route runs `k_ok`, `k_local` and `k_ult` (10 of 10 checks pass); `k_cube`
   is refused by name, so the air2cpu route is not exercised by this check. Each pipeline logs once when a kernel first takes the air2cpu route, so
   the route is not silent.

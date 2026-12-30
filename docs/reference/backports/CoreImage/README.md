@@ -20,8 +20,8 @@ No test on a device covers that iOS 6's EXIF forms give the transforms the host'
 
 # CIColor named colours and the Metal bridge of CIContext and CIImage on iOS 6
 
-Telegram's MediaEditor uses `CIColor.clear`, `CIColor.black`, `CIColor.white` (iOS 10), `CIContext(mtlDevice:options:)` (iOS 9) and, in its
-renderer, `CIImage(mtlTexture:options:)` and `render(_:to:commandBuffer:bounds:colorSpace:)` (iOS 9). Each is implemented, not guarded.
+iOS 6 lacks `CIColor.clear`, `CIColor.black`, `CIColor.white` (iOS 10), `CIContext(mtlDevice:options:)`, `CIImage(mtlTexture:options:)` and
+`render(_:to:commandBuffer:bounds:colorSpace:)` (iOS 9). Each is implemented, not guarded.
 
 ## CIColor
 
@@ -70,7 +70,7 @@ Known gaps (see [crutches](../crutches.md), C54):
 
 The draw is faster than the route through memory, which gap 1 keeps for that call.
 
-No test covers a Metal pass of the backport that reads the texture after such a render, nor MediaEditor's own frames.
+No test covers a Metal pass of the backport that reads the texture after such a render.
 
 # CIContext initWithOptions: on iOS 6
 

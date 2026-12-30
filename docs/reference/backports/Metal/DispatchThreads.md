@@ -23,7 +23,7 @@ not change with the last dispatch.
 
 ## Checked
 
-- A Swift line of Telegram's `RoundVideoFrameProcessor.swift` that calls `dispatchThreads(_:threadsPerThreadgroup:)`
+- A Swift line that calls `dispatchThreads(_:threadsPerThreadgroup:)`
   typechecks at armv7 iOS 6.0 against the lowered SDK.
 
 No test on a device covers the dispatch itself.

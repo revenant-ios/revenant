@@ -27,17 +27,13 @@ end
 
 function groups(root)
     local byDirectory, order = {}, {}
-    for _, pattern in ipairs({"submodules/**.metal", "build-system/**.metal"}) do
-        for _, file in ipairs(os.files(path.join(root, pattern))) do
-            if not file:find("/ffmpeg/", 1, true) and not file:find("/rules_apple/test/", 1, true) then
-                local directory = path.directory(file)
-                if not byDirectory[directory] then
-                    byDirectory[directory] = {}
-                    table.insert(order, directory)
-                end
-                table.insert(byDirectory[directory], file)
-            end
+    for _, file in ipairs(os.files(path.join(root, "**.metal"))) do
+        local directory = path.directory(file)
+        if not byDirectory[directory] then
+            byDirectory[directory] = {}
+            table.insert(order, directory)
         end
+        table.insert(byDirectory[directory], file)
     end
     table.sort(order)
     return order, byDirectory

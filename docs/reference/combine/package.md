@@ -42,7 +42,7 @@ and `opencombine_next_combine_identifier`, defined in `libCombineHelpers.a`. The
 names its archive with `link "CombineHelpers"` (the last commit of the series), so the compiler records
 `-lCombineHelpers` in `Combine.o` itself, and the `-module-link-name Combine` the recipe passes makes
 every Swift object that imports Combine record `-lCombine`. A link that names no archive, as
-Telegram's Bazel link does, needs only the package's `lib` folder on its `-L` path: ld64 loads
+a Bazel application's link does, needs only the package's `lib` folder on its `-L` path: ld64 loads
 `libCombine.a` because an object references it, reads `-lCombineHelpers` from that member, and
 finds `libCombineHelpers.a` in the same folder. Without the `link` line the helper archive is
 never asked for, and the link ends with the `_opencombine_*` symbols undefined. With the line

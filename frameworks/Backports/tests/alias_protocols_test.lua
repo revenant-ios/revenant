@@ -4,7 +4,7 @@ function main()
     local dir = path.absolute(os.scriptdir())
     local backports = path.absolute(path.join(dir, ".."))
     local source = path.join(dir, "alias_protocols", "main.m")
-    local out = workspace.run("backports-foundation")
+    local out = workspace.run("backports-tests", "AliasProtocols")
     local program = path.join(out, "alias_protocols_test")
     os.vrunv("xcrun", {"clang", "-fobjc-arc", "-Wall", "-Werror=protocol", "-Werror=objc-property-implementation", "-Wno-unused-function",
                        "-I", path.join(dir, "Foundation"), "-I", path.join(backports, "src", "Foundation"), "-framework", "Foundation", "-o", program, source})
