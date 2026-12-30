@@ -9,7 +9,7 @@ and OpenSSH. The port's TLS layer is installed on the device with the root packa
 **Build host (macOS):** the Command Line Tools. The **iPhoneOS SDK** is the toolchain's
 `iphoneos-sdk` package: iOS 26.2 by default, or iOS 16.4 from [theos/sdks](https://github.com/theos/sdks)
 when the `apple_sdk` option is `16.4`. Each archive is checked against its sha256 in
-`packages/i/iphoneos-sdk/xmake.lua`. Xcode and Theos are not needed.
+`toolchain:packages/i/iphoneos-sdk/xmake.lua`. Xcode and Theos are not needed.
 revenant's `xmake` fetches `cmake`, `ninja`, `ldid` and the linker as packages.
 
 Everything targets **armv7 with a 6.0 deployment target**. Current clang compiles C++23 for

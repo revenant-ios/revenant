@@ -20,7 +20,7 @@ iOS 6.0; `FetchDescriptor`'s predicate and sort order are `Foundation.Predicate`
 - The seven macros (`Model()` among them) are declared with the framework's own `@attached` roles and compile with no plugin, because
   `#externalMacro` is only resolved when a macro is used.
 - **The expansion is not written.** `SwiftDataMacros`, the host executable that `@Model` and the other macros expand through, is not in a
-  package of ours. It is to be built against `revenant@swift-syntax` (`packages/s/swift-syntax`), which builds the SwiftSyntax modules for the
+  package of ours. It is to be built against `toolchain@swift-syntax` (`toolchain:packages/s/swift-syntax`), which builds the SwiftSyntax modules for the
   host. A program that writes `@Model` needs that plugin.
 - Eight rows wait on `Foundation.Predicate` and `Foundation.SortDescriptor` (listed in `Substrate.md`).
 
