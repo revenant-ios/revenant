@@ -88,8 +88,11 @@ int main(int argc, char *argv[])
                 fprintf(stderr, "revenant-unlock: the key event could not be sent\n");
                 return 1;
             }
-            sleep(2);
             int state = locked();
+            for (int waited = 0; state == 0 && waited < 50; waited++) {
+                usleep(100000);
+                state = locked();
+            }
             printf("%s\n", state == 0 ? "unlocked" : state == 1 || state == 2 ? "locked" : "unknown");
             return state == 1 || state == 2 ? 0 : 1;
         }

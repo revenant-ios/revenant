@@ -206,20 +206,41 @@ local function unlock(device, settings)
     if state ~= "locked" then
         raise("the screen is %s: revenant-unlock slides only a lock screen without a passcode", state or "not readable")
     end
-    device.run(settings, UNLOCK .. " wake; sleep 1; " .. UNLOCK .. " drag " .. table.concat(slide(device, settings), " "))
+    local drag = UNLOCK .. " wake && " .. UNLOCK .. " drag " .. table.concat(slide(device, settings), " ")
     slid = true
-    for _ = 1, 20 do
-        if (on_device(device, settings, UNLOCK .. " status") or ""):match("%a+") == "unlocked" then
-            return
+    for _ = 1, 5 do
+        device.run(settings, drag)
+        for _ = 1, 4 do
+            if (on_device(device, settings, UNLOCK .. " status") or ""):match("%a+") == "unlocked" then
+                return
+            end
+            os.sleep(500)
         end
-        os.sleep(500)
     end
     raise("the screen is still locked after the slide to unlock")
 end
 
+local function running(device, settings)
+    return on_device(device, settings, "launchctl list | grep 'UIKitApplication:" .. BUNDLE .. "' && echo running")
+end
+
+local function stop(device, settings)
+    if not running(device, settings) then
+        return
+    end
+    device.run(settings, "killall SwiftUIDemo")
+    for _ = 1, 20 do
+        if not running(device, settings) then
+            return
+        end
+        os.sleep(500)
+    end
+    raise("the demo that already ran on the phone did not stop")
+end
+
 local function await_launch(device, settings)
     for _ = 1, 10 do
-        if on_device(device, settings, "launchctl list | grep 'UIKitApplication:" .. BUNDLE .. "' && echo running") then
+        if running(device, settings) then
             return
         end
         os.sleep(1000)
@@ -230,8 +251,8 @@ end
 
 local function start(device, settings, setup)
     unlock(device, settings)
-    on_device(device, settings, "killall SwiftUIDemo")
-    device.run(settings, "sleep 1; rm -rf /var/revenant/show /var/revenant/gesture /var/revenant/snapshots.on /var/revenant/snapshots.png "
+    stop(device, settings)
+    device.run(settings, "rm -rf /var/revenant/show /var/revenant/gesture /var/revenant/snapshots.on /var/revenant/snapshots.png "
                .. "/var/revenant/snapshots.only /var/revenant/swiftui-snapshots " .. LOG .. " " .. LAUNCH_OUT .. " " .. LAUNCH_ERR .. "; " .. setup
                .. "; " .. SBLAUNCH .. " --stdout " .. LAUNCH_OUT .. " --stderr " .. LAUNCH_ERR .. " " .. EMULATOR_CONDITIONS .. " " .. BUNDLE)
     await_launch(device, settings)
@@ -278,7 +299,7 @@ local function run_shots(arguments)
             local touches = EXTERNAL_TOUCHES[scenario] or {}
             if #touches > 0 then
                 wait_for(device, settings, "gesture: waiting", 60, 1000)
-                os.sleep(1000)
+                settle(device, settings)
                 local row = string.format("%.4f", ROW_CENTRE_POINTS / screen_height(device, settings))
                 for _, touch in ipairs(touches) do
                     device.run(settings, UNLOCK .. " " .. (touch:gsub("ROW", row)))
