@@ -1,12 +1,48 @@
 local workspace = import("revenant.workspace", {anonymous = true})
 local lowered = import("@addon.toolchain.revenant.apple.lowered", {anonymous = true})
 
+local flat_classes = import("@addon.toolchain.revenant.apple.flat_classes", {anonymous = true})
+
 local PROBE = table.concat({
     "#import <Foundation/Foundation.h>",
     "id probeStatus(void) { return NSURLUbiquitousItemDownloadingStatusKey; }",
     "id probeDownloaded(void) { return NSURLUbiquitousItemIsDownloadedKey; }",
     "",
 }, "\n")
+
+local function provided_classes()
+    local names = {}
+    for _, name in ipairs(flat_classes.class_names()) do
+        if flat_classes.is_provided(name) then
+            table.insert(names, name)
+        end
+    end
+    return names
+end
+
+local function class_failures(sdk, vfs, output)
+    local names, lines = provided_classes(), {"#import <UIKit/UIKit.h>", "#import <Symbols/Symbols.h>"}
+    for _, name in ipairs(names) do
+        table.insert(lines, string.format("Class probe%s(void) { return [%s class]; }", name, name))
+    end
+    local source, object = path.join(output, "classes.m"), path.join(output, "classes.o")
+    local log = path.join(output, "classes.log")
+    io.writefile(source, table.concat(lines, "\n") .. "\n")
+    local built = os.execv("xcrun", {"clang", "-target", "armv7-apple-ios6.0", "-miphoneos-version-min=6.0", "-isysroot", sdk,
+                                     "-ivfsoverlay", vfs, "-fobjc-arc", "-Werror=unguarded-availability",
+                                     "-Werror=unguarded-availability-new", "-c", source, "-o", object},
+                           {try = true, stdout = log, stderr = log})
+    if built ~= 0 then
+        return {"the classes the Backports provide are not available at iOS 6: " .. (io.readfile(log) or "")}
+    end
+    local found, bindings = {}, os.iorunv("xcrun", {"nm", "-m", object})
+    for _, name in ipairs(names) do
+        if not bindings:find("(undefined) weak external _OBJC_CLASS_$_" .. name .. "\n", 1, true) then
+            table.insert(found, name .. " does not bind weakly for armv7 iOS 6, where no system library has it")
+        end
+    end
+    return found
+end
 
 local function failures(sdk)
     local found = {}
@@ -33,6 +69,7 @@ local function failures(sdk)
     if not bindings:find("(undefined) external _NSURLUbiquitousItemIsDownloadedKey", 1, true) then
         table.insert(found, "NSURLUbiquitousItemIsDownloadedKey does not bind strongly for armv7 iOS 6, where Foundation exports it: " .. bindings:trim())
     end
+    table.join2(found, class_failures(sdk, vfs, output))
     local weak = lowered.weak_absence()
     local present = "NSURLUbiquitousItemIsDownloadedKey"
     local declarations = {}
