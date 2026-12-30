@@ -1,7 +1,7 @@
 package("ffmpeg")
     set_kind("library")
     set_homepage("https://ffmpeg.org")
-    set_description("FFmpeg 8.1.2 as Telegram configures it for armv7 iOS 6: AudioToolbox AAC, ALAC and GSM, libopus, libvpx and libdav1d with their ARM assembly, at upstream n8.1.2 commit 38b88335 plus Telegram's VERSION and mov.c delta and a UInt32 out-parameter fix as commits of revenant-ios/FFmpeg on patched/n8.1.2")
+    set_description("FFmpeg 8.1.2 for armv7 iOS 6: AudioToolbox AAC, ALAC and GSM, libopus, libvpx and libdav1d with their ARM assembly, at upstream n8.1.2 commit 38b88335 plus a VERSION and mov.c delta and a UInt32 out-parameter fix as commits of revenant-ios/FFmpeg on patched/n8.1.2")
     set_license("LGPL-2.1-or-later")
     if is_mode("debug") then
         add_configs("debug", {description = "Build in the Debug configuration, which the debug mode of the project asks for.", default = true, readonly = true})
