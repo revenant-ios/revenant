@@ -1,8 +1,12 @@
+#include <dlfcn.h>
 #include <mach-o/dyld.h>
+#include <mach-o/dyld_images.h>
 #include <mach-o/getsect.h>
 #include <asl.h>
 #include <mach-o/loader.h>
 #include <objc/runtime.h>
+#include <pthread.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include "revenant_alias.h"
@@ -223,21 +227,6 @@ static int revenant_implements(Class cls, SEL selector)
     return 0;
 }
 
-static size_t revenant_collect(Class cls, const struct revenant_list *list, struct revenant_pending *pending, size_t used)
-{
-    if (!list)
-        return used;
-    for (uint32_t index = 0; index < list->count; index++) {
-        const char *name, *types;
-        IMP implementation;
-        revenant_method(list, index, &name, &types, &implementation);
-        SEL selector = sel_registerName(name);
-        if (!revenant_implements(cls, selector))
-            pending[used++] = (struct revenant_pending){cls, selector, implementation, types};
-    }
-    return used;
-}
-
 static void revenant_add_properties(Class cls, const struct revenant_list *list)
 {
     if (!list || !class_addProperty)
@@ -334,15 +323,240 @@ static void revenant_adopt_declarations(Class release, Class proxy)
     free(properties);
 }
 
+struct revenant_deferred {
+    Class cls;
+    IMP implementation;
+    const char *name;
+    const char *types;
+    uint32_t hash;
+    uint32_t next;
+    bool meta;
+    bool settled;
+};
+
+static struct revenant_deferred *revenant_deferred;
+static uint32_t *revenant_buckets;
+static uint32_t revenant_bucket_mask;
+static pthread_mutex_t revenant_deferred_lock = PTHREAD_MUTEX_INITIALIZER;
+
+typedef BOOL (*revenant_resolver)(Class, SEL, SEL);
+
+static struct {
+    const char *name;
+    bool wrapped;
+} revenant_system_resolvers[] = {{"NSObject"}, {"CALayer"}, {"CAAnimation"}, {"CABehavior"}, {"NSManagedObject"}};
+
+struct revenant_scanned {
+    const void *header;
+    struct revenant_scanned *next;
+};
+
+static struct revenant_scanned *revenant_scanned;
+
+static uint32_t revenant_hash(const char *name)
+{
+    uint32_t hash = 2166136261u;
+    for (; *name; name++)
+        hash = (hash ^ (unsigned char)*name) * 16777619u;
+    return hash;
+}
+
+static bool revenant_inherits(Class cls, Class ancestor)
+{
+    while (cls && cls != ancestor)
+        cls = class_getSuperclass(cls);
+    return cls != Nil;
+}
+
+static bool revenant_implemented_between(Class cls, Class ancestor, SEL selector)
+{
+    bool found = false;
+    for (Class current = cls; current && current != ancestor && !found; current = class_getSuperclass(current)) {
+        unsigned count = 0;
+        Method *methods = class_copyMethodList(current, &count);
+        for (unsigned index = 0; index < count && !found; index++)
+            found = method_getName(methods[index]) == selector;
+        free(methods);
+    }
+    return found;
+}
+
+static void revenant_settle(struct revenant_deferred *entry, SEL selector)
+{
+    entry->settled = true;
+    objc_lookUpClass(class_getName(entry->cls));
+    class_addMethod(entry->cls, selector, entry->implementation, entry->types);
+}
+
+static bool revenant_resolve(Class cls, SEL selector, bool meta)
+{
+    const char *name = sel_getName(selector);
+    uint32_t hash = revenant_hash(name), first = revenant_buckets[hash & revenant_bucket_mask];
+    while (first && (revenant_deferred[first].hash != hash || strcmp(revenant_deferred[first].name, name)))
+        first = revenant_deferred[first].next;
+    if (!first)
+        return false;
+    bool added = false;
+    if (meta)
+        cls = object_getClass((id)cls);
+    pthread_mutex_lock(&revenant_deferred_lock);
+    for (uint32_t index = first; index; index = revenant_deferred[index].next) {
+        struct revenant_deferred *entry = &revenant_deferred[index];
+        if (entry->settled || entry->meta != meta || entry->hash != hash || strcmp(entry->name, name) || !revenant_inherits(cls, entry->cls))
+            continue;
+        for (uint32_t other = first; other; other = revenant_deferred[other].next) {
+            struct revenant_deferred *below = &revenant_deferred[other];
+            if (below == entry || below->settled || below->meta != meta || below->hash != hash || strcmp(below->name, name)
+                || !revenant_inherits(below->cls, entry->cls))
+                continue;
+            if (revenant_implemented_between(below->cls, entry->cls, selector))
+                below->settled = true;
+            else
+                revenant_settle(below, selector);
+        }
+        revenant_settle(entry, selector);
+        added = true;
+    }
+    pthread_mutex_unlock(&revenant_deferred_lock);
+    return added;
+}
+
+static void revenant_wrap_resolver(Class cls, bool meta)
+{
+    SEL selector = sel_registerName(meta ? "resolveClassMethod:" : "resolveInstanceMethod:");
+    Method method = class_getInstanceMethod(object_getClass((id)cls), selector);
+    Class superclass = class_getSuperclass(cls);
+    if (!method || (superclass && method == class_getInstanceMethod(object_getClass((id)superclass), selector)))
+        return;
+    revenant_resolver original = (revenant_resolver)method_getImplementation(method);
+    method_setImplementation(method, imp_implementationWithBlock((id)^BOOL(Class self, SEL missing) {
+        return revenant_resolve(self, missing, meta) || original(self, selector, missing);
+    }));
+}
+
+static bool revenant_wrap_resolvers(const char *name)
+{
+    Class cls = (Class)objc_lookUpClass(name);
+    if (!cls)
+        return false;
+    revenant_wrap_resolver(cls, false);
+    revenant_wrap_resolver(cls, true);
+    return true;
+}
+
+static void revenant_wrap_system_resolvers(void)
+{
+    for (size_t index = 0; index < sizeof revenant_system_resolvers / sizeof *revenant_system_resolvers; index++) {
+        if (!revenant_system_resolvers[index].wrapped)
+            revenant_system_resolvers[index].wrapped = revenant_wrap_resolvers(revenant_system_resolvers[index].name);
+    }
+}
+
+static bool revenant_names_a_resolver(const revenant_header *header, intptr_t slide)
+{
+    unsigned long size = 0;
+    const char *names = revenant_section(header, slide, "__TEXT", "__objc_methname", &size);
+    if (!names)
+        names = revenant_section(header, slide, "__TEXT", "__cstring", &size);
+    return names && (memmem(names, size, "resolveInstanceMethod:", 22) || memmem(names, size, "resolveClassMethod:", 19));
+}
+
+static bool revenant_of_the_system(const char *path)
+{
+    return !strncmp(path, "/System/", 8) || !strncmp(path, "/usr/lib/", 9);
+}
+
+static void revenant_wrap_image(const revenant_header *header, const char *path)
+{
+    if (!path || revenant_of_the_system(path))
+        return;
+    for (struct revenant_scanned *scanned = revenant_scanned; scanned; scanned = scanned->next) {
+        if (scanned->header == header)
+            return;
+    }
+    struct revenant_scanned *scanned = malloc(sizeof *scanned);
+    *scanned = (struct revenant_scanned){header, revenant_scanned};
+    revenant_scanned = scanned;
+    for (uint32_t index = _dyld_image_count(); index-- > 0;) {
+        if ((const void *)_dyld_get_image_header(index) != (const void *)header)
+            continue;
+        intptr_t slide = _dyld_get_image_vmaddr_slide(index);
+        unsigned long size;
+        if (revenant_section(header, slide, "__DATA", "__port_catlist", &size) || !revenant_names_a_resolver(header, slide))
+            return;
+        unsigned count = 0;
+        const char **names = objc_copyClassNamesForImage(path, &count);
+        for (unsigned name = 0; name < count; name++)
+            revenant_wrap_resolvers(names[name]);
+        free(names);
+        return;
+    }
+}
+
+enum { revenant_image_ready = 45 };
+
+static const char *revenant_image_loaded(int state, uint32_t count, const struct dyld_image_info *images)
+{
+    revenant_wrap_system_resolvers();
+    for (uint32_t index = 0; index < count; index++)
+        revenant_wrap_image((const revenant_header *)images[index].imageLoadAddress, images[index].imageFilePath);
+    return NULL;
+}
+
+static void revenant_watch_images(void)
+{
+    revenant_wrap_system_resolvers();
+    for (uint32_t index = 0; index < _dyld_image_count(); index++)
+        revenant_wrap_image((const revenant_header *)_dyld_get_image_header(index), _dyld_get_image_name(index));
+    void (*watch)(int, bool, const char *(*)(int, uint32_t, const struct dyld_image_info *)) = dlsym(RTLD_DEFAULT, "dyld_register_image_state_change_handler");
+    if (watch)
+        watch(revenant_image_ready, false, revenant_image_loaded);
+}
+
+static size_t revenant_defer(Class cls, const struct revenant_list *list, bool meta, size_t used)
+{
+    for (uint32_t index = 0; list && index < list->count; index++) {
+        struct revenant_deferred *entry = &revenant_deferred[++used];
+        entry->cls = cls;
+        entry->meta = meta;
+        revenant_method(list, index, &entry->name, &entry->types, &entry->implementation);
+        entry->hash = revenant_hash(entry->name);
+        uint32_t *bucket = &revenant_buckets[entry->hash & revenant_bucket_mask];
+        entry->next = *bucket;
+        *bucket = (uint32_t)used;
+    }
+    return used;
+}
+
+static void revenant_defer_categories(const struct revenant_category *const *categories, const Class *classes, size_t count, size_t capacity)
+{
+    if (!capacity)
+        return;
+    size_t buckets = 64;
+    while (buckets < capacity)
+        buckets *= 2;
+    revenant_bucket_mask = (uint32_t)buckets - 1;
+    revenant_buckets = calloc(buckets, sizeof *revenant_buckets);
+    revenant_deferred = calloc(capacity + 1, sizeof *revenant_deferred);
+    size_t used = 0;
+    for (size_t index = 0; index < count; index++) {
+        if (!classes[index])
+            continue;
+        used = revenant_defer(classes[index], categories[index]->instance_methods, false, used);
+        used = revenant_defer(object_getClass((id)classes[index]), categories[index]->class_methods, true, used);
+    }
+    revenant_watch_images();
+}
+
 REVENANT_SETUP(attach, revenant_backports_attach)
 {
     unsigned long size;
     const struct revenant_category *const *categories = (const struct revenant_category *const *)revenant_section(&__dso_handle, revenant_slide(), "__DATA", "__port_catlist", &size);
     size_t count = categories ? size / sizeof(void *) : 0;
-    size_t capacity = 0;
+    size_t capacity = 0, deferred = 0;
     for (size_t index = 0; index < count; index++) {
         const struct revenant_category *category = categories[index];
-        capacity += (category->instance_methods ? category->instance_methods->count : 0) + (category->class_methods ? category->class_methods->count : 0);
+        deferred += (category->instance_methods ? category->instance_methods->count : 0) + (category->class_methods ? category->class_methods->count : 0);
     }
     unsigned long own_size = 0;
     const struct revenant_alias *own = revenant_section(&__dso_handle, revenant_slide(), "__DATA", "__port_alias", &own_size);
@@ -365,15 +579,6 @@ REVENANT_SETUP(attach, revenant_backports_attach)
     free(aliases);
     struct revenant_pending *pending = calloc(capacity ? capacity : 1, sizeof *pending);
     size_t used = 0;
-    for (size_t index = 0; index < count; index++) {
-        const struct revenant_category *category = categories[index];
-        Class cls = classes[index];
-        if (!cls)
-            continue;
-        objc_lookUpClass(class_getName(cls));
-        used = revenant_collect(cls, category->instance_methods, pending, used);
-        used = revenant_collect(object_getClass((id)cls), category->class_methods, pending, used);
-    }
     for (size_t index = 0; index < own_count; index++) {
         if (!releases[index])
             continue;
@@ -392,8 +597,9 @@ REVENANT_SETUP(attach, revenant_backports_attach)
     for (size_t index = 0; index < count; index++) {
         const struct revenant_category *category = categories[index];
         Class cls = classes[index];
-        if (!cls)
+        if (!cls || (!category->protocols && !category->instance_properties))
             continue;
+        objc_lookUpClass(class_getName(cls));
         for (uintptr_t protocol = 0; category->protocols && protocol < category->protocols->count; protocol++) {
             Protocol *found = objc_getProtocol(category->protocols->list[protocol]->name);
             if (found && !class_conformsToProtocol(cls, found))
@@ -401,6 +607,7 @@ REVENANT_SETUP(attach, revenant_backports_attach)
         }
         revenant_add_properties(cls, category->instance_properties);
     }
+    revenant_defer_categories(categories, classes, count, deferred);
     free(classes);
     revenant_free_snapshots();
 }
