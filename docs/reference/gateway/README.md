@@ -23,19 +23,47 @@ else in the cache moves: no segment grows, no image's link-edit data shifts, and
 bytes — the program itself verifies this for every early image's header page before it exits, and the whole copy is
 otherwise identical to `CACHE` outside the headers it was asked to change.
 
+    revenant-retarget [--watch] SYSTEM_VERSION_PLIST LIBRARY=REPLACEMENT... FILE_OR_FOLDER...
+
+| Argument | What it is |
+| --- | --- |
+| `--watch` | go over the folders inside one folder, then wait: a folder that is added, or whose own entries change, is gone over again; the program does not end |
+| `SYSTEM_VERSION_PLIST` | `/System/Library/CoreServices/SystemVersion.plist` of the running system; a program whose load commands name an SDK no newer than its `ProductVersion` is left alone |
+| `LIBRARY=REPLACEMENT` | the library name to replace in a program's load commands, and the name to write; the new name must fit in the place of the old one |
+| `FILE_OR_FOLDER` | the programs to change; a folder is searched, links are not followed, files that are no Mach-O are skipped |
+
+It prints the path of each program it changed. A program it cannot read or change is named on standard error and left as it
+was, the others are still changed, and the exit status is 1. Swapping both sides of every `LIBRARY=REPLACEMENT` undoes the change.
+
 | Target | What it is |
 | --- | --- |
-| `revenant-reexport` | the program for the device |
-| `reexport-host` | the same program for the Mac |
-| `FoundationGateway`, `UIKitGateway` | the libraries actually reexported, declared in `frameworks/Backports/gateway.lua` |
+| `revenant-reexport`, `revenant-retarget` | the programs for the device |
+| `reexport-host`, `retarget-host` | the same programs for the Mac |
+| `<Name>Gateway` | revenant's additions to one of Apple's libraries: System, objc, CoreFoundation, Foundation, UIKit (`frameworks/Backports/gateway.lua`) |
+| `<Name>Umbrella` | the library that reexports Apple's library and then the additions; its file is `/usr/lib/revenant/<Name>` |
+
+`xmake deb revenant-retarget` writes the package `org.revenant.gateway`:
+
+| Path | What is there |
+| --- | --- |
+| `/private/var/revenant/libexec/revenant-retarget` | the program |
+| `/private/var/revenant/lib/org.revenant.gateway/` | the additions |
+| `/usr/lib/revenant/` | the umbrella libraries; a name here must be no longer than Apple's |
+| `/Library/LaunchDaemons/org.revenant.gateway.plist` | the job that keeps the program on `/private/var/mobile/Applications` |
+
+`launchctl` of iOS 6 loads a job that is not Apple's only when `kern.bootargs` holds `cs_enforcement_disable=1`, which the
+jailbreak leaves there. The test boots the emulator with that argument; without it `launchctl` answers `no plist was returned`.
+
+Installing it starts the job. Removing it stops the job and gives every changed program its first library names back.
 
 | Test | Where | What it checks |
 | --- | --- | --- |
 | `gateway_reexport/6.0`, `gateway_reexport/6.1.3` | host | on the firmware's cache: the written copy is the same size as the original; reexporting `CoreFoundation`, an early image, is refused |
 | `gateway_boot/edited` | emulator (`--tests=device`) | iOS 6.1.3 boots on a cache whose Foundation and UIKit reexport the gateway libraries; a program linked only to Apple's frameworks gets the added classes from them and the old ones from the system; no process leaves a crash report |
 | `gateway_boot/untouched` | emulator (`--tests=device`) | the same program does not start on the firmware's own cache |
+| `gateway_boot/installed` | emulator (`--tests=device`) | with the package installed, the same program is moved into the applications folder as `installd` does it; its file is replaced and it then passes every check, on the firmware's own cache |
+| `gateway_retarget/system_apps` | host | on the applications of iOS 6.1.3: nothing changes on their own release; on an older one only the library names and the digest of their page change; the change is undone byte for byte; `--watch` sees applications that are present, added, added again and replaced, and goes on after a damaged one |
 
-`CoreFoundation` and `libSystem` cannot be reexported this way: `launchd` loads them before the jailbreak can act, so
-any change to their header pages risks the boot. `frameworks/Backports/gateway.lua` builds a `CoreFoundationGateway`
-and a `SystemGateway` library as well, but nothing reexports them into a cache; they exist for a future gateway that
-does not depend on editing the shared cache before the jailbreak runs.
+`CoreFoundation` and `libSystem` cannot be reexported from the cache: `launchd` loads them before the jailbreak can act, so
+any change to their header pages risks the boot. An application's own file can name them, which is what `revenant-retarget` does.
+A cache that reexports the additions also needs `/private/var` mounted before the first program that uses Foundation starts.

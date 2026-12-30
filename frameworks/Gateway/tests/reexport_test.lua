@@ -2,8 +2,8 @@ local firmware = import("revenant.apple.firmware", {anonymous = true})
 
 local FRAMEWORKS = "/System/Library/Frameworks/"
 local REEXPORTS = {
-    FRAMEWORKS .. "Foundation.framework/Foundation=/usr/lib/revenant/libFoundationGateway.dylib",
-    FRAMEWORKS .. "UIKit.framework/UIKit=/usr/lib/revenant/libUIKitGateway.dylib"
+    FRAMEWORKS .. "Foundation.framework/Foundation=/private/var/revenant/lib/org.revenant.gateway/libFoundationGateway.dylib",
+    FRAMEWORKS .. "UIKit.framework/UIKit=/private/var/revenant/lib/org.revenant.gateway/libUIKitGateway.dylib"
 }
 local EARLY = {"sbin/launchd", "bin/launchctl", "usr/libexec/amfid", "sbin/mount"}
 local REFUSED = FRAMEWORKS .. "CoreFoundation.framework/CoreFoundation"

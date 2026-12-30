@@ -2,6 +2,8 @@
 #include <dlfcn.h>
 #include <stdio.h>
 
+#define GATEWAY(name) REVENANT_GATEWAY_FOLDER "/lib" name "Gateway.dylib"
+
 static int failures;
 
 static void check(const char *name, BOOL ok)
@@ -26,9 +28,9 @@ int main(void)
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"t" message:@"m" preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"ok" style:UIAlertActionStyleDefault handler:nil]];
         check("alert controller", [alert.title isEqualToString:@"t"] && alert.actions.count == 1);
-        check("added Foundation class", from([NSURLComponents class], "/usr/lib/revenant/libFoundationGateway.dylib"));
-        check("added UIKit classes", from([UIAlertController class], "/usr/lib/revenant/libUIKitGateway.dylib")
-              && from([UIStackView class], "/usr/lib/revenant/libUIKitGateway.dylib"));
+        check("added Foundation class", from([NSURLComponents class], GATEWAY("Foundation")));
+        check("added UIKit classes", from([UIAlertController class], GATEWAY("UIKit"))
+              && from([UIStackView class], GATEWAY("UIKit")));
         check("system Foundation class", from([NSFileManager class], "/System/Library/Frameworks/Foundation.framework/Foundation"));
         check("system UIKit class", from([UIView class], "/System/Library/Frameworks/UIKit.framework/UIKit"));
         printf("GATEWAY-DONE %d\n", failures);

@@ -1,5 +1,6 @@
 local SOURCES = path.join(os.scriptdir(), "src")
 local WARNINGS = {"-Wall", "-Wextra", "-Werror"}
+local LIBRARIES = {"System", "objc", "CoreFoundation", "Foundation", "UIKit"}
 
 local function host_program(name, files)
     target(name)
@@ -29,12 +30,26 @@ if is_plat("iphoneos") then
         add_rules("revenant::daemon")
         set_languages("c11")
         add_cflags(WARNINGS)
-        add_files("src/retarget.c", "src/support.c")
+        add_files("src/retarget.c", "src/watch.c", "src/support.c")
+        add_frameworks("CoreFoundation")
+        for _, name in ipairs(LIBRARIES) do
+            add_deps(name .. "Gateway", name .. "Umbrella", {inherit = false})
+        end
+        set_values("revenant.control", "src/packaging/control")
+        set_values("revenant.version", "1.0.0")
+        on_config(function (target)
+            local package = import("package", {rootdir = path.join(os.scriptdir(), "tools"), anonymous = true})
+            target:set("values", "revenant.maintainer-scripts", package.maintainer_scripts(target))
+        end)
+        after_install(function (target)
+            import("package", {rootdir = path.join(os.scriptdir(), "tools"), anonymous = true}).install(target)
+        end)
     target_end()
 end
 
 host_program("reexport-host", {"src/reexport.c", "src/support.c"})
-host_program("retarget-host", {"src/retarget.c", "src/support.c"})
+host_program("retarget-host", {"src/retarget.c", "src/watch.c", "src/support.c"})
+    add_frameworks("CoreFoundation")
 target_end()
 
 if is_plat("iphoneos") and get_config("tests") == "device" and (get_config("component") or "") == "" then
@@ -46,13 +61,14 @@ if is_plat("iphoneos") and get_config("tests") == "device" and (get_config("comp
         set_default(false)
         set_group("device")
         add_deps("reexport-host", "retarget-host")
-        for _, name in ipairs({"System", "objc", "CoreFoundation", "Foundation", "UIKit"}) do
-            add_deps(name .. "Gateway", name .. "Umbrella")
+        add_deps("revenant-retarget", {inherit = false})
+        for _, name in ipairs(LIBRARIES) do
+            add_deps(name .. "Gateway", name .. "Umbrella", {inherit = false})
         end
         add_packages("emulator-guest", "emulator", "ld64")
         add_tests("edited")
         add_tests("untouched")
-        add_tests("retargeted")
+        add_tests("installed")
         on_test(function (target, opt)
             local check = import("boot_test", {rootdir = path.join(os.scriptdir(), "tests"), anonymous = true})
             return check.passes(target, path.filename(opt.name))

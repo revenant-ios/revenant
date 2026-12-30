@@ -1,4 +1,5 @@
 local firmware = import("revenant.apple.firmware", {anonymous = true})
+import("core.base.process")
 
 local FRAMEWORKS = "/System/Library/Frameworks/"
 local CHANGES = {
@@ -10,12 +11,18 @@ local CHANGES = {
 }
 local PAGE = 4096
 
-function changes()
-    local arguments = {}
+function command(system_version, ...)
+    local arguments = {system_version}
     for _, change in ipairs(CHANGES) do
         table.insert(arguments, change[1] .. "=" .. change[2])
     end
-    return arguments
+    return table.join(arguments, ...)
+end
+
+local function system_of(folder, release)
+    local file = path.join(folder, "SystemVersion-" .. release .. ".plist")
+    io.writefile(file, '<plist version="1.0"><dict><key>ProductVersion</key><string>' .. release .. "</string></dict></plist>")
+    return file
 end
 
 local function libraries(file)
@@ -36,6 +43,68 @@ local function first_page_digest(file, folder)
     return (digest:gsub("%x%x", function (byte) return string.char(tonumber(byte, 16)) end))
 end
 
+local function wait_for(what, done)
+    for _ = 1, 200 do
+        if done() then
+            return
+        end
+        os.sleep(50)
+    end
+    raise("10 seconds passed and %s", what)
+end
+
+local function installs_are_seen(program, older, source, folder)
+    local applications = path.join(folder, "Applications")
+    local staging = path.join(folder, "staging")
+    local errors = path.join(folder, "watch.err")
+    local function install(name, file)
+        local staged = path.join(staging, name)
+        os.mkdir(path.join(staged, "Example.app"))
+        os.cp(file, path.join(staged, "Example.app", "Example"))
+        os.mv(staged, path.join(applications, name))
+        return path.join(applications, name, "Example.app", "Example")
+    end
+    local function changed(file)
+        return function () return os.isfile(file) and libraries(file):find("/usr/lib/revenant/UIKit", 1, true) ~= nil end
+    end
+    os.mkdir(applications)
+    local present = install("present", source)
+    local cut = path.join(folder, "cut")
+    io.writefile(cut, io.readfile(source, {encoding = "binary"}):sub(1, 64), {encoding = "binary"})
+    local watcher = process.openv(program, table.join("--watch", command(older, applications)), {stderr = errors})
+    try {
+        function ()
+            wait_for("an application installed before the start is unchanged", changed(present))
+            wait_for("an application installed later is unchanged", changed(install("later", source)))
+            install("damaged", cut)
+            wait_for("an application installed after a damaged one is unchanged", changed(install("next", source)))
+            os.rm(path.join(applications, "later"))
+            wait_for("an application installed again under the same name is unchanged", changed(install("later", source)))
+            os.rm(path.join(applications, "next", "Example.app"))
+            os.mkdir(path.join(staging, "New.app"))
+            os.cp(source, path.join(staging, "New.app", "Example"))
+            os.mv(path.join(staging, "New.app"), path.join(applications, "next", "Example.app"))
+            wait_for("an application replaced in its folder is unchanged", changed(path.join(applications, "next", "Example.app", "Example")))
+        end,
+        finally {function () watcher:kill() watcher:wait(5000) watcher:close() end}
+    }
+    assert(io.readfile(errors):find("damaged", 1, true), "the damaged application is not named in the log")
+end
+
+local function undone(program, older, source, folder)
+    local file = path.join(folder, "undone")
+    os.cp(source, file)
+    local before = io.readfile(file, {encoding = "binary"})
+    os.vrunv(program, command(older, file))
+    assert(io.readfile(file, {encoding = "binary"}) ~= before, "the file did not change")
+    local arguments = {older}
+    for _, change in ipairs(CHANGES) do
+        table.insert(arguments, change[2] .. "=" .. change[1])
+    end
+    os.vrunv(program, table.join(arguments, file))
+    assert(io.readfile(file, {encoding = "binary"}) == before, "the reverse change does not restore the file byte for byte")
+end
+
 function passes(target)
     local cache = firmware.cache_of("armv7", "6.1.3")
     local rootfs = cache:sub(1, cache:find("/System/Library/Caches/", 1, true) - 1)
@@ -43,6 +112,8 @@ function passes(target)
     local program = path.absolute(target:dep("retarget-host"):targetfile())
     os.tryrm(folder)
     os.mkdir(folder)
+    local older = system_of(folder, "5.0")
+    local own = path.join(rootfs, "System", "Library", "CoreServices", "SystemVersion.plist")
     local checked = 0
     for _, app in ipairs(os.dirs(path.join(rootfs, "Applications", "*.app"))) do
         local source = path.join(app, path.basename(app))
@@ -53,21 +124,31 @@ function passes(target)
             local before = libraries(copy)
             local signed = io.readfile(copy, {encoding = "binary"}):find(first_page_digest(copy, folder), 1, true)
             assert(signed, "%s: the test finds no digest of the first page to begin with", copy)
-            os.vrunv(program, table.join(changes(), copy))
+            assert(os.iorunv(program, command(own, copy)) == "", "%s: changed on the release whose SDK it was built with", copy)
+            os.vrunv(program, command(older, copy))
             assert(libraries(copy) == expected(before), "%s: the libraries are\n%s", copy, libraries(copy))
             assert(os.filesize(copy) == os.filesize(source), "%s: the size changed", copy)
             assert(os.iorunv("stat", {"-f", "%Lp", copy}):trim() == "751", "%s: the mode changed", copy)
             local digest = io.readfile(copy, {encoding = "binary"}):find(first_page_digest(copy, folder), 1, true)
             assert(digest == signed, "%s: the signature does not hold the digest of the changed page", copy)
-            assert(os.iorunv(program, table.join(changes(), copy)) == "", "%s: a second run changes the file again", copy)
+            assert(os.iorunv(program, command(older, copy)) == "", "%s: a second run changes the file again", copy)
             checked = checked + 1
         end
     end
     assert(checked > 0, "no application in the firmware")
-    local text = path.join(folder, "text")
-    io.writefile(text, "not a program\n")
-    os.vrunv(program, table.join(changes(), text))
-    assert(io.readfile(text) == "not a program\n", "a file that is not a program changed")
+    local application = path.join(folder, "Example.app")
+    local nested = path.join(application, "Frameworks", "Nested.framework", "Nested")
+    os.mkdir(path.directory(nested))
+    os.cp(path.join(rootfs, "Applications", "MobileSafari.app", "MobileSafari"), nested)
+    io.writefile(path.join(application, "text"), "not a program\n")
+    io.writefile(path.join(application, "empty"), "")
+    os.ln(nested, path.join(application, "link"))
+    assert(os.iorunv(program, command(older, application)):trim() == nested, "a folder's programs are changed, and nothing else")
+    assert(io.readfile(path.join(application, "text")) == "not a program\n", "a file that is not a program changed")
+    assert(os.islink(path.join(application, "link")), "a link became a file")
+    local source = path.join(rootfs, "Applications", "MobileSafari.app", "MobileSafari")
+    undone(program, older, source, folder)
+    installs_are_seen(program, older, source, folder)
     os.rm(folder)
     return true
 end
