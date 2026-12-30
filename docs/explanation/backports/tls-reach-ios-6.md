@@ -10,9 +10,8 @@ The system stack therefore cannot reach an endpoint that needs TLS 1.3, an AEAD 
 does not hold. This applies to every app that uses the system TLS.
 Certificate evaluation is done by `SecTrust`.
 
-The probe runs against the iPhone4,1 image of iOS 6.1.3, with host networking. Run it with:
-
-    xmake l -P . frameworks/Backports/tests/emulate/tlsprobe/tlsprobe.lua
+The probe runs against the iPhone4,1 image of iOS 6.1.3, with host networking. Run it with
+`xmake test -P . emulate_backports/tlsprobe`, in a project configured with `-p iphoneos -a armv7 --tests=device`.
 
 Its handshake lines depend on the network and are not asserted; only the offline facts above are.
 
