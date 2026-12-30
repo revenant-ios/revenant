@@ -10,9 +10,11 @@ if is_plat("iphoneos") then
             local failures = {}
             for _, framework in ipairs(table.orderkeys(packages)) do
                 local name = packages[framework]
-                local scratch = import("fixtures", {rootdir = suites_addon(), anonymous = true}).scratch()
-                for _, failure in ipairs(import("backports_install", {rootdir = here, anonymous = true}).failures({
-                    package = name, xmake = os.programfile(), root = os.projectdir(), scratch = scratch})) do
+                local found = import("revenant.workspace", {anonymous = true}).task(target:name() .. "-" .. name, function (scratch)
+                    return import("backports_install", {rootdir = here, anonymous = true}).failures({
+                        package = name, xmake = os.programfile(), root = os.projectdir(), scratch = scratch})
+                end)
+                for _, failure in ipairs(found) do
                     table.insert(failures, failure)
                 end
             end

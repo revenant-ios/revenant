@@ -29,7 +29,7 @@ local function check_payment_members()
     if not sdk or sdk == "" then
         sdk = sdkfiles.sdk_folder()
     end
-    local root = path.join(workspace.scratch(), "storekit-test")
+    local root = workspace.run("storekit-test")
     os.tryrm(root)
     local object = path.join(root, "StoreKit", "src", "StoreKit", "SKPayment+ApplicationUsername.o")
     os.mkdir(path.directory(object))
