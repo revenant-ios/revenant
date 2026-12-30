@@ -44,8 +44,8 @@ emulation:
 
 - **`URLSession.dataTaskPublisher`** is marked iOS 7; on iOS 6 it needs the
   `URLSession` a port carries from the backports.
-- **`Merge`, `CombineLatest`, `collect(_:options:)`**: OpenCombine has none of
-  them, so its suite does not exercise them.
+- **`Merge`, `CombineLatest`, `collect(_:options:)`**: revenant's fork of OpenCombine
+  has them, upstream does not, and the suite has no test of them.
 
 ## Device status
 

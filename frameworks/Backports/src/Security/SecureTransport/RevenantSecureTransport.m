@@ -1,4 +1,7 @@
 #import <Foundation/Foundation.h>
+#import <Security/SecCertificate.h>
+#import <Security/SecIdentity.h>
+#import <Security/SecProtocolTypes.h>
 #import <Security/SecureTransport.h>
 #import <Security/SecTrust.h>
 #import <dispatch/dispatch.h>
@@ -111,6 +114,108 @@ static BOOL RevenantOwnsContext(SSLContextRef context)
         return function ? function(__VA_ARGS__) : (Unavailable); \
     } while (0)
 
+const CFStringRef kSSLSessionConfig_default = CFSTR("default");
+const CFStringRef kSSLSessionConfig_ATSv1 = CFSTR("ATSv1");
+const CFStringRef kSSLSessionConfig_ATSv1_noPFS = CFSTR("ATSv1_noPFS");
+const CFStringRef kSSLSessionConfig_standard = CFSTR("standard");
+const CFStringRef kSSLSessionConfig_RC4_fallback = CFSTR("RC4_fallback");
+const CFStringRef kSSLSessionConfig_TLSv1_fallback = CFSTR("TLSv1_fallback");
+const CFStringRef kSSLSessionConfig_TLSv1_RC4_fallback = CFSTR("TLSv1_RC4_fallback");
+const CFStringRef kSSLSessionConfig_legacy = CFSTR("legacy");
+const CFStringRef kSSLSessionConfig_legacy_DHE = CFSTR("legacy_DHE");
+const CFStringRef kSSLSessionConfig_anonymous = CFSTR("anonymous");
+const CFStringRef kSSLSessionConfig_3DES_fallback = CFSTR("3DES_fallback");
+const CFStringRef kSSLSessionConfig_TLSv1_3DES_fallback = CFSTR("TLSv1_3DES_fallback");
+
+static const uint16_t kRevenantForwardSecretSuites[] = {0xC02C, 0xC02B, 0xC024, 0xC023, 0xC00A, 0xC009, 0xC030, 0xC02F, 0xC028, 0xC027, 0xC014, 0xC013};
+static const uint16_t kRevenantStaticKeySuites[] = {0x009D, 0x009C, 0x003D, 0x003C, 0x0035, 0x002F};
+static const uint16_t kRevenantTripleDESSuites[] = {0xC008, 0xC012, 0x000A};
+static const uint16_t kRevenantFiniteFieldSuites[] = {0x009F, 0x009E, 0x006B, 0x0067, 0x0039, 0x0033, 0x0016};
+static const uint16_t kRevenantAnonymousSuites[] = {0xC019, 0xC018, 0x006D, 0x003A, 0x006C, 0x0034};
+
+#define RevenantSuites(Table) RevenantSuiteNumbers(Table, sizeof Table / sizeof Table[0])
+
+static NSArray<NSNumber *> *RevenantSuiteNumbers(const uint16_t *suites, size_t count)
+{
+    NSMutableArray<NSNumber *> *numbers = [NSMutableArray arrayWithCapacity:count];
+    for (size_t index = 0; index < count; index++)
+        [numbers addObject:@(suites[index])];
+    return numbers;
+}
+
+static NSDictionary<NSString *, NSArray<NSNumber *> *> *RevenantConfigurations(void)
+{
+    static NSDictionary<NSString *, NSArray<NSNumber *> *> *configurations;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSArray<NSNumber *> *forward = RevenantSuites(kRevenantForwardSecretSuites);
+        NSArray<NSNumber *> *standard = [forward arrayByAddingObjectsFromArray:RevenantSuites(kRevenantStaticKeySuites)];
+        NSArray<NSNumber *> *all = [standard arrayByAddingObjectsFromArray:RevenantSuites(kRevenantTripleDESSuites)];
+        NSMutableDictionary<NSString *, NSArray<NSNumber *> *> *lists = [NSMutableDictionary dictionary];
+        for (NSString *name in @[@"default", @"RC4_fallback", @"TLSv1_fallback", @"TLSv1_RC4_fallback", @"legacy", @"3DES_fallback", @"TLSv1_3DES_fallback"])
+            lists[name] = all;
+        lists[@"ATSv1"] = forward;
+        lists[@"ATSv1_noPFS"] = standard;
+        lists[@"standard"] = standard;
+        lists[@"legacy_DHE"] = [all arrayByAddingObjectsFromArray:RevenantSuites(kRevenantFiniteFieldSuites)];
+        lists[@"anonymous"] = RevenantSuites(kRevenantAnonymousSuites);
+        configurations = [lists copy];
+    });
+    return configurations;
+}
+
+static NSArray<NSNumber *> *RevenantSupportedSuites(void)
+{
+    static NSArray<NSNumber *> *supported;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        uint16_t suites[64];
+        supported = RevenantSuiteNumbers(suites, RevenantTLSSupportedSuites(suites, sizeof suites / sizeof suites[0]));
+    });
+    return supported;
+}
+
+static NSArray<NSNumber *> *RevenantSupportedAmong(NSArray<NSNumber *> *listed)
+{
+    NSArray<NSNumber *> *supported = RevenantSupportedSuites();
+    return [listed filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSNumber *suite, NSDictionary *bindings) {
+        return [supported containsObject:suite];
+    }]];
+}
+
+static NSArray<NSNumber *> *RevenantEnabledSuites(RevenantSSLContext *context)
+{
+    if (context->options.ciphersuites.count > 0)
+        return context->options.ciphersuites;
+    uint16_t suites[64];
+    return RevenantSuiteNumbers(suites, RevenantTLSDefaultSuites(suites, sizeof suites / sizeof suites[0]));
+}
+
+static OSStatus RevenantCopySuiteList(NSArray<NSNumber *> *suites, SSLCipherSuite *ciphers, size_t *count)
+{
+    if (!ciphers || !count)
+        return errSecParam;
+    if (*count < suites.count)
+        return errSSLBufferOverflow;
+    *count = suites.count;
+    for (NSUInteger index = 0; index < suites.count; index++)
+        ciphers[index] = suites[index].unsignedShortValue;
+    return noErr;
+}
+
+static OSStatus RevenantCheckCertificates(CFArrayRef certificates)
+{
+    CFIndex count = CFArrayGetCount(certificates);
+    if (count == 0)
+        return errSSLBadCert;
+    for (CFIndex index = 0; index < count; index++) {
+        CFTypeRef value = CFArrayGetValueAtIndex(certificates, index);
+        if (CFGetTypeID(value) != (index == 0 ? SecIdentityGetTypeID() : SecCertificateGetTypeID()))
+            return errSecParam;
+    }
+    return noErr;
+}
+
 static BOOL RevenantWireVersion(SSLProtocol protocol, uint16_t *version)
 {
     switch (protocol) {
@@ -178,7 +283,7 @@ OSStatus SSLSetConnection(SSLContextRef context, SSLConnectionRef connection)
         RevenantDefer(SSLSetConnection, errSecParam, context, connection);
     RevenantSSLContext *value = RevenantSSLOf(context);
     if (value->engine)
-        return errSSLBadConfiguration;
+        return errSecBadReq;
     value->connection = connection;
     return noErr;
 }
@@ -202,7 +307,7 @@ OSStatus SSLSetIOFuncs(SSLContextRef context, SSLReadFunc readFunc, SSLWriteFunc
     if (!readFunc || !writeFunc)
         return errSecParam;
     if (value->engine)
-        return errSSLBadConfiguration;
+        return errSecBadReq;
     value->readFunc = readFunc;
     value->writeFunc = writeFunc;
     return noErr;
@@ -216,7 +321,7 @@ OSStatus SSLSetPeerDomainName(SSLContextRef context, const char *peerName, size_
     if (!peerName && peerNameLen)
         return errSecParam;
     if (value->engine)
-        return errSSLBadConfiguration;
+        return errSecBadReq;
     NSString *name = peerNameLen ? [[NSString alloc] initWithBytes:peerName length:peerNameLen encoding:NSUTF8StringEncoding] : nil;
     if (peerNameLen && !name)
         return errSecParam;
@@ -260,7 +365,7 @@ OSStatus SSLSetProtocolVersionMin(SSLContextRef context, SSLProtocol minVersion)
     if (!RevenantWireVersion(minVersion, &version))
         return errSecParam;
     if (value->engine)
-        return errSSLBadConfiguration;
+        return errSecBadReq;
     value->options.minTLSVersion = version;
     return noErr;
 }
@@ -274,7 +379,7 @@ OSStatus SSLSetProtocolVersionMax(SSLContextRef context, SSLProtocol maxVersion)
     if (!RevenantWireVersion(maxVersion, &version))
         return errSecParam;
     if (value->engine)
-        return errSSLBadConfiguration;
+        return errSecBadReq;
     value->options.maxTLSVersion = version;
     return noErr;
 }
@@ -287,11 +392,14 @@ OSStatus SSLSetEnabledCiphers(SSLContextRef context, const SSLCipherSuite *ciphe
     if (!ciphers && numCiphers)
         return errSecParam;
     if (value->engine)
-        return errSSLBadConfiguration;
-    NSMutableArray<NSNumber *> *suites = [NSMutableArray arrayWithCapacity:numCiphers];
+        return errSecBadReq;
+    NSMutableArray<NSNumber *> *listed = [NSMutableArray arrayWithCapacity:numCiphers];
     for (size_t index = 0; index < numCiphers; index++)
-        [suites addObject:@(ciphers[index])];
-    value->options.ciphersuites = suites;
+        [listed addObject:@(ciphers[index])];
+    NSArray<NSNumber *> *suites = RevenantSupportedAmong(listed);
+    if (suites.count == 0)
+        return errSecParam;
+    value->options.ciphersuites = [suites mutableCopy];
     return noErr;
 }
 
@@ -301,10 +409,13 @@ OSStatus SSLSetSessionOption(SSLContextRef context, SSLSessionOption option, Boo
         RevenantDefer(SSLSetSessionOption, errSecParam, context, option, value);
     RevenantSSLContext *target = RevenantSSLOf(context);
     if (target->engine)
-        return errSSLBadConfiguration;
+        return errSecBadReq;
     switch ((int)option) {
     case kSSLSessionOptionBreakOnServerAuth:
         target->options.breaksOnServerAuth = value;
+        return noErr;
+    case kSSLSessionOptionBreakOnCertRequested:
+        target->options.breaksOnCertificateRequest = value;
         return noErr;
     case kSSLSessionOptionBreakOnClientAuth:
         target->breaksOnClientAuth = value;
@@ -347,6 +458,8 @@ OSStatus SSLRead(SSLContextRef context, void *data, size_t dataLength, size_t *p
     RevenantSSLContext *value = RevenantSSLOf(context);
     if (!processed)
         return errSecParam;
+    if (value->ending == kSSLAborted)
+        return errSSLClosedAbort;
     if (!value->engine || !RevenantTLSEngineIsEstablished(value->engine))
         return errSSLProtocol;
     OSStatus status = RevenantTLSEngineRead(value->engine, data, dataLength, processed);
@@ -364,6 +477,8 @@ OSStatus SSLWrite(SSLContextRef context, const void *data, size_t dataLength, si
     RevenantSSLContext *value = RevenantSSLOf(context);
     if (!processed)
         return errSecParam;
+    if (value->ending == kSSLAborted)
+        return errSSLClosedAbort;
     if (!value->engine || !RevenantTLSEngineIsEstablished(value->engine))
         return errSSLProtocol;
     return RevenantTLSEngineWrite(value->engine, data, dataLength, processed);
@@ -425,6 +540,9 @@ OSStatus SSLGetSessionOption(SSLContextRef context, SSLSessionOption option, Boo
     case kSSLSessionOptionBreakOnServerAuth:
         *value = target->options.breaksOnServerAuth;
         return noErr;
+    case kSSLSessionOptionBreakOnCertRequested:
+        *value = target->options.breaksOnCertificateRequest;
+        return noErr;
     case kSSLSessionOptionBreakOnClientAuth:
         *value = target->breaksOnClientAuth;
         return noErr;
@@ -464,7 +582,7 @@ OSStatus SSLSetALPNProtocols(SSLContextRef context, CFArrayRef protocols)
         RevenantDefer(SSLSetALPNProtocols, errSecUnimplemented, context, protocols);
     RevenantSSLContext *value = RevenantSSLOf(context);
     if (value->engine)
-        return errSSLBadConfiguration;
+        return errSecBadReq;
     NSMutableArray<NSString *> *names = [NSMutableArray array];
     for (id name in (__bridge NSArray *)protocols) {
         if (![name isKindOfClass:NSString.class])
@@ -498,42 +616,36 @@ OSStatus SSLSetSessionConfig(SSLContextRef context, CFStringRef config)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLSetSessionConfig, errSecUnimplemented, context, config);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLSetProtocolVersionEnabled(SSLContextRef context, SSLProtocol protocol, Boolean enable)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLSetProtocolVersionEnabled, errSecUnimplemented, context, protocol, enable);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLGetProtocolVersionEnabled(SSLContextRef context, SSLProtocol protocol, Boolean *enable)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLGetProtocolVersionEnabled, errSecUnimplemented, context, protocol, enable);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLSetProtocolVersion(SSLContextRef context, SSLProtocol version)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLSetProtocolVersion, errSecUnimplemented, context, version);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLGetProtocolVersion(SSLContextRef context, SSLProtocol *protocol)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLGetProtocolVersion, errSecUnimplemented, context, protocol);
-    return errSecUnimplemented;
+    RevenantSSLContext *value = RevenantSSLOf(context);
+    if (!config)
+        return errSecParam;
+    NSDictionary<NSString *, NSArray<NSNumber *> *> *configurations = RevenantConfigurations();
+    NSArray<NSNumber *> *listed = configurations[(__bridge NSString *)config];
+    if (!listed)
+        return errSecParam;
+    NSArray<NSNumber *> *suites = RevenantSupportedAmong(listed);
+    if (suites.count == 0)
+        return errSSLBadCipherSuite;
+    value->options.ciphersuites = [suites mutableCopy];
+    return noErr;
 }
 
 OSStatus SSLSetCertificate(SSLContextRef context, CFArrayRef certRefs)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLSetCertificate, errSecUnimplemented, context, certRefs);
-    return errSecUnimplemented;
+    RevenantSSLContext *value = RevenantSSLOf(context);
+    if (!certRefs) {
+        value->options.localIdentity = nil;
+        return noErr;
+    }
+    OSStatus status = RevenantCheckCertificates(certRefs);
+    if (status != noErr)
+        return status;
+    NSArray *certificates = (__bridge NSArray *)certRefs;
+    NSArray *chain = [certificates subarrayWithRange:NSMakeRange(1, certificates.count - 1)];
+    value->options.localIdentity = sec_identity_create_with_certificates((__bridge SecIdentityRef)certificates[0], (__bridge CFArrayRef)chain);
+    return noErr;
 }
 
 OSStatus SSLCopyRequestedPeerNameLength(SSLContextRef ctx, size_t *peerNameLen)
@@ -581,112 +693,42 @@ OSStatus SSLGetNumberSupportedCiphers(SSLContextRef context, size_t *numCiphers)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLGetNumberSupportedCiphers, errSecUnimplemented, context, numCiphers);
-    return errSecUnimplemented;
+    if (!numCiphers)
+        return errSecParam;
+    *numCiphers = RevenantSupportedSuites().count;
+    return noErr;
 }
 
 OSStatus SSLGetSupportedCiphers(SSLContextRef context, SSLCipherSuite *ciphers, size_t *numCiphers)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLGetSupportedCiphers, errSecUnimplemented, context, ciphers, numCiphers);
-    return errSecUnimplemented;
+    return RevenantCopySuiteList(RevenantSupportedSuites(), ciphers, numCiphers);
 }
 
 OSStatus SSLGetNumberEnabledCiphers(SSLContextRef context, size_t *numCiphers)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLGetNumberEnabledCiphers, errSecUnimplemented, context, numCiphers);
-    return errSecUnimplemented;
+    if (!numCiphers)
+        return errSecParam;
+    *numCiphers = RevenantEnabledSuites(RevenantSSLOf(context)).count;
+    return noErr;
 }
 
 OSStatus SSLGetEnabledCiphers(SSLContextRef context, SSLCipherSuite *ciphers, size_t *numCiphers)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLGetEnabledCiphers, errSecUnimplemented, context, ciphers, numCiphers);
-    return errSecUnimplemented;
+    return RevenantCopySuiteList(RevenantEnabledSuites(RevenantSSLOf(context)), ciphers, numCiphers);
 }
 
 OSStatus SSLSetSessionTicketsEnabled(SSLContextRef context, Boolean enabled)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLSetSessionTicketsEnabled, errSecUnimplemented, context, enabled);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLSetEnableCertVerify(SSLContextRef context, Boolean enableVerify)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLSetEnableCertVerify, errSecUnimplemented, context, enableVerify);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLGetEnableCertVerify(SSLContextRef context, Boolean *enableVerify)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLGetEnableCertVerify, errSecUnimplemented, context, enableVerify);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLSetAllowsExpiredCerts(SSLContextRef context, Boolean allowsExpired)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLSetAllowsExpiredCerts, errSecUnimplemented, context, allowsExpired);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLGetAllowsExpiredCerts(SSLContextRef context, Boolean *allowsExpired)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLGetAllowsExpiredCerts, errSecUnimplemented, context, allowsExpired);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLSetAllowsExpiredRoots(SSLContextRef context, Boolean allowsExpired)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLSetAllowsExpiredRoots, errSecUnimplemented, context, allowsExpired);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLGetAllowsExpiredRoots(SSLContextRef context, Boolean *allowsExpired)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLGetAllowsExpiredRoots, errSecUnimplemented, context, allowsExpired);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLSetAllowsAnyRoot(SSLContextRef context, Boolean anyRoot)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLSetAllowsAnyRoot, errSecUnimplemented, context, anyRoot);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLGetAllowsAnyRoot(SSLContextRef context, Boolean *anyRoot)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLGetAllowsAnyRoot, errSecUnimplemented, context, anyRoot);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLSetTrustedRoots(SSLContextRef context, CFArrayRef trustedRoots, Boolean replaceExisting)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLSetTrustedRoots, errSecUnimplemented, context, trustedRoots, replaceExisting);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLCopyTrustedRoots(SSLContextRef context, CFArrayRef *trustedRoots)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLCopyTrustedRoots, errSecUnimplemented, context, trustedRoots);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLCopyPeerCertificates(SSLContextRef context, CFArrayRef *certs)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLCopyPeerCertificates, errSecUnimplemented, context, certs);
-    return errSecUnimplemented;
+    RevenantSSLOf(context)->options.ticketsEnabled = enabled;
+    return noErr;
 }
 
 OSStatus SSLSetPeerID(SSLContextRef context, const void *peerID, size_t peerIDLen)
@@ -697,7 +739,7 @@ OSStatus SSLSetPeerID(SSLContextRef context, const void *peerID, size_t peerIDLe
     if (!peerID || !peerIDLen)
         return errSecParam;
     if (value->engine)
-        return errSSLBadConfiguration;
+        return errSecBadReq;
     value->peerIdentifier = [[NSData alloc] initWithBytes:peerID length:peerIDLen];
     return noErr;
 }
@@ -744,7 +786,9 @@ OSStatus SSLSetEncryptionCertificate(SSLContextRef context, CFArrayRef certRefs)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLSetEncryptionCertificate, errSecUnimplemented, context, certRefs);
-    return errSecUnimplemented;
+    if (RevenantSSLOf(context)->engine)
+        return errSecBadReq;
+    return certRefs ? RevenantCheckCertificates(certRefs) : noErr;
 }
 
 OSStatus SSLSetClientSideAuthenticate(SSLContextRef context, SSLAuthenticate auth)
@@ -761,66 +805,38 @@ OSStatus SSLAddDistinguishedName(SSLContextRef context, const void *derDN, size_
     return derDN && derDNLen ? noErr : errSecParam;
 }
 
-OSStatus SSLSetCertificateAuthorities(SSLContextRef context, CFTypeRef certificateOrArray, Boolean replaceExisting)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLSetCertificateAuthorities, errSecUnimplemented, context, certificateOrArray, replaceExisting);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLCopyCertificateAuthorities(SSLContextRef context, CFArrayRef *certificates)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLCopyCertificateAuthorities, errSecUnimplemented, context, certificates);
-    return errSecUnimplemented;
-}
-
 OSStatus SSLCopyDistinguishedNames(SSLContextRef context, CFArrayRef *names)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLCopyDistinguishedNames, errSecUnimplemented, context, names);
-    return errSecUnimplemented;
+    RevenantSSLContext *value = RevenantSSLOf(context);
+    if (!names)
+        return errSecParam;
+    *names = value->engine ? (CFArrayRef)RevenantTLSEngineCopyRequestedAuthorities(value->engine) : NULL;
+    return noErr;
 }
 
 OSStatus SSLGetClientCertificateState(SSLContextRef context, SSLClientCertificateState *clientState)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLGetClientCertificateState, errSecUnimplemented, context, clientState);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLSetDiffieHellmanParams(SSLContextRef context, const void *dhParams, size_t dhParamsLen)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLSetDiffieHellmanParams, errSecUnimplemented, context, dhParams, dhParamsLen);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLGetDiffieHellmanParams(SSLContextRef context, const void **dhParams, size_t *dhParamsLen)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLGetDiffieHellmanParams, errSecUnimplemented, context, dhParams, dhParamsLen);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLSetRsaBlinding(SSLContextRef context, Boolean blinding)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLSetRsaBlinding, errSecUnimplemented, context, blinding);
-    return errSecUnimplemented;
-}
-
-OSStatus SSLGetRsaBlinding(SSLContextRef context, Boolean *blinding)
-{
-    if (!RevenantOwnsContext(context))
-        RevenantDefer(SSLGetRsaBlinding, errSecUnimplemented, context, blinding);
-    return errSecUnimplemented;
+    RevenantSSLContext *value = RevenantSSLOf(context);
+    if (!clientState)
+        return errSecParam;
+    if (!value->engine || !RevenantTLSEngineCertificateWasRequested(value->engine))
+        *clientState = kSSLClientCertNone;
+    else
+        *clientState = value->options.localIdentity ? kSSLClientCertSent : kSSLClientCertRequested;
+    return noErr;
 }
 
 OSStatus SSLReHandshake(SSLContextRef context)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLReHandshake, errSecUnimplemented, context);
+    RevenantSSLContext *value = RevenantSSLOf(context);
+    if (!value->engine || !RevenantTLSEngineIsEstablished(value->engine))
+        return errSSLClosedAbort;
     return errSecUnimplemented;
 }
 
@@ -846,5 +862,10 @@ OSStatus SSLSetError(SSLContextRef context, OSStatus status)
 {
     if (!RevenantOwnsContext(context))
         RevenantDefer(SSLSetError, errSecUnimplemented, context, status);
-    return errSecUnimplemented;
+    RevenantSSLContext *value = RevenantSSLOf(context);
+    if (!value->engine || status == noErr)
+        return noErr;
+    RevenantTLSEngineFail(value->engine, status);
+    value->ending = kSSLAborted;
+    return noErr;
 }

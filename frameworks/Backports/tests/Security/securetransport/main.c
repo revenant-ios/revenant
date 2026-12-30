@@ -16,10 +16,13 @@
 #include <unistd.h>
 
 #define CONNECTIONS 3
+#define CLIENT_AUTH_CONNECTIONS 3
 
 struct server {
     SSL_CTX *context;
     int listener;
+    int connections;
+    int names;
 };
 
 static void require(int ok, const char *what)
@@ -83,10 +86,51 @@ static SSL_CTX *serverContext(const char *path)
     return context;
 }
 
+static enum ssl_verify_result_t acceptClient(SSL *ssl, uint8_t *alert)
+{
+    return ssl_verify_ok;
+}
+
+static void askForCertificate(SSL_CTX *context)
+{
+    SSL_CTX_set_custom_verify(context, SSL_VERIFY_PEER, acceptClient);
+    X509_NAME *name = X509_NAME_new();
+    require(X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, (const uint8_t *)"asked", -1, -1, 0) == 1, "the authority has no name");
+    STACK_OF(X509_NAME) *names = sk_X509_NAME_new_null();
+    require(sk_X509_NAME_push(names, name) > 0, "the authority is not listed");
+    SSL_CTX_set_client_CA_list(context, names);
+}
+
+static int ticketOffered;
+
+static enum ssl_select_cert_result_t readTicketOffer(const SSL_CLIENT_HELLO *hello)
+{
+    const uint8_t *data;
+    size_t length;
+    ticketOffered = SSL_early_callback_ctx_extension_get(hello, TLSEXT_TYPE_session_ticket, &data, &length);
+    return ssl_select_cert_success;
+}
+
+static unsigned short listenOn(struct server *state)
+{
+    state->listener = socket(AF_INET, SOCK_STREAM, 0);
+    require(state->listener >= 0, "the listener does not open");
+    struct sockaddr_in address;
+    memset(&address, 0, sizeof address);
+    address.sin_len = sizeof address;
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    require(bind(state->listener, (struct sockaddr *)&address, sizeof address) == 0, "the listener does not bind");
+    require(listen(state->listener, state->connections) == 0, "the listener does not listen");
+    socklen_t length = sizeof address;
+    require(getsockname(state->listener, (struct sockaddr *)&address, &length) == 0, "the listener has no port");
+    return ntohs(address.sin_port);
+}
+
 static void *serve(void *argument)
 {
     struct server *state = argument;
-    for (int connection = 0; connection < CONNECTIONS; connection++) {
+    for (int connection = 0; connection < state->connections; connection++) {
         int descriptor = accept(state->listener, NULL, NULL);
         require(descriptor >= 0, "the server does not accept");
         SSL *ssl = SSL_new(state->context);
@@ -94,7 +138,13 @@ static void *serve(void *argument)
         if (SSL_accept(ssl) == 1) {
             char buffer[16];
             int count = SSL_read(ssl, buffer, sizeof buffer);
-            if (count > 0)
+            if (count > 0 && state->names) {
+                char answer[32];
+                const STACK_OF(CRYPTO_BUFFER) *chain = SSL_get0_peer_certificates(ssl);
+                snprintf(answer, sizeof answer, "chain of %zu", chain ? sk_CRYPTO_BUFFER_num(chain) : 0);
+                SSL_write(ssl, answer, (int)strlen(answer));
+            }
+            else if (count > 0)
                 SSL_write(ssl, "pong", 4);
         }
         ERR_clear_error();
@@ -259,29 +309,180 @@ static void answersOfAClient(void)
     SSLDisposeContext(context);
 }
 
+static void printCiphers(const char *when, SSLContextRef context)
+{
+    size_t count = 0, length = 256;
+    SSLCipherSuite suites[256];
+    OSStatus counted = SSLGetNumberEnabledCiphers(context, &count);
+    OSStatus listed = SSLGetEnabledCiphers(context, suites, &length);
+    printf("ciphers %s %d %d %s", when, (int)counted, (int)listed, count == length ? "same" : "different");
+    for (size_t index = 0; index < length && length < 8; index++)
+        printf(" %04x", suites[index]);
+    printf("\n");
+}
+
+static int enables(SSLContextRef context, SSLCipherSuite wanted)
+{
+    size_t length = 256;
+    SSLCipherSuite suites[256];
+    check(SSLGetEnabledCiphers(context, suites, &length), "SSLGetEnabledCiphers");
+    for (size_t index = 0; index < length; index++)
+        if (suites[index] == wanted)
+            return 1;
+    return 0;
+}
+
+static void answersOnCiphers(void)
+{
+    SSLContextRef context = SSLCreateContext(NULL, kSSLClientSide, kSSLStreamType);
+    size_t count = 0, length = 256;
+    SSLCipherSuite suites[256];
+    OSStatus counted = SSLGetNumberSupportedCiphers(context, &count);
+    OSStatus listed = SSLGetSupportedCiphers(context, suites, &length);
+    printf("supported ciphers %d %d %s\n", (int)counted, (int)listed, count == length && count > 10 ? "same" : "different");
+    length = 1;
+    printf("supported ciphers in no room %d\n", (int)SSLGetSupportedCiphers(context, suites, &length));
+    length = 1;
+    printf("enabled ciphers in no room %d\n", (int)SSLGetEnabledCiphers(context, suites, &length));
+    printCiphers("at first", context);
+    SSLCipherSuite chosen[] = {TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 0xfafa, TLS_RSA_WITH_AES_128_CBC_SHA};
+    printf("choose ciphers %d\n", (int)SSLSetEnabledCiphers(context, chosen, 3));
+    printCiphers("chosen", context);
+    printf("choose unknown ciphers %d\n", (int)SSLSetEnabledCiphers(context, chosen + 1, 1));
+    printCiphers("after unknown", context);
+    CFStringRef configurations[] = {kSSLSessionConfig_default, kSSLSessionConfig_ATSv1, kSSLSessionConfig_ATSv1_noPFS,
+                                    kSSLSessionConfig_standard, kSSLSessionConfig_legacy, CFSTR("unknown")};
+    for (size_t index = 0; index < sizeof configurations / sizeof *configurations; index++) {
+        OSStatus status = SSLSetSessionConfig(context, configurations[index]);
+        printf("configuration %zu %d ecdhe %d rsa %d 3des %d\n", index, (int)status, enables(context, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256),
+               enables(context, TLS_RSA_WITH_AES_128_CBC_SHA), enables(context, TLS_RSA_WITH_3DES_EDE_CBC_SHA));
+    }
+    printf("session tickets %d\n", (int)SSLSetSessionTicketsEnabled(context, true));
+    SSLDisposeContext(context);
+}
+
+static void printRequest(const char *when, SSLContextRef context)
+{
+    CFArrayRef names = NULL;
+    SSLClientCertificateState state = (SSLClientCertificateState)9;
+    OSStatus copied = SSLCopyDistinguishedNames(context, &names);
+    OSStatus status = SSLGetClientCertificateState(context, &state);
+    printf("certificate %s %d %d names %d %ld", when, (int)status, (int)state, (int)copied, names ? CFArrayGetCount(names) : -1L);
+    if (names) {
+        CFDataRef name = CFArrayGetValueAtIndex(names, 0);
+        printf(" %ld %.5s", CFDataGetLength(name), CFDataGetBytePtr(name) + CFDataGetLength(name) - 5);
+        CFRelease(names);
+    }
+    printf("\n");
+}
+
+static void talk(SSLContextRef context)
+{
+    size_t count = 0;
+    char buffer[32];
+    check(SSLWrite(context, "ping", 4, &count), "SSLWrite");
+    check(SSLRead(context, buffer, sizeof buffer, &count), "SSLRead");
+    printf("the server sees a %.*s, ticket offered %d\n", (int)count, buffer, ticketOffered);
+}
+
+static OSStatus pastServerAuth(const char *when, SSLContextRef context)
+{
+    OSStatus status;
+    printf("%s", when);
+    do {
+        status = drive(context);
+        printf(" %d", (int)status);
+    } while (status == errSSLServerAuthCompleted);
+    printf("\n");
+    return status;
+}
+
+static SecCertificateRef anotherCertificate(SecIdentityRef identity)
+{
+    SecCertificateRef certificate = NULL;
+    check(SecIdentityCopyCertificate(identity, &certificate), "SecIdentityCopyCertificate");
+    CFMutableDataRef data = CFDataCreateMutableCopy(NULL, 0, SecCertificateCopyData(certificate));
+    CFDataGetMutableBytePtr(data)[CFDataGetLength(data) - 1] ^= 1;
+    SecCertificateRef other = SecCertificateCreateWithData(NULL, data);
+    require(other != NULL, "the second certificate is unreadable");
+    return other;
+}
+
+static void answersToARequest(const char *path, SecIdentityRef identity)
+{
+    struct server state = {serverContext(path), -1, CLIENT_AUTH_CONNECTIONS, 1};
+    askForCertificate(state.context);
+    SSL_CTX_set_select_certificate_cb(state.context, readTicketOffer);
+    unsigned short port = listenOn(&state);
+    pthread_t thread;
+    require(pthread_create(&thread, NULL, serve, &state) == 0, "the server thread does not start");
+    CFArrayRef credentials = CFArrayCreate(NULL, (const void **)&identity, 1, &kCFTypeArrayCallBacks);
+    CFArrayRef nothing = CFArrayCreate(NULL, NULL, 0, &kCFTypeArrayCallBacks);
+    CFTypeRef text = CFSTR("text");
+    CFArrayRef wrong = CFArrayCreate(NULL, &text, 1, &kCFTypeArrayCallBacks);
+    CFArrayRef mixed = CFArrayCreate(NULL, (const void *[]){identity, text}, 2, &kCFTypeArrayCallBacks);
+    CFArrayRef chain = CFArrayCreate(NULL, (const void *[]){identity, anotherCertificate(identity)}, 2, &kCFTypeArrayCallBacks);
+
+    int descriptor = connectTo(port);
+    SSLContextRef context = newClient(descriptor, true);
+    check(SSLSetSessionOption(context, kSSLSessionOptionBreakOnCertRequested, true), "SSLSetSessionOption");
+    printRequest("before", context);
+    printf("set certificate %d %d %d %d\n", (int)SSLSetCertificate(context, NULL), (int)SSLSetCertificate(context, nothing),
+           (int)SSLSetCertificate(context, wrong), (int)SSLSetCertificate(context, mixed));
+    printf("set encryption certificate %d\n", (int)SSLSetEncryptionCertificate(context, credentials));
+    pastServerAuth("pauses", context);
+    printRequest("asked", context);
+    printf("set while paused %d %d %d", (int)SSLSetSessionOption(context, kSSLSessionOptionBreakOnServerAuth, true),
+           (int)SSLSetEnabledCiphers(context, (const SSLCipherSuite[]){TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}, 1),
+           (int)SSLSetEncryptionCertificate(context, credentials));
+    printf(" certificate %d\n", (int)SSLSetCertificate(context, credentials));
+    printRequest("set", context);
+    pastServerAuth("handshake with a certificate", context);
+    printRequest("given", context);
+    talk(context);
+    SSLClose(context);
+    SSLDisposeContext(context);
+    close(descriptor);
+
+    descriptor = connectTo(port);
+    context = newClient(descriptor, true);
+    check(SSLSetCertificate(context, chain), "SSLSetCertificate");
+    check(SSLSetSessionTicketsEnabled(context, true), "SSLSetSessionTicketsEnabled");
+    pastServerAuth("handshake with a certificate set before", context);
+    talk(context);
+    SSLClose(context);
+    SSLDisposeContext(context);
+    close(descriptor);
+
+    descriptor = connectTo(port);
+    context = newClient(descriptor, true);
+    pastServerAuth("handshake without a certificate", context);
+    printRequest("not given", context);
+    talk(context);
+    printf("error set %d %d", (int)SSLSetError(context, noErr), (int)SSLSetError(context, errSSLXCertChainInvalid));
+    size_t count = 0;
+    printf(" write %d\n", (int)SSLWrite(context, "ping", 4, &count));
+    printSession("in error", context);
+    SSLDisposeContext(context);
+    close(descriptor);
+    pthread_join(thread, NULL);
+}
+
 int main(int argc, char **argv)
 {
     require(argc == 2, "usage: securetransport IDENTITY.p12");
+    setvbuf(stdout, NULL, _IOLBF, 0);
 
     struct server state;
     state.context = serverContext(argv[1]);
-    state.listener = socket(AF_INET, SOCK_STREAM, 0);
-    require(state.listener >= 0, "the listener does not open");
-    struct sockaddr_in address;
-    memset(&address, 0, sizeof address);
-    address.sin_len = sizeof address;
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    require(bind(state.listener, (struct sockaddr *)&address, sizeof address) == 0, "the listener does not bind");
-    require(listen(state.listener, CONNECTIONS) == 0, "the listener does not listen");
-    socklen_t length = sizeof address;
-    require(getsockname(state.listener, (struct sockaddr *)&address, &length) == 0, "the listener has no port");
-    unsigned short port = ntohs(address.sin_port);
+    state.connections = CONNECTIONS;
+    state.names = 0;
+    unsigned short port = listenOn(&state);
     pthread_t thread;
     require(pthread_create(&thread, NULL, serve, &state) == 0, "the server thread does not start");
 
     CFDataRef data = readFile(argv[1]);
-    CFDictionaryRef importOptions = CFDictionaryCreate(NULL, (const void **)&kSecImportExportPassphrase, (const void **)(const CFStringRef[]){CFSTR("revenant")}, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CFDictionaryRef importOptions = CFDictionaryCreate(NULL, (const void *[]){kSecImportExportPassphrase, kSecImportToMemoryOnly}, (const void *[]){CFSTR("revenant"), kCFBooleanTrue}, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     CFArrayRef items = NULL;
     check(SecPKCS12Import(data, importOptions, &items), "SecPKCS12Import");
     SecIdentityRef identity = (SecIdentityRef)CFDictionaryGetValue((CFDictionaryRef)CFArrayGetValueAtIndex(items, 0), kSecImportItemIdentity);
@@ -350,6 +551,8 @@ int main(int argc, char **argv)
     close(descriptor);
 
     answersOfAClient();
+    answersOnCiphers();
+    answersToARequest(argv[1], identity);
     SSLContextRef probe = SSLCreateContext(NULL, kSSLClientSide, kSSLStreamType);
     printf("client option status %d\n", (int)SSLSetSessionOption(probe, kSSLSessionOptionBreakOnClientAuth, true));
     SSLDisposeContext(probe);

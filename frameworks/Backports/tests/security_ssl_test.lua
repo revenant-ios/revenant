@@ -7,7 +7,7 @@ local transport = path.join(security, "SecureTransport")
 local fixture = path.join(backports, "tests", "Security", "securetransport", "main.c")
 local identity_fixture = import("Network.tls.identity", {rootdir = path.join(backports, "tests"), anonymous = true})
 
-local function answers(paused, version, suite, left)
+local function answers(paused, version, suite, left, pauses, resumed)
     return table.join({
         "^strict untrusted handshake status %-9807$",
         "^state refused 0 1$",
@@ -42,15 +42,47 @@ local function answers(paused, version, suite, left)
         "^server option 0 0 0 0 1$",
         "^close before the handshake 0$",
         "^state closed unused 0 3$",
+        "^supported ciphers 0 0 same$",
+        "^supported ciphers in no room %-9817$",
+        "^enabled ciphers in no room %-9817$",
+        "^ciphers at first 0 0 same$",
+        "^choose ciphers 0$",
+        "^ciphers chosen 0 0 same c02f 002f$",
+        "^choose unknown ciphers %-50$",
+        "^ciphers after unknown 0 0 same c02f 002f$",
+        "^configuration 0 0 ecdhe 1 rsa 1 3des 1$",
+        "^configuration 1 0 ecdhe 1 rsa 0 3des 0$",
+        "^configuration 2 0 ecdhe 1 rsa 1 3des 0$",
+        "^configuration 3 0 ecdhe 1 rsa 1 3des 0$",
+        "^configuration 4 0 ecdhe 1 rsa 1 3des 1$",
+        "^configuration 5 %-50 ecdhe 1 rsa 1 3des 1$",
+        "^session tickets 0$",
+        "^certificate before 0 0 names 0 %-1$",
+        "^set certificate 0 %-9808 %-50 %-50$",
+        "^set encryption certificate 0$",
+        "^pauses" .. pauses .. "$",
+        "^certificate asked 0 1 names 0 1 18 asked$",
+        "^set while paused %-909 %-909 %-909 certificate 0$",
+        "^certificate set 0 2 names 0 1 18 asked$",
+        "^handshake with a certificate" .. resumed .. "$",
+        "^certificate given 0 2 names 0 1 18 asked$",
+        "^the server sees a chain of 1, ticket offered 0$",
+        "^handshake with a certificate set before %-9841 0$",
+        "^the server sees a chain of 2, ticket offered 1$",
+        "^handshake without a certificate %-9841 0$",
+        "^certificate not given 0 1 names 0 1 18 asked$",
+        "^the server sees a chain of 0, ticket offered 0$",
+        "^error set 0 0 write %-9806$",
+        "^state in error 0 4$",
         "^client option status 0$",
         "^server context created$",
     })
 end
 
 local veneerPause = {"^write before server auth accepted status %-9800$"}
-local veneerLines = answers(veneerPause, "10", "130[12]", "9816")
-local veneerCallbackLines = answers(veneerPause, "10", "130[12]", "9806")
-local systemLines = answers({}, "%d+", "%x+", "9806")
+local veneerLines = answers(veneerPause, "10", "130[12]", "9816", " %-9841 %-9842", " 0")
+local veneerCallbackLines = answers(veneerPause, "10", "130[12]", "9806", " %-9841 %-9842", " 0")
+local systemLines = answers({}, "%d+", "%x+", "9806", " %-9842", " %-9841 0")
 
 local callbackLines = {
     "^io callbacks read [1-9]%d* write [1-9]%d*$",
