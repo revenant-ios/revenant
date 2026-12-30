@@ -566,6 +566,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("popover_controller_background_color")
         add_tests("uitextview_typing_attributes")
         add_tests("coretext_fallback_cascade")
+        add_tests("coregraphics_image_type")
         add_tests("backport_impl_video_toolbox")
         add_tests("backport_impl_video_toolbox_h264")
         add_tests("coretext_baseline_offset")
