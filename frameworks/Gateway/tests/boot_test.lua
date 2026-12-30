@@ -57,7 +57,8 @@ local function boot(target, system, folder, variant)
     emulator.clone(system, rootfs)
     local gateways = path.directory(target:dep("UIKitGateway"):values("gateway.install"))
     local program = compiled(target, folder, "probe.m", "10.0", table.join(variant.flags, "-fobjc-arc", "-framework", "Foundation", "-framework", "UIKit",
-                                                                            "-DREVENANT_GATEWAY_FOLDER=\"" .. gateways .. "\""))
+                                                                            "-DREVENANT_GATEWAY_FOLDER=\"" .. gateways .. "\"",
+                                                                            "-DREVENANT_LIBSYSTEM_DRESSED=" .. (variant.package and 1 or 0)))
     local command = {PROBE}
     if variant.package then
         install_package(target, folder, rootfs)

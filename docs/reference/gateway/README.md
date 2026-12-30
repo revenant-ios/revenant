@@ -56,6 +56,17 @@ jailbreak leaves there. The test boots the emulator with that argument; without 
 
 Installing it starts the job. Removing it stops the job and gives every changed program its first library names back.
 
+## The release an application sees
+
+An application built with an SDK newer than the running iOS sees the release of the SDK the backports were built with:
+`UIDevice.systemVersion`, `NSProcessInfo.operatingSystemVersion`, and `@available` and `#available`, which ask libSystem.
+An application of iOS 6's own time sees iOS 6. The choice is made in each process from the application's own SDK version, so
+no list of applications exists; its details are in [the libSystem backports](../backports/libSystem/README.md). An
+application whose libraries come from an edited cache sees the newer release in UIKit and Foundation, but its `@available`
+still answers for iOS 6: libSystem cannot be reached from the cache.
+
+## Tests
+
 | Test | Where | What it checks |
 | --- | --- | --- |
 | `gateway_reexport/6.0`, `gateway_reexport/6.1.3` | host | on the firmware's cache: the written copy is the same size as the original; reexporting `CoreFoundation`, an early image, is refused |

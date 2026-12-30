@@ -33,6 +33,15 @@ int main(void)
               && from([UIStackView class], GATEWAY("UIKit")));
         check("system Foundation class", from([NSFileManager class], "/System/Library/Frameworks/Foundation.framework/Foundation"));
         check("system UIKit class", from([UIView class], "/System/Library/Frameworks/UIKit.framework/UIKit"));
+        NSOperatingSystemVersion seen = [NSProcessInfo processInfo].operatingSystemVersion;
+        check("process version is the SDK's", seen.majorVersion * 10000 + seen.minorVersion * 100 + seen.patchVersion == __IPHONE_OS_VERSION_MAX_ALLOWED);
+        NSArray *parts = [[UIDevice currentDevice].systemVersion componentsSeparatedByString:@"."];
+        check("device version is the process version", [parts[0] integerValue] == seen.majorVersion
+              && [parts[1] integerValue] == seen.minorVersion);
+        BOOL available = NO;
+        if (@available(iOS 13.0, *))
+            available = YES;
+        check("a newer release is available where libSystem is dressed", available == REVENANT_LIBSYSTEM_DRESSED);
         printf("GATEWAY-DONE %d\n", failures);
     }
     return failures != 0;
