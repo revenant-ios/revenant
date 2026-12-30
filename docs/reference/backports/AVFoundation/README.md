@@ -46,9 +46,8 @@ with the preview, and how the release's native face detection behaves when only 
 
 # AVPlayer volume and mute, and AVAssetTrack minFrameDuration on iOS 6
 
-`AVPlayer.volume` and `AVPlayer.isMuted` are iOS 7 members, and so is `AVAssetTrack.minFrameDuration`. Telegram's MediaEditor
-(`MediaEditorPlayerView`, `MediaEditorComposer`, `MediaEditorValues`) calls all three without a `#available` check, so they are
-implemented, not guarded. The lowering drops the availability of a name that `frameworks/Backports/modules/revenant/apple/lowering/lowered-members.txt`
+`AVPlayer.volume` and `AVPlayer.isMuted` are iOS 7 members, and so is `AVAssetTrack.minFrameDuration`. An application whose
+minimum is iOS 7 or later calls all three without a `#available` check, so they are implemented, not guarded. The lowering drops the availability of a name that `frameworks/Backports/modules/revenant/apple/lowering/lowered-members.txt`
 lists; that file is generated from the `@implementation` blocks of `frameworks/Backports/src`.
 
 ## What the iPhone 4S (iOS 6.1.3) has
@@ -89,7 +88,7 @@ pass over the track. The system stores no value to read instead: no such propert
 `samplePresentationTimeForTrackTime:` returns the time it is given and so cannot step along the samples.
 
 A composition track has no samples of its own, and the SDK redeclares the property on `AVCompositionTrack` for Swift (`AVCompositionTrack
-(SynchronousTrackInterface)`), which is the declaration Telegram's `MediaEditorVideoExport.frameRate(for:)` and `MediaEditor.swift` resolve to. The same file
+(SynchronousTrackInterface)`), which is the declaration a Swift caller resolves to. The same file
 gives `AVCompositionTrack` its own `minFrameDuration`: the shortest of the source tracks of the track's non-empty segments, each source track read
 as above from a new `AVURLAsset` of the segment's `sourceURL` and `sourceTrackID`, and each scaled by the segment's time mapping (the target duration over the
 source duration, so a clip stretched to twice its length has twice the shortest frame). An empty segment adds nothing, a track that is not video gives

@@ -50,8 +50,8 @@ int main(int argc, char **argv)
     revenant_check(hostEmpty != nil && backportEmpty != nil, "an empty archive is created", [NSString stringWithFormat:@"%@ %@", hostEmpty, backportEmpty]);
     revenant_check([[backportEmpty device] isEqual:device], "the archive reports its device", NSStringFromClass([backportEmpty class]));
     revenant_check([backportEmpty label] == nil && [hostEmpty label] == nil, "the label starts empty as on the host", [NSString stringWithFormat:@"%@ %@", [hostEmpty label], [backportEmpty label]]);
-    [backportEmpty setLabel:@"telegram"];
-    revenant_expect_string("the label round trips", [backportEmpty label], @"telegram");
+    [backportEmpty setLabel:@"archive"];
+    revenant_expect_string("the label round trips", [backportEmpty label], @"archive");
 
     NSURL *missing = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"revenant-binary-archive-missing-does-not-exist.archive"]];
     error = nil;

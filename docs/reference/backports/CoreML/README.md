@@ -17,7 +17,7 @@ Each forwards to the refined Objective-C method the backport implements. A compl
 error stops with a message, because no caller can act on it.
 
 `ShapedArray.swift` carries `MLShapedArray`, the scalars it holds (`Float`, `Double`, `Int32`) and its slice, and
-`MLShapedArray(_ multiArray: MLMultiArray)`, the form that Telegram's `AgeNet.swift` uses on a model output: it reads the
+`MLShapedArray(_ multiArray: MLMultiArray)`, the form used on a model output: it reads the
 multi array's shape and strides, takes a copy in the shaped array's row-major order (one copy when the multi array is
 already contiguous, an element walk when its strides leave padding), and stops when the multi array's data type is not the
 scalar's, as the SDK does. The SDK's `init(converting:)`, which converts between data types, and `MLMultiArray(_:)` of a
@@ -43,14 +43,13 @@ with a message it cannot run fails with an error that reaches the completion han
 ## Checked
 
 `frameworks/Backports/tests/coreml_swift_test.lua` builds the module for armv7 iOS 6.0 and typechecks
-`frameworks/Backports/tests/CoreML/load.swift`, the lines of Telegram's `U2netp.swift` that load and compile, and the lines
-of `AgeNet.swift` that make a shaped array of a model output and predict synchronously and asynchronously.
+`frameworks/Backports/tests/CoreML/load.swift`, which compiles and loads a model, predicts synchronously and
+asynchronously, and makes a shaped array of a model output.
 
 The lowering of these names is described in `docs/explanation/backports/lowered-implemented-names.md`.
 
 ## Limits
 
 - No device probe in `frameworks/Backports/tests/device_probe/` covers CoreML. No test in the tree loads or predicts a model on a device.
-- No fixture in the repository is a bundle that Apple's `coremlc` compiled. Telegram's `u2netp.mlmodelc` is one such bundle: the
-  app downloads it as a zip from the channel `stickersbackgroundseparation` at run time. Whether that bundle keeps its network in
-  `coremldata.bin` is therefore not known here, and nothing in `src/CoreML` reads another file of a bundle.
+- No fixture in the repository is a bundle that Apple's `coremlc` compiled. Whether such a
+  bundle keeps its network in `coremldata.bin` is therefore not known here, and nothing in `src/CoreML` reads another file of a bundle.

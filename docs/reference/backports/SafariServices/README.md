@@ -1,6 +1,6 @@
 # SafariServices on iOS 6: SSReadingList
 
-`SSReadingList` (iOS 7) is what Telegram's `GalleryController.swift` calls for "Add to Reading List". iOS 6 has no
+`SSReadingList` (iOS 7) is what an application calls for "Add to Reading List". iOS 6 has no
 SafariServices framework, but Safari has a Reading List, kept in `/var/mobile/Library/Safari/Bookmarks.db` and written through
 the private `WebBookmarks.framework` (`WebReadingList`).
 

@@ -42,7 +42,7 @@ xmake build -P . CombineHelpersTests
 xmake test -P . 'CombineHelpers/*'
 ```
 
-`CombineHelpersTests` is `frameworks/Combine/tests/helpers/main.swift` linked the way Telegram's Bazel link
+`CombineHelpersTests` is `frameworks/Combine/tests/helpers/main.swift` linked the way a Bazel application
 links: it imports Combine and the C module, takes no package, and puts only the package's `lib` folder on
 `-L`, so `-lCombine` and `-lCombineHelpers` come from the objects alone. The two tests of the `CombineHelpers`
 target are:

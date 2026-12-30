@@ -4,7 +4,7 @@ The Objective-C side of NaturalLanguage is the backport's classes: `NLLanguageRe
 `NLTokenizer` and the rest of what `lowered-members.txt` lists. The SDK refines the members that take or return a Swift
 `Range`, a `Double` or an `NSNumber` with `NS_REFINED_FOR_SWIFT`, so the clang module imports them as `__`-prefixed names, and
 the SDK's own Swift overlay supplies the public forms. That overlay is shipped for arm64e only (`usr/lib/swift/NaturalLanguage.swiftmodule`
-holds `arm64e-apple-ios` alone), so an armv7 build sees the refined names and nothing else: Telegram's
+holds `arm64e-apple-ios` alone), so an armv7 build sees the refined names and nothing else: a call such as
 `languageRecognizer.languageHypotheses(withMaximum: 3)` has no member to call. `frameworks/Backports/src/NaturalLanguage/NaturalLanguage.swift` is the
 backport's overlay, with the SDK's public surface and the SDK's signatures:
 
@@ -39,8 +39,8 @@ name, links a program to it (`otool -L` is checked to show the overlay library),
 against ours, and requires identical output for the recognizer's hypotheses and hints, the three tokenizer units, the tagger's tags
 and hypotheses, and the model and embedding forms the host has data for.
 `frameworks/Backports/tests/framework_overlay_test.lua` builds the module for armv7 iOS 6.0 against the lowered SDK and typechecks
-`frameworks/Backports/tests/NaturalLanguage/overlay.swift`, which calls every member above and repeats the recognizer
-lines of Telegram's `Translate.swift`, and checks that the same file fails without it (`has no member 'languageHypotheses'`).
+`frameworks/Backports/tests/NaturalLanguage/overlay.swift`, which calls every member above and detects a text's language,
+and checks that the same file fails without it (`has no member 'languageHypotheses'`).
 
 No test in the tree runs the recognizer on an iOS 6 device or the emulator. The recognizer's word-share model is the backport's, not Apple's
 (`NLLanguageRecognizer.m`), so its probabilities differ from the system's; the overlay only converts them.

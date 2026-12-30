@@ -272,10 +272,6 @@ function failures(opt)
     end
     local guards = import("apple.runtime_guards", {rootdir = opt.modules, anonymous = true})
     local declared = guards.guards()
-    local autofill = declared.TelegramUIFramework and declared.TelegramUIFramework._UIMenuAutoFill or ""
-    if not autofill:find("WalletSendAmountField.swift:243%-244", 1) or not autofill:find("#available(iOS 17.0", 1, true) then
-        table.insert(found, "apple.runtime_guards must record UIMenuAutoFill for the TelegramUIFramework image and cite the guarded use in its wallet send amount field")
-    end
     local root = path.absolute(os.projectdir())
     local source_roots = {packages = true, toolchain = true, frameworks = true, docs = true, tools = true}
     for library, rows in pairs(declared) do
