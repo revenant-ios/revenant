@@ -9,7 +9,7 @@ includes(path.join(root, "pin.lua"))
 if is_plat("iphoneos") then
     includes(path.join(root, "packages", "apple_sdk.lua"))
 end
-add_requires("revenant@backports", {alias = "backports", configs = {libraries = "NetworkBackports,TLSBackports"}})
+add_requires("revenant@backports", {alias = "backports", configs = {libraries = "NetworkBackports,TLSBackports,SystemBackports"}})
 add_requires("revenant@swift-runtime", {alias = "swift-runtime"})
 add_requires("revenant@libcxx", {alias = "libcxx"})
 set_allowedplats("iphoneos")
