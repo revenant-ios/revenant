@@ -74,6 +74,31 @@ function retarget(identities, provided)
     return names
 end
 
+local function copy_entry(source, copy, root)
+    while os.islink(source) do
+        local named = os.readlink(source)
+        local target = path.normalize(path.absolute(named, path.directory(source)))
+        if not path.is_absolute(named) and target:startswith(root .. "/") then
+            os.tryrm(copy)
+            os.ln(named, copy)
+            return
+        end
+        source, root = target, target
+    end
+    if os.isdir(source) then
+        os.mkdir(copy)
+        for _, entry in ipairs(os.filedirs(path.join(source, "*"))) do
+            copy_entry(entry, path.join(copy, path.filename(entry)), root)
+        end
+    else
+        os.vcp(source, copy)
+    end
+end
+
+function copy_tree(source, folder)
+    copy_entry(source, path.join(folder, path.filename(source)), path.normalize(source))
+end
+
 local function copy_resources(source, target, framework)
     local omitted = {}
     for _, name in ipairs(framework.omit or {}) do
@@ -87,7 +112,7 @@ local function copy_resources(source, target, framework)
                     os.vcp(script, path.join(target, name) .. "/")
                 end
             elseif os.isdir(entry) then
-                os.vcp(entry, target .. "/", {symlink = true})
+                copy_tree(entry, target)
             else
                 os.vcp(entry, target .. "/")
             end
@@ -261,7 +286,7 @@ function bundle(package, ctx)
     for _, framework in ipairs(carried(ctx)) do
         local source = path.join(ctx.build, framework.built .. ".framework")
         local destination = path.join(folder, framework.built .. ".framework")
-        os.vcp(source, folder .. "/", {symlink = true})
+        copy_tree(source, folder)
         for _, name in ipairs({"Headers", "PrivateHeaders", "Modules", "_CodeSignature"}) do
             os.tryrm(path.join(destination, name))
         end
@@ -280,7 +305,7 @@ function bundle(package, ctx)
     local frameworks_dir = path.join(package:installdir(), "frameworks")
     os.tryrm(frameworks_dir)
     for _, framework in ipairs(carried(ctx)) do
-        os.vcp(path.join(ctx.build, framework.built .. ".framework"), frameworks_dir .. "/", {symlink = true})
+        copy_tree(path.join(ctx.build, framework.built .. ".framework"), frameworks_dir)
         local binary = framework.built
         os.cp(path.join(root, "Frameworks", framework.built .. ".framework", binary), path.join(frameworks_dir, framework.built .. ".framework", binary))
     end
@@ -288,11 +313,13 @@ function bundle(package, ctx)
     for _, folder_name in ipairs({{"WebKitLegacy", "Headers"}, {"WTF", "Headers"}}) do
         local source = path.join(ctx.build, folder_name[1], folder_name[2])
         if os.isdir(source) then
-            os.vcp(path.join(source, "*"), headers .. "/")
+            for _, entry in ipairs(os.filedirs(path.join(source, "*"))) do
+                copy_tree(entry, headers)
+            end
         end
     end
     local private = path.join(ctx.build, "WebCore.framework", "PrivateHeaders")
     if os.isdir(private) then
-        os.vcp(private, path.join(package:installdir(), "webcore") .. "/")
+        copy_tree(private, path.join(package:installdir(), "webcore"))
     end
 end
