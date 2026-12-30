@@ -20,6 +20,9 @@ typedef OSStatus (*RevenantTLSWriteCallback)(const void *connection, const void 
 REVENANT_TLS_EXPORT void *RevenantTLSOptionsCreate(void);
 REVENANT_TLS_EXPORT bool RevenantTLSOptionsHasServerCredentials(const void *options);
 
+REVENANT_TLS_EXPORT size_t RevenantTLSSupportedSuites(uint16_t *suites, size_t capacity);
+REVENANT_TLS_EXPORT size_t RevenantTLSDefaultSuites(uint16_t *suites, size_t capacity);
+
 REVENANT_TLS_EXPORT RevenantTLSEngine *RevenantTLSEngineCreate(const void *options, int descriptor,
                                                                const char *defaultServerName, bool serverSide,
                                                                char *reason, size_t reasonCapacity,
@@ -38,6 +41,7 @@ REVENANT_TLS_EXPORT OSStatus RevenantTLSEngineRead(RevenantTLSEngine *engine, vo
 REVENANT_TLS_EXPORT OSStatus RevenantTLSEngineWrite(RevenantTLSEngine *engine, const void *bytes, size_t count,
                                                     size_t *written);
 REVENANT_TLS_EXPORT void RevenantTLSEngineClose(RevenantTLSEngine *engine);
+REVENANT_TLS_EXPORT void RevenantTLSEngineFail(RevenantTLSEngine *engine, OSStatus status);
 
 REVENANT_TLS_EXPORT bool RevenantTLSEngineIsEstablished(const RevenantTLSEngine *engine);
 REVENANT_TLS_EXPORT bool RevenantTLSEngineWantsWrite(const RevenantTLSEngine *engine);
@@ -48,6 +52,8 @@ REVENANT_TLS_EXPORT const uint8_t *RevenantTLSEngineNegotiatedProtocol(const Rev
                                                                        size_t *length);
 REVENANT_TLS_EXPORT const uint8_t *RevenantTLSEngineOCSPResponse(const RevenantTLSEngine *engine, size_t *length);
 REVENANT_TLS_EXPORT const void *RevenantTLSEngineCopyPeerTrust(const RevenantTLSEngine *engine);
+REVENANT_TLS_EXPORT bool RevenantTLSEngineCertificateWasRequested(const RevenantTLSEngine *engine);
+REVENANT_TLS_EXPORT const void *RevenantTLSEngineCopyRequestedAuthorities(const RevenantTLSEngine *engine);
 
 #ifdef __cplusplus
 }

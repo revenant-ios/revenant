@@ -125,6 +125,45 @@ static BOOL RevenantCipherNames(NSArray<NSNumber *> *groups, NSArray<NSNumber *>
     return YES;
 }
 
+static size_t RevenantCopySuites(const char *rule, uint16_t *suites, size_t capacity)
+{
+    SSL_CTX *context = SSL_CTX_new(TLS_method());
+    if (!context)
+        return 0;
+    size_t count = 0;
+    for (size_t index = 0; index < sizeof kRevenantTLS13Suites / sizeof kRevenantTLS13Suites[0] && count < capacity; index++)
+        suites[count++] = kRevenantTLS13Suites[index];
+    if (!rule || SSL_CTX_set_cipher_list(context, rule) == 1) {
+        const STACK_OF(SSL_CIPHER) *ciphers = SSL_CTX_get_ciphers(context);
+        for (size_t index = 0; index < sk_SSL_CIPHER_num(ciphers) && count < capacity; index++) {
+            const SSL_CIPHER *cipher = sk_SSL_CIPHER_value(ciphers, index);
+            if (SSL_CIPHER_get_auth_nid(cipher) != NID_auth_psk)
+                suites[count++] = SSL_CIPHER_get_protocol_id(cipher);
+        }
+    }
+    SSL_CTX_free(context);
+    return count;
+}
+
+static uint8_t RevenantAlertOfStatus(OSStatus status)
+{
+    switch (status) {
+    case errSSLXCertChainInvalid:
+    case errSSLBadCert:
+        return SSL_AD_BAD_CERTIFICATE;
+    case errSSLUnknownRootCert:
+    case errSSLNoRootCert:
+        return SSL_AD_UNKNOWN_CA;
+    case errSSLCertExpired:
+    case errSSLCertNotYetValid:
+        return SSL_AD_CERTIFICATE_EXPIRED;
+    case errSSLHostNameMismatch:
+        return SSL_AD_CERTIFICATE_UNKNOWN;
+    default:
+        return SSL_AD_HANDSHAKE_FAILURE;
+    }
+}
+
 static NSData *RevenantCopyData(RevenantSecProtocolOptions *options, NSInteger kind, NSUInteger index)
 {
     NSUInteger length = [options revenantCopyData:kind index:index into:NULL capacity:0];
@@ -364,6 +403,10 @@ static BIO_METHOD *RevenantCallbackMethod(void)
     BOOL _peerRequired;
     BOOL _breaksOnServerAuth;
     BOOL _serverAuthPaused;
+    BOOL _certificateRequested;
+    BOOL _certificateRequestPaused;
+    BOOL _failed;
+    NSArray<NSData *> *_requestedAuthorities;
     NSString *_serverName;
     NSData *_applicationProtocolOffer;
     NSArray<NSData *> *_preSharedKeys;
@@ -381,9 +424,12 @@ static BIO_METHOD *RevenantCallbackMethod(void)
 - (OSStatus)readInto:(void *)buffer capacity:(size_t)capacity count:(size_t *)count;
 - (OSStatus)writeBytes:(const void *)bytes count:(size_t)count written:(size_t *)written;
 - (void)close;
+- (void)failWithStatus:(OSStatus)status;
 - (OSStatus)statusForResult:(int)result;
 - (enum ssl_verify_result_t)verifyChain;
+- (BOOL)addChainAfter:(X509 *)leaf;
 - (BOOL)installClientIdentity;
+- (int)answerCertificateRequest;
 - (enum ssl_private_key_result_t)signAlgorithm:(uint16_t)algorithm input:(const uint8_t *)input length:(size_t)length
                                            out:(uint8_t *)out outLength:(size_t *)outLength maxOut:(size_t)maxOut;
 - (unsigned)clientPreSharedKeyIdentity:(char *)identity maximumIdentity:(unsigned)maximumIdentity
@@ -481,7 +527,7 @@ static BIO_METHOD *RevenantCallbackMethod(void)
                 NSData *der = (__bridge_transfer NSData *)SecCertificateCopyData(certificate);
                 const uint8_t *cursor = der.bytes;
                 x509 = d2i_X509(NULL, &cursor, der.length);
-                if (x509 && SSL_CTX_use_certificate(_context, x509) == 1) {
+                if (x509 && SSL_CTX_use_certificate(_context, x509) == 1 && [self addChainAfter:x509]) {
                     installed = YES;
                 }
             }
@@ -567,6 +613,8 @@ static BIO_METHOD *RevenantCallbackMethod(void)
             SSL_set_tlsext_host_name(_ssl, serverName.UTF8String);
         if (offer)
             SSL_set_alpn_protos(_ssl, offer.bytes, (unsigned)offer.length);
+        if (!options.ticketsEnabled)
+            SSL_set_options(_ssl, SSL_OP_NO_TICKET);
         if (options.ocspEnabled)
             SSL_enable_ocsp_stapling(_ssl);
         if (options.sctEnabled)
@@ -597,6 +645,8 @@ static BIO_METHOD *RevenantCallbackMethod(void)
 
 - (OSStatus)handshake
 {
+    if (_failed)
+        return errSSLClosedAbort;
     _wantsWrite = NO;
     int result = SSL_do_handshake(_ssl);
     if (result == 1) {
@@ -604,7 +654,7 @@ static BIO_METHOD *RevenantCallbackMethod(void)
         return noErr;
     }
     OSStatus status = [self statusForResult:result];
-    if (status == errSSLWouldBlock || status == errSSLServerAuthCompleted)
+    if (status == errSSLWouldBlock || status == errSSLServerAuthCompleted || status == errSSLClientCertRequested)
         return status;
     return _verifyFailure ? _verifyFailure : RevenantPeerFailure();
 }
@@ -637,6 +687,13 @@ static BIO_METHOD *RevenantCallbackMethod(void)
     _established = NO;
 }
 
+- (void)failWithStatus:(OSStatus)status
+{
+    SSL_send_fatal_alert(_ssl, RevenantAlertOfStatus(status));
+    _established = NO;
+    _failed = YES;
+}
+
 - (OSStatus)statusForResult:(int)result
 {
     switch (SSL_get_error(_ssl, result)) {
@@ -647,6 +704,8 @@ static BIO_METHOD *RevenantCallbackMethod(void)
         return errSSLWouldBlock;
     case SSL_ERROR_WANT_CERTIFICATE_VERIFY:
         return errSSLServerAuthCompleted;
+    case SSL_ERROR_WANT_X509_LOOKUP:
+        return errSSLClientCertRequested;
     case SSL_ERROR_ZERO_RETURN:
         return errSSLClosedGraceful;
     case SSL_ERROR_SYSCALL:
@@ -719,13 +778,52 @@ static BIO_METHOD *RevenantCallbackMethod(void)
     return result;
 }
 
+- (int)answerCertificateRequest
+{
+    if (!_certificateRequested) {
+        NSMutableArray<NSData *> *names = [NSMutableArray array];
+        const STACK_OF(CRYPTO_BUFFER) *authorities = SSL_get0_server_requested_CAs(_ssl);
+        for (size_t index = 0; index < sk_CRYPTO_BUFFER_num(authorities); index++) {
+            const CRYPTO_BUFFER *name = sk_CRYPTO_BUFFER_value(authorities, index);
+            [names addObject:[NSData dataWithBytes:CRYPTO_BUFFER_data(name) length:CRYPTO_BUFFER_len(name)]];
+        }
+        _requestedAuthorities = names;
+        _certificateRequested = YES;
+    }
+    if (_options.breaksOnCertificateRequest && !_options.localIdentity && !_certificateRequestPaused) {
+        _certificateRequestPaused = YES;
+        return -1;
+    }
+    return [self installClientIdentity] ? 1 : 0;
+}
+
+- (BOOL)addChainAfter:(X509 *)leaf
+{
+    NSArray *certificates = (__bridge_transfer NSArray *)sec_identity_copy_certificates_ref(_options.localIdentity);
+    for (id certificate in certificates) {
+        NSData *der = (__bridge_transfer NSData *)SecCertificateCopyData((__bridge SecCertificateRef)certificate);
+        const uint8_t *cursor = der.bytes;
+        X509 *x509 = d2i_X509(NULL, &cursor, (long)der.length);
+        if (!x509)
+            return NO;
+        BOOL added = X509_cmp(x509, leaf) == 0 || (_ssl ? SSL_add1_chain_cert(_ssl, x509) : SSL_CTX_add1_chain_cert(_context, x509)) == 1;
+        X509_free(x509);
+        if (!added)
+            return NO;
+    }
+    return YES;
+}
+
 - (BOOL)installClientIdentity
 {
     SecIdentityRef identity = NULL;
+    BOOL local = NO;
     if (_challenges)
         identity = [_options revenantChallengeIdentity];
-    if (!identity && _options.localIdentity)
+    if (!identity && _options.localIdentity) {
         identity = [_options revenantCopyIdentityRef];
+        local = YES;
+    }
     if (!identity)
         return YES;
     SecKeyRef key = NULL;
@@ -736,7 +834,7 @@ static BIO_METHOD *RevenantCallbackMethod(void)
         NSData *der = (__bridge_transfer NSData *)SecCertificateCopyData(certificate);
         const uint8_t *cursor = der.bytes;
         x509 = d2i_X509(NULL, &cursor, der.length);
-        if (x509 && SSL_use_certificate(_ssl, x509) == 1) {
+        if (x509 && SSL_use_certificate(_ssl, x509) == 1 && (!local || [self addChainAfter:x509])) {
             if (_signingKey)
                 CFRelease(_signingKey);
             _signingKey = key;
@@ -857,7 +955,7 @@ static int RevenantClientCertificate(SSL *ssl, void *argument)
 {
     (void)argument;
     RevenantTLSSession *session = RevenantSessionOf(ssl);
-    return session && [session installClientIdentity] ? 1 : 0;
+    return session ? [session answerCertificateRequest] : 0;
 }
 
 static unsigned RevenantClientPreSharedKey(SSL *ssl, const char *hint, char *identity, unsigned maximumIdentity,
@@ -908,6 +1006,16 @@ bool RevenantTLSOptionsHasServerCredentials(const void *options)
 {
     RevenantSecProtocolOptions *value = (__bridge RevenantSecProtocolOptions *)options;
     return value.localIdentity != nil || value.preSharedKeys.count > 0;
+}
+
+size_t RevenantTLSSupportedSuites(uint16_t *suites, size_t capacity)
+{
+    return RevenantCopySuites("ALL:3DES", suites, capacity);
+}
+
+size_t RevenantTLSDefaultSuites(uint16_t *suites, size_t capacity)
+{
+    return RevenantCopySuites(NULL, suites, capacity);
 }
 
 static RevenantTLSEngine *RevenantCreateEngine(const void *options, int descriptor, const RevenantTLSCallbacks *callbacks,
@@ -963,6 +1071,22 @@ const void *RevenantTLSEngineCopyPeerTrust(const RevenantTLSEngine *engine)
 {
     SecTrustRef trust = RevenantSession(engine)->_pendingTrust;
     return trust ? (const void *)CFRetain(trust) : NULL;
+}
+
+bool RevenantTLSEngineCertificateWasRequested(const RevenantTLSEngine *engine)
+{
+    return RevenantSession(engine)->_certificateRequested;
+}
+
+const void *RevenantTLSEngineCopyRequestedAuthorities(const RevenantTLSEngine *engine)
+{
+    NSArray<NSData *> *names = RevenantSession(engine)->_requestedAuthorities;
+    return names.count > 0 ? (__bridge_retained const void *)names : NULL;
+}
+
+void RevenantTLSEngineFail(RevenantTLSEngine *engine, OSStatus status)
+{
+    [RevenantSession(engine) failWithStatus:status];
 }
 
 OSStatus RevenantTLSEngineHandshake(RevenantTLSEngine *engine)
