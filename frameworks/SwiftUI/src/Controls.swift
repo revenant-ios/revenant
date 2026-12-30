@@ -493,6 +493,10 @@ public struct _TextFieldStyleLabel: View {
     public var body: some View { AnyView(content) }
 }
 
+extension TextFieldStyle {
+    public typealias _Label = _TextFieldStyleLabel
+}
+
 public struct RoundedBorderTextFieldStyle: TextFieldStyle {
     public init() {}
     public func _body(configuration: TextField<_TextFieldStyleLabel>) -> some View {

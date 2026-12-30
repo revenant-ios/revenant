@@ -3870,6 +3870,22 @@ equal(apiBlends.filter { !$0.hasSuffix("absent") },
 check(apiBlends.filter { !$0.hasSuffix("absent") }.allSatisfy { $0.hasSuffix("255,0,0") },
       "a red layer over black stays red under every one of them, so the layer is not composited with the filter")
 
+struct WidthFieldStyle: TextFieldStyle {
+    let width: CGFloat
+    func _body(configuration: TextField<Self._Label>) -> some View { Color.red.frame(width: width, height: 10) }
+}
+struct StyledFieldCase: View {
+    @State var width: CGFloat = 40
+    var body: some View {
+        let _ = register { width = 60 }
+        VStack { TextField("name", text: .constant("")).textFieldStyle(WidthFieldStyle(width: width)) }
+    }
+}
+let styledField = _Probe(StyledFieldCase(), width: 200, height: 60)
+equal(frames(styledField).map(\.width), [40], "a text field is drawn by its style")
+actions.removeLast()()
+styledField.flush()
+equal(frames(styledField).map(\.width), [60], "an update reaches a text field through its style")
 
 print("\(checks - failures)/\(checks) checks passed")
 exit(failures == 0 ? 0 : 1)
