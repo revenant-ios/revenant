@@ -199,7 +199,7 @@ its history.
 | `frameworks/Backports`, `SwiftUI`, `Combine`, `WebKit` | `revenant/` | `src/air2es` goes to `rewind/` (a Metal shader compiler step) |
 | `frameworks/ReactNative` | `retronative/` (the build side); what is a system API goes to revenant | see [React Native](#retronative) |
 | `packages/` | `<product>/packages/` of the product whose code requires each package; a package nothing requires is deleted | decided by the `add_requires` graph, not by hand |
-| `docs/` | each product folder's own `docs/`, by the same Diátaxis kinds | the documents about one application (Telegram surveys) are deleted |
+| `docs/` | each product folder's own `docs/`, by the same Diátaxis kinds | the documents about one application are deleted |
 | `LICENSES/`, `REUSE.toml`, `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md` | stay at the top; each product folder adds its own `README.md` and `AGENTS.md` | |
 | `private/tmp`, `device.iphone.env`, `device.ipad.env` | deleted; device settings are the user's, outside git | |
 
@@ -459,7 +459,7 @@ are deleted; each file is decided by what it provides.
    own store, cleaned with `xmake require --clean` and `xmake clean`; tests are `add_tests` run by `xmake test`;
    pins of the packages a build resolves are xmake's `xmake-requires.lock`. Growth is fixed at its cause.
 9. **The mechanism names no application.** No path, name, code, test or document of the toolchain, the frameworks or
-   the emulator names an application (Telegram, Classicgram or any other). What one application needs is an issue
+   the emulator names an application. What one application needs is an issue
    here, and the result is a general capability; the application's own surveys and recipes live in its own
    repository.
 10. **Backports implement what the release lacks.** A missing API is implemented. An error, a constant, a no-op or a
@@ -566,7 +566,7 @@ targets.
 
 #### Names of applications
 
-Telegram-specific documents and tests (the surface surveys under `docs/explanation/backports/`, the TLS probes that
+Documents and tests about one application (the surface surveys under `docs/explanation/backports/`, the TLS probes that
 name an application's hosts) leave the tree. What they found stays as tests of the general capability.
 
 ## How the result is checked
@@ -632,15 +632,13 @@ names.
 8. `relic/`: the macOS app and the command-line tool, devices like simulators, Metal graphics, shared translation.
 9. `retronative/`: recipes without patches; the shims become backports in revenant or are deleted.
 10. `downshift/`: no relink against the backports.
-11. The test application in its own repository; then Classicgram's transition by its own lead.
+11. The test application in its own repository; then the transition of the applications built with revenant, each by its own lead.
 
-## Classicgram today, and what replaces each part
+## An application built with revenant today, and what replaces each part
 
-This section is the plan of one transition and leaves the tree when the transition is done (rule 9).
+This section is the plan of the transition and leaves the tree when the transition is done.
 
-Classicgram's `main` at 90819f57, as its lead listed it:
-
-| What classicgram uses | Kind | In the target |
+| What an application uses today | Kind | In the target |
 | --- | --- | --- |
 | its sources call backports as system APIs | correct | unchanged |
 | `REVENANT_PATH`, `add_repositories("revenant … main")`, `add_addons("revenant")`, `includes("@addon/revenant/apple-ios")` | build tool reached through revenant | the `rewind` addon at a tag |
@@ -652,7 +650,7 @@ Classicgram's `main` at 90819f57, as its lead listed it:
 | `revenant@backports` with `AVFoundationBackports`, `GraphicsBackports`, `FoundationBackports` | runtime linked into the app | gone: the app links `AVFoundation`, `CoreGraphics`, `Foundation` |
 | rules `@addon/revenant/library|app|tweak|daemon|check` and `revenant.*` values (control, entitlements, strip, version, install) | build tool | the same rules and values in the `rewind` addon; `rebind` goes |
 | `/private/var/revenant/libexec` | a revenant path in the app | the app's own path |
-| `xmake-requires.lock` (48 `revenant@` entries), `scripts/check-revenant-pin.lua` | pin of revenant | gone; the lock holds the app's own packages |
+| `xmake-requires.lock` (its `revenant@` entries) and a check of the pin | pin of revenant | gone; the lock holds the app's own packages |
 | tools reading revenant's checkout through `REVENANT_PATH` (device, root cleanup, gate, `~/.revenant/cache`) | build tool | the `rewind` plugins (`device`, `emulate`) |
 | `Depends` on `org.revenant.backports` and `org.revenant.libcxx-…` added by the `app` rule | runtime dependency | none |
 
@@ -661,7 +659,7 @@ The transition, in order:
 1. The build tools have a first release and revenant builds with them.
 2. revenant's deb with the gateway installs through Cydia on the iPhone 4S and the iPad 2, and the test application
    below passes.
-3. Classicgram replaces its `revenant` addon, repository, pin and tools with the `rewind` addon, drops
+3. The application replaces its `revenant` addon, repository, pin and tools with the `rewind` addon, drops
    `revenant@*` from its requires and links, takes OpenSSL from xmake-repo, and rebuilds; nothing in its sources
    changes.
 4. Its deb is installed on a device with revenant installed. When it runs, `~/.revenant/store` is removed.
