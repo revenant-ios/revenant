@@ -88,6 +88,7 @@ The Backports analysis (the facts of each framework, `.cache/backports/<key>`: o
 (`ast.lua`, `facts.lua`, `public.lua`, `sdk.lua` of `frameworks/Backports/tools`). A file under a key is the file every
 checkout would write there. `constant_intros.tsv` is made in four shard processes (`facts.lua constant-intros`); the parent
 merges the shards in framework order, so the file does not depend on the shard count.
+The checkout keeps one such folder for each SDK version: the generator that writes a new one removes the one before it.
 
 The shared folder keeps one copy of each, `<REVENANT_STORE>/backports/<key>`, and `toolchain:modules/revenant/analysis_cache.lua` moves files
 between it and the checkout with APFS clones (`cp` where the volume cannot clone): `restore` clones in the files the shared folder
