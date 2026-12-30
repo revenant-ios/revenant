@@ -65,12 +65,25 @@ no list of applications exists; its details are in [the libSystem backports](../
 application whose libraries come from an edited cache sees the newer release in UIKit and Foundation, but its `@available`
 still answers for iOS 6: libSystem cannot be reached from the cache.
 
+## What a start costs
+
+An empty UIKit program on an iPhone 4S with iOS 6.1.3, best of a series:
+
+| | Start | Resident |
+| --- | --- | --- |
+| without the gateway | 27 ms | |
+| through the gateway, every method added at start | 126 ms | 4400 KB |
+| through the gateway | 92 ms | 4152 KB |
+
+The rest is the loading of the five libraries and their own set-up; the open part is
+[#380](https://github.com/revenant-ios/revenant/issues/380).
+
 ## Tests
 
 | Test | Where | What it checks |
 | --- | --- | --- |
 | `gateway_reexport/6.0`, `gateway_reexport/6.1.3` | host | on the firmware's cache: the written copy is the same size as the original; reexporting `CoreFoundation`, an early image, is refused |
-| `gateway_boot/edited` | emulator (`--tests=device`) | iOS 6.1.3 boots on a cache whose Foundation and UIKit reexport the gateway libraries; a program linked only to Apple's frameworks gets the added classes from them and the old ones from the system; no process leaves a crash report |
+| `gateway_boot/edited` | emulator (`--tests=device`) | iOS 6.1.3 boots on a cache whose Foundation and UIKit reexport the gateway libraries; a program linked only to Apple's frameworks gets the added classes from them and the old ones from the system; its class with a resolver of its own has the added methods, and every resolver of the system reaches them; no process leaves a crash report |
 | `gateway_boot/untouched` | emulator (`--tests=device`) | the same program does not start on the firmware's own cache |
 | `gateway_boot/installed` | emulator (`--tests=device`) | with the package installed, the same program is moved into the applications folder as `installd` does it; its file is replaced and it then passes every check, on the firmware's own cache |
 | `gateway_retarget/system_apps` | host | on the applications of iOS 6.1.3: nothing changes on their own release; on an older one only the library names and the digest of their page change; the change is undone byte for byte; `--watch` sees applications that are present, added, added again and replaced, and goes on after a damaged one |

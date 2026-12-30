@@ -26,9 +26,71 @@ static BOOL system_method(Class class, SEL selector)
         && strncmp(info.dli_fname, "/System/", strlen("/System/")) == 0;
 }
 
+@interface ProbeSilentView : UIView
+@end
+
+@implementation ProbeSilentView
+
++ (BOOL)resolveInstanceMethod:(SEL)selector
+{
+    return NO;
+}
+
++ (BOOL)resolveClassMethod:(SEL)selector
+{
+    return NO;
+}
+
+@end
+
+static int asked;
+
+static BOOL system_resolvers_ask(SEL resolver)
+{
+    static const char *const names[] = {"CoreData", "QuartzCore", "AVFoundation", "MapKit", "MediaPlayer", "StoreKit", "GameKit", "EventKit",
+                                        "AddressBookUI", "MessageUI", "Social", "Accounts", "CoreImage", "CoreBluetooth", "PassKit"};
+    for (size_t index = 0; index < sizeof names / sizeof *names; index++) {
+        NSString *image = [NSString stringWithFormat:@"/System/Library/Frameworks/%s.framework/%s", names[index], names[index]];
+        dlopen(image.fileSystemRepresentation, RTLD_NOW);
+    }
+    Class root = object_getClass([NSObject class]);
+    Method method = class_getInstanceMethod(root, resolver);
+    BOOL (*original)(Class, SEL, SEL) = (void *)method_getImplementation(method);
+    IMP counting = imp_implementationWithBlock(^BOOL(Class self, SEL selector) {
+        asked++;
+        return original(self, resolver, selector);
+    });
+    method_setImplementation(method, counting);
+    BOOL all = YES;
+    unsigned count = 0;
+    Class *classes = objc_copyClassList(&count);
+    for (unsigned index = 0; index < count; index++) {
+        Class base = classes[index];
+        while (class_getSuperclass(base))
+            base = class_getSuperclass(base);
+        Class meta = object_getClass(classes[index]);
+        Class above = class_getSuperclass(classes[index]);
+        if (base != [NSObject class] || !above || class_getMethodImplementation(meta, resolver) == class_getMethodImplementation(object_getClass(above), resolver)
+            || !system_method(meta, resolver))
+            continue;
+        asked = 0;
+        ((BOOL (*)(Class, SEL, SEL))class_getMethodImplementation(meta, resolver))(classes[index], resolver, sel_registerName("revenantProbe"));
+        if (!asked)
+            printf("%s does not pass %s on\n", class_getName(classes[index]), sel_getName(resolver));
+        all = all && asked;
+    }
+    free(classes);
+    method_setImplementation(method, (IMP)original);
+    return all;
+}
+
 int main(void)
 {
     @autoreleasepool {
+        check("a class with a resolver of its own has the added methods", [ProbeSilentView instancesRespondToSelector:@selector(safeAreaInsets)]
+              && [ProbeSilentView respondsToSelector:@selector(performWithoutAnimation:)]);
+        check("every system resolver reaches the added methods", system_resolvers_ask(@selector(resolveInstanceMethod:))
+              && system_resolvers_ask(@selector(resolveClassMethod:)));
         NSURLComponents *url = [[NSURLComponents alloc] initWithString:@"https://example.org:81/a?b=c"];
         check("url components", [url.host isEqualToString:@"example.org"] && url.port.intValue == 81);
         NSString *date = [[[NSISO8601DateFormatter alloc] init] stringFromDate:[NSDate dateWithTimeIntervalSince1970:0]];
