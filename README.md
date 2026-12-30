@@ -66,8 +66,8 @@ The toolchain is [revenant-ios/toolchain](https://github.com/revenant-ios/toolch
 `xmake.lua` includes, adds it by its commit (`add_addons("toolchain <commit>")`), includes its entry (`includes("@addon/toolchain/toolchain")`)
 and so registers the package repository `toolchain`; its modules, plugins and rules come under the namespace `revenant`
 (`revenant::app`, `revenant::apple-ios`). Requests of toolchain packages are `toolchain@<name>`, and the checkout's own
-packages are `revenant@<name>`. `REVENANT_TOOLCHAIN` names a local checkout of the toolchain instead of the addon. `pin.lua`
-also declares the checkout's root as the package repository, `revenant`.
+packages are `revenant@<name>`. To try a change of the toolchain, push its branch and
+pin the commit in `pin.lua`. `pin.lua` also declares the checkout's root as the package repository, `revenant`.
 
 `REVENANT_REPO` names the checkout that some tests and the WebKit port read; it defaults to this checkout.
 `revenant@combine` is the package of OpenCombine with our patches, the one member that is third-party code. Combine's
