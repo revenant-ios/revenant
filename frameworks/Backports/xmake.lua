@@ -344,9 +344,13 @@ if not is_plat("iphoneos") and is_arch("arm64", "x86_64") then
     add_requires("revenant@tessdata", {alias = "tessdata", configs = {languages = "all"}})
 end
 
+local HOST_LIBRARIES = {"boringssl", "lzfse", "lz4", "xz"}
+
 if not is_plat("iphoneos") then
     add_requires("toolchain@iphoneos-sdk 26.2", {alias = "iphoneos-sdk", system = false})
-    add_requires("revenant@boringssl", {alias = "boringssl", system = false})
+    for _, name in ipairs(HOST_LIBRARIES) do
+        add_requires(backports_requirement(name), {alias = name, system = false})
+    end
 end
 
 local function backports_tests(name, scripts)
@@ -354,7 +358,7 @@ local function backports_tests(name, scripts)
         set_kind("phony")
         set_default(false)
         if not is_plat("iphoneos") then
-            add_packages("iphoneos-sdk", "boringssl")
+            add_packages("iphoneos-sdk", table.unpack(HOST_LIBRARIES))
         end
         for suite in pairs(scripts) do
             add_tests(suite)
@@ -365,8 +369,10 @@ local function backports_tests(name, scripts)
             if sdk then
                 envs.REVENANT_GEN_SDK = os.dirs(path.join(import("revenant.apple.sdk", {anonymous = true}).developer(sdk:installdir()), "Platforms", "iPhoneOS.platform", "Developer", "SDKs", "iPhoneOS*.sdk"))[1]
             end
-            if target:pkg("boringssl") then
-                envs.REVENANT_BORINGSSL = target:pkg("boringssl"):installdir()
+            for _, name in ipairs(HOST_LIBRARIES) do
+                if target:pkg(name) then
+                    envs["REVENANT_" .. name:upper()] = target:pkg(name):installdir()
+                end
             end
             local ok = os.execv(os.programfile(), {"l", "-P", ROOT, path.join(TESTS, scripts[path.filename(opt.name)])}, {try = true, curdir = ROOT, envs = envs})
             if ok ~= 0 then

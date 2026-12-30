@@ -62,12 +62,34 @@ public struct TextField<Label: View>: View, PrimitiveView {
     }
 
     func makeNode(_ env: EnvironmentValues) -> Node {
-        guard let style = env.textFieldStyle else { let n = TextFieldNode(); n.update(self, env); return n }
+        let node: Node = env.textFieldStyle == nil ? TextFieldNode() : StyledTextFieldNode()
+        node.update(self, env)
+        return node
+    }
+}
+
+protocol StyledField {
+    func styled(_ env: EnvironmentValues) -> any View
+}
+
+extension TextField: StyledField {
+    func styled(_ env: EnvironmentValues) -> any View {
+        guard let style = env.textFieldStyle else { return self }
+        return style(TextField<_TextFieldStyleLabel>(label: _TextFieldStyleLabel(content: label), model: model, prompt: prompt, axis: axis, onEditingChanged: onEditingChanged, onCommit: onCommit))
+    }
+}
+
+final class StyledTextFieldNode: Node {
+    var child: Node?
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
+    override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
+    override func update(_ view: any View, _ env: EnvironmentValues) {
+        super.update(view, env)
         var inner = env
         inner.textFieldStyle = nil
-        let configuration = TextField<_TextFieldStyleLabel>(label: _TextFieldStyleLabel(content: label), model: model, prompt: prompt, axis: axis, onEditingChanged: onEditingChanged, onCommit: onCommit)
-        return SwiftUI.makeNode(style(configuration), inner)
+        child = adopt(reconcile(child, (view as! StyledField).styled(env), inner))
     }
+    override func mountContents() { child?.mount() }
 }
 
 extension TextField: TextFieldLike {
