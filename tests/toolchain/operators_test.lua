@@ -36,7 +36,7 @@ local function operator_bindings(macho, file)
 end
 
 local function link(folder, opt, output, source, extra)
-    fixtures.run(folder, opt.clang .. "++", table.join({"-target", "armv7-apple-ios6.0", "-isysroot", opt.sdk, "-Wno-incompatible-sysroot", "-w",
+    fixtures.run(folder, opt.clang .. "++", table.join({"-target", "armv7-apple-ios6.0", "-isysroot", opt.sdk, "-w",
                                                        "-fuse-ld=" .. opt.ld64, "-nostdlib++", "-dynamiclib", "-O2"},
                                                       extra or {}, {source, "-o", output}))
     return path.join(folder, output)

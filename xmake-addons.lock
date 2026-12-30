@@ -8,7 +8,7 @@
             commit = "0e0c2ae8496e32239abfbde1892bc9f40569fd51",
             url = "https://github.com/revenant-ios/toolchain.git"
         },
-        version = "7d1334ce"
+        version = "bd2cd23a"
     },
     ["xmake-luals"] = {
         repo = {
