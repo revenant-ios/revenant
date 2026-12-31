@@ -8,19 +8,19 @@
 
 REVENANT_CASE(directory_attributes)
 {
-    NSString *directory = negative ? @"/nonexistent-revenant-directory" : [NSBundle mainBundle].bundlePath;
+    NSString *directory = negative ? @"/nonexistent-revenant-directory" : @"/System/Library/Frameworks/Foundation.framework";
     struct attrlist request = { ATTR_BIT_MAP_COUNT, 0, ATTR_CMN_NAME | ATTR_CMN_OBJTYPE, 0, 0, 0, 0 };
     char buffer[4096];
     unsigned long count = 16, base = 0, state = 0;
     int descriptor = open([directory fileSystemRepresentation], O_RDONLY);
     int openError = errno;
-    revenant_expect_integer(@"the bundle directory opens", descriptor >= 0 ? 1 : -openError, 1);
+    revenant_expect_integer(@"the framework's directory opens", descriptor >= 0 ? 1 : -openError, 1);
     errno = 0;
     int listed = descriptor >= 0 ? getdirentriesattr(descriptor, &request, buffer, sizeof buffer, &count, &base, &state, 0) : -1;
     int listingError = errno;
     if (descriptor >= 0)
         close(descriptor);
-    revenant_expect_integer(@"the bundle directory lists through getdirentriesattr", listed >= 0 ? 1 : -listingError, 1);
+    revenant_expect_integer(@"the framework's directory lists through getdirentriesattr", listed >= 0 ? 1 : -listingError, 1);
     BOOL found = NO;
     if (listed >= 0) {
         char *cursor = buffer;
@@ -36,5 +36,5 @@ REVENANT_CASE(directory_attributes)
             cursor += length;
         }
     }
-    revenant_expect_integer(@"the listing names the bundle's Info.plist", found ? 1 : 0, 1);
+    revenant_expect_integer(@"the listing names the framework's Info.plist", found ? 1 : 0, 1);
 }
