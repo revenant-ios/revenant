@@ -718,5 +718,6 @@ if not is_plat("iphoneos") then
     host_tests("PDFKit", {writer = {"RevenantPDFObjects.m", "RevenantPDFImage.m", "RevenantPDFCopy.m"}}, nil, {"Foundation", "CoreGraphics", "ImageIO", "CoreText", "PDFKit", "AppKit"}, {syslinks = {"z"}})
     host_tests("VisionKit", {scan = {"RevenantDocumentScan.m", "RevenantDocumentLive.c", "RevenantDocumentWarp.c", "../Vision/VNRectangleDetector.c"}}, nil, {"Foundation", "CoreGraphics", "ImageIO"})
     host_tests("UIKit", {tightening = {"RevenantTightening.m"}, corner_path = {"RevenantCornerPath.c"}, label_background = {"RevenantLabelBackground.m"}, popover_arrow = {"RevenantPopoverArrow.c"}}, nil, {"Foundation", "CoreGraphics"})
+    host_tests("UIKit", {asset_catalog = {"RevenantAssetCatalog.m"}}, nil, {"Foundation"}, {arguments = function (target, tests) return {path.join(target:autogendir(), "asset_catalog"), path.join(tests, "asset_catalog")} end})
     host_tests("AuthenticationServices", {authorization = {"ASAuthorizationController.m", "ASAuthorizationPlatformPublicKeyCredentialProvider.m", "ASAuthorizationPlatformPublicKeyCredentialRequests.m", "ASAuthorizationRequest.m", "ASConstants13_0.m", "RevenantASAppleIDButtonMetrics.m"}}, nil, {"Foundation", "AuthenticationServices", "AppKit"}, {defines = {"REVENANT_HOST_BUILD"}})
 end
