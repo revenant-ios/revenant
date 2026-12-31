@@ -3,6 +3,7 @@ local workspace = import("revenant.workspace", {anonymous = true})
 
 local SETUP = "_revenant_backports_setup"
 local LOAD = "_revenant_backports_load"
+local DEFINE = "_revenant_backports_define"
 local STUB = "^_revenant_stub_"
 local USAGE = "usage: xmake l -P . frameworks/Backports/tests/init_order_test.lua check FOLDER"
 
@@ -35,6 +36,7 @@ function describe(data, found)
     end
     description.setup = position(SETUP)
     description.load = position(LOAD)
+    description.defines = macho.symbol(data, found, DEFINE) ~= nil
     for _, entries in pairs(macho.code_symbols(data, found)) do
         for _, entry in ipairs(entries) do
             if entry.name:find(STUB) then
@@ -52,6 +54,9 @@ function problems(name, description)
     end
     if description.categories and not description.setup then
         table.insert(found, name .. ": it has categories of its own and revenant_backports_setup is not among its initialisers, so they are never added")
+    end
+    if description.defines and not description.setup then
+        table.insert(found, name .. ": it has copies of the system's constants and revenant_backports_setup is not among its initialisers, so they stay empty")
     end
     if description.stubs and not description.load then
         table.insert(found, name .. ": it has stubs and revenant_backports_load is not among its initialisers, so they are never registered")

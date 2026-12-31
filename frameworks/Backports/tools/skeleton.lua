@@ -595,7 +595,8 @@ local function swift_lines(swift, data)
 end
 
 local function objc_source(model, umbrella, alias)
-    local lines = {'#include "revenant_backports.h"', string.format('#include "%s"', alias), umbrella, ""}
+    local lines = {'#include "revenant_backports.h"', string.format('#include "%s"', alias),
+                   string.format('#include "%s"', path.join(path.directory(alias), "setup.h")), umbrella, ""}
     if model.body then
         table.insert(lines, model.body)
     end
@@ -636,10 +637,9 @@ local function objc_source(model, umbrella, alias)
     end
     table.join2(lines, trampoline_lines(model.prefix, model.trampolines))
     table.join2(lines, swift_lines(model.swift, model.data))
-    table.insert(lines, "__attribute__((constructor)) static void revenant_backports_load(void)")
-    table.insert(lines, "{")
-    for index, name in ipairs(model.protocols) do
-        table.insert(lines, string.format("    revenant_protocols[%d] = @protocol(%s);", index - 1, name))
+    if #model.globals > 0 then
+        table.insert(lines, "REVENANT_SETUP(define, revenant_backports_define)")
+        table.insert(lines, "{")
     end
     for _, global in ipairs(model.globals) do
         local size = global.array and "0" or string.format("sizeof(revenant_global_%s)", global.name)
@@ -647,6 +647,14 @@ local function objc_source(model, umbrella, alias)
             or (global.value and string.format("(void *)&revenant_value_%s", global.name)) or "NULL"
         table.insert(lines, string.format("    revenant_backports_global(&revenant_global_%s, %s, @encode(__typeof__(revenant_global_%s)), %s, %s, %s);",
             global.name, size, global.name, quoted(global.name), quoted(global.image), fallback))
+    end
+    if #model.globals > 0 then
+        table.insert(lines, "}")
+    end
+    table.insert(lines, "__attribute__((constructor)) static void revenant_backports_load(void)")
+    table.insert(lines, "{")
+    for index, name in ipairs(model.protocols) do
+        table.insert(lines, string.format("    revenant_protocols[%d] = @protocol(%s);", index - 1, name))
     end
     table.insert(lines, string.format("    revenant_backports_register(%s, %d);", #model.methods > 0 and "revenant_methods" or "NULL", #model.methods))
     table.insert(lines, "}")

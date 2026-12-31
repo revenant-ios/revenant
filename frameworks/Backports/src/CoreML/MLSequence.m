@@ -84,8 +84,8 @@
         return nil;
     }
     _type = (MLFeatureType)[[coder decodeObjectOfClass:[NSNumber class] forKey:@"type"] integerValue];
-    _numbers = [[coder decodeObjectOfClass:[NSArray class] forKey:@"numbers"] mutableCopy] ?: [NSMutableArray array];
-    _strings = [[coder decodeObjectOfClass:[NSArray class] forKey:@"strings"] mutableCopy] ?: [NSMutableArray array];
+    _numbers = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSNumber class], nil] forKey:@"numbers"] mutableCopy] ?: [NSMutableArray array];
+    _strings = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"strings"] mutableCopy] ?: [NSMutableArray array];
     return self;
 }
 

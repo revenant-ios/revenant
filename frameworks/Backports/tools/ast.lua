@@ -8,16 +8,10 @@ local function depth_of(line)
     return #prefix // 2 - 1, body
 end
 
-local function first_path(body)
-    return string.match(body, "<(/[^:<>]+):%d+:%d+")
-end
-
 local function last_path(body)
     local found = nil
-    if string.find(body, "<", 1, true) then
-        for path in string.gmatch(body, "<(/[^:<>]+):%d+:%d+") do
-            found = path
-        end
+    for path in string.gmatch(string.match(body, "^[^'\"]*"), "[<%s](/[^:<>]+):%d+:%d+") do
+        found = path
     end
     return found
 end
@@ -32,7 +26,8 @@ end
 
 local function is_loc(token)
     return token ~= nil and (string.find(token, "^line:") ~= nil or string.find(token, "^col:") ~= nil
-        or string.find(token, "^/") ~= nil)
+        or string.find(token, "^/") ~= nil or string.find(token, "^scratch_space:") ~= nil
+        or string.find(token, "^built%-in:") ~= nil or string.find(token, "^command_line:") ~= nil)
 end
 
 local function plain_pseudo_files(body)
@@ -42,11 +37,8 @@ local function plain_pseudo_files(body)
 end
 
 local function node_of(body, state)
-    local node = {children = {}, file = first_path(body) or state}
+    local node = {children = {}, file = last_path(body) or state}
     node.kind = string.match(body, "^(%S+)")
-    if node.kind == "FunctionDecl" or node.kind == "VarDecl" then
-        node.file = string.match(body, "> (/[^%s<>]+):%d+:%d+") or node.file
-    end
     node.type = string.match(body, "'([^']*)'")
     local quote = string.match(body, "^.*()'")
     node.tail = quote and string.sub(body, quote + 1) or ""
