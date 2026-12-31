@@ -30,115 +30,105 @@ physics (none is built), then `didSimulatePhysics`, then the constraints, then `
 
 `SKAction` and `runAction:` (with `runAction:completion:`, `runAction:withKey:`, `actionForKey:`, `hasActions`,
 `removeActionForKey:`, `removeAllActions`) are in `frameworks/Backports/src/SpriteKit/SKAction8.m` and
-`SKActionEngine8.m`. Each node keeps its own clock. An idle node is not
-visited, so it costs nothing per frame. A node is registered only while it has actions. A frame allocates nothing per action
-in steady state, except one run object per sequence step or repeat iteration.
+`SKActionEngine8.m`. Each node keeps its own clock. A node is registered only while it has actions; an idle node is not
+visited, so it costs nothing per frame. A frame allocates nothing per action in steady state, except one run object per
+sequence step or repeat iteration, and one colour object per frame while a colour action runs.
 
-Built with the framework's signatures. The frames compared with the macOS framework (`SKRenderer updateAtTime:`, frame by
-frame) cover these: `moveBy`, `moveByX:y:`, `moveTo`, `moveToX:`, `rotateByAngle:`, `rotateToAngle:`, `scaleTo`,
-`fadeAlphaTo`, `fadeOutWithDuration:`, `hide`, `unhide`, `removeFromParent`, `runBlock`, `customActionWithDuration:`,
-`waitForDuration:`, `sequence`, `group`, `repeatAction:count:`, `repeatActionForever`, `reversedAction` (relative
-channels), and the node's and the action's `speed`. Built but not compared on their own: `scaleBy`, `scaleXBy:y:`,
-`scaleXTo:y:`, `scaleXTo:`, `scaleYTo:`, `moveToY:`, `fadeIn`, `fadeAlphaBy`.
+Compared with the macOS framework (`SKRenderer updateAtTime:`, frame by frame):
 
-- `duration`, `speed` (on the action and on the node), `timingMode` (linear, ease in, ease out, ease in ease out, with the
-  curves the framework gives: 2t²−t³, its mirror, and 3t²−2t³) and `timingFunction`. The timing modes are compared.
-- `reversedAction` for relative channels, sequences, groups and repeats.
-- The timing rules, as measured: an action's clock starts in the frame it runs in, so the first frame moves nothing.
-  Relative channels are increments on the node's current value, so two actions on one node add up. A sequence carries
-  the time left over from one child into the next in the same frame. An instant child (block, hide, remove, a zero
-  wait) reached by chaining runs one frame later; the first child of a sequence runs at once. A block that adds or
-  removes an action takes effect in the list order of the node. An action added in a frame is first stepped in the next
-  one.
-- A paused node or scene holds its clock; on resume the gap is taken as elapsed time, as the framework does.
+- `frameworks/Backports/tests/spritekit_actions_test.lua`: 160 lines, the timing curves, nesting, leftover time,
+  mutation from blocks, and pausing.
+- `frameworks/Backports/tests/spritekit_actions_more_test.lua`: 87 lines, the follow-path variants, shortest-arc rotation,
+  children of paused and speed-changed parents, reversed absolute actions, scale by a factor mid-run, a node paused
+  before its first frame, colourise, resize, set-texture, texture animation, and wait with a range (checked against the
+  framework's bounds, because the random values cannot match line by line).
 
-The comparison is `frameworks/Backports/tests/spritekit_actions_test.lua`: 160 lines of frames agree with the macOS
-framework to 1e-5. The program is `tests/SpriteKit/actions_frame_main.m`; the chaining and mutation measurements are in
-`tests/SpriteKit/actions_jump_main.m`.
+### The rules the comparisons fix
 
-### Not built, and why
+- Each action's clock starts in the frame it runs in, so the first frame moves nothing. Linear motion then follows the
+  elapsed time from that frame.
+- Relative channels (`moveBy`, `rotateBy`, `fadeAlphaBy`, `resizeBy`, `speedBy`) are increments on the node's current
+  value, so two actions on one node add up, and a reversed relative action cancels its forward one.
+- Absolute channels (`moveTo`, `rotateTo`, `scaleTo`, `fadeAlphaTo`, `resizeTo`, `colorize`, `speedTo`) interpolate from
+  the value at the start to the target.
+- The timing modes: linear, ease in (2t²−t³), ease out (the mirror), and ease in ease out (3t²−2t³). A `timingFunction`
+  block is used in place of the mode.
+- `scaleBy` interpolates the scale value linearly to start × factor (measured from a start of 2).
+- A sequence starts each timed child in the frame it is reached and carries the leftover time into it. An instant child
+  (block, hide, remove, texture, a zero wait) reached by chaining runs one frame later. The first child of a sequence
+  runs at once.
+- A block that adds or removes an action takes effect in the node's list order; an action added in a frame is first
+  stepped in the next one.
+- A node paused before its first frame is dead for two frames and then runs as if unpaused; a pause set during a run holds
+  it, and resuming takes the gap as elapsed time. A child of a paused parent behaves as a paused node.
+- A node is frozen while any ancestor has a speed other than 1; its own speed scales its actions.
+- Shortest-arc rotation (`rotateToAngle:duration:shortestUnitArc:`) moves the start angle to the representation nearest
+  the target, then interpolates.
+- `followPath` builds the path into a polyline by arc length. The speed variant is offset and oriented by default. The
+  absolute variant places the node on the path at the first frame. Orientation is the tangent less a quarter turn, applied
+  from the first step after the start.
+- Reversing an absolute action gives a wait of the same length: it does not move the node, as the framework does.
+- `animateWithTextures:timePerFrame:` shows texture `floor(elapsed / timePerFrame)` and stops on the last one. Its duration
+  is the count times the time per frame.
+- `setTexture:` sets the texture and takes its size. Both `resize` settings did so in the measurement.
+- `waitForDuration:withRange:` draws uniformly from half the range either side of the duration, as the framework's
+  samples show.
 
-- Physics actions (`applyForce`, `applyTorque`, and the other body actions): the backport has no physics bodies.
-- `warpTo` and `warpBy` (`SKWarpGeometry`), `stereoPan`: the backport has no warp geometry and no audio stack for them.
-- `reachTo` actions and `SKReachConstraints`: the limits are stored, but nothing reads them; the inverse kinematics solver
-  that honours the limits is not written, and the framework's choice between solutions is not measured.
-- `playSoundFileNamed:`: not built; it needs an audio player, which is not wired here.
-- `setTexture:`, `animateWithTextures:timePerFrame:`: not built; they need the sprite's texture property.
-- `followPath:`: not built; it needs the arc-length parameterisation of the path.
-- `colorizeWithColor:`: not built; it needs the colour blend on the sprite.
-- `resizeByWidth:` and `resizeToWidth:`: not built; they need the sprite's size.
-- `customActionWithDuration:actionBlock:` is built; its elapsed time is measured.
+### Built, not compared on their own
+
+`scaleXBy:y:`, `scaleXTo:y:`, `scaleXTo:`, `scaleYTo:`, `moveToY:`, `fadeIn`, `fadeAlphaBy`, `speedBy:duration:`,
+`speedTo:duration:`, `performSelector:onTarget:`, `resizeToWidth:`, `resizeToHeight:`, `colorizeWithColorBlendFactor:`,
+`setNormalTexture`, `animateWithTextures:timePerFrame:resize:restore:` with `restore` set. They follow the rules above, and
+the comparisons do not check them one by one.
+
+### Not built: reported once, then complete
+
+These actions exist and say so once per process through `revenant_say_once_for` (in `SKAction8.m`, the log line names
+the action), then complete at once without doing anything. This is the reporting the other backports use.
+
+- Sound: `playSoundFileNamed:waitForCompletion:`, `play`, `pause`, `stop`, `changeVolumeTo/By`,
+  `changePlaybackRateTo/By`. There is no sound output in the backport yet.
+- Physics: `applyForce:duration:`, `applyForce:atPoint:duration:`, `applyTorque:duration:`,
+  `applyImpulse:duration:`, `applyImpulse:atPoint:duration:`, `applyAngularImpulse:duration:`, `changeMassTo:duration:`,
+  `changeMassBy`, `changeChargeTo/By`, `falloffTo/By`, `strengthTo/By`. There are no physics bodies (see the plan below).
+- Reach: `reachTo:rootNode:duration:`, `reachToNode:rootNode:duration:`. `SKReachConstraints` holds its limits and nothing
+  reads them; the inverse kinematics solver is not written, and the framework's choice between solutions is not measured.
+
+### Not built: no factory yet
+
+- `warpTo`, `warp` (`SKWarpGeometry`), `stereoPan` (`SKAudioNode`), `runAction:onChildWithName:`, `scaleToSize:duration:`
+  (a size action for sprites, measurable with the resize scenario), and `followPath:duration:` without orientation options.
+  An application that names one of these fails to link or to respond; they are the next actions to add.
 
 ### Measured as not matched or not measured
 
-- A node paused before its first frame: the framework advances it a quarter second late, and this is not reproduced. The
-  comparison leaves that case out. Pausing mid-run, pausing the scene, and resuming match.
-- A child of a paused node: not measured; the backport pauses only the node's own actions.
-- Speed of a parent node on its children's actions: not measured; the backport uses the node's own speed only.
-- Reversed absolute actions (`moveTo`, `rotateTo`, `fadeAlphaTo`) and custom actions: not measured; they reverse to
-  themselves in the backport.
-- `scaleBy` in the middle of its duration: the backport interpolates linearly in the scale value; not measured.
-- `rotateToAngle:shortestUnitArc:` and `waitForDuration:withRange:`: the backport interpolates the plain angle and draws
-  the wait's extra time uniformly; neither is measured.
-- Two absolute actions on one channel: the later one overwrites; not measured.
+- A parent whose speed is changed mid-run: the framework resets the child's position to 0 and freezes it; the backport
+  freezes the child where it is. Not matched. (A pause of the node itself during a run matches.)
+- A parent with speed 0: the framework moves the child fully on its first frame; the backport freezes it. Not matched.
+- Reversed absolute actions inside a sequence with a block after them: the block runs one frame after the wait ends, as for
+  other chained instants. Measured once; not compared line by line.
+- `rotateToAngle:shortestUnitArc:` and `followPath` with `orientToPath` on an absolute path that does not start at the
+  node: not measured beyond the cases above.
 
-## Speed and timing of the device run
+## Physics plan (not started)
 
-`frameworks/Backports/tests/SpriteKit/actions_benchmark.m` (target `SpriteKitActionsBenchmark`) runs three scenes in a live
-`SKView` for 300 frames each: nothing, 500 idle nodes, and 500 nodes each with a repeating group of a move and a rotate.
-It prints the mean and worst time of the action pass per frame, from `update:` to `didEvaluateActions`. Build it with
-`xmake f -P . -p iphoneos -a armv7` and `xmake build -P . SpriteKitActionsBenchmark`, then run it on the phone (the
-`device-session` skill). Nothing has been run on a device.
+SpriteKit's physics (`SKPhysicsBody`, `SKPhysicsWorld`, `SKPhysicsContact`, `SKPhysicsJoint`, `SKFieldNode`, and the body
+actions above) is not built. The plan:
 
-## The constraints on the phone
-
-`frameworks/Backports/tests/SpriteKit/constraints_displaylink.m` (target `SpriteKitConstraintsDisplayLink`) builds four
-constrained nodes in a live `SKView` and prints their positions after the second frame, with the macOS values to compare
-with as the expected text. It is built the same way and run on the phone; nothing has been run on a device.
-
-## Constraints act each frame
-
-`SKNode.constraints` holds the constraints of a node. Each frame, after the actions and before `didApplyConstraints`,
-the scene walks its tree (a node before its children) and applies each enabled constraint of a node in array order, each
-seeing the result of the one before. The rules, measured against the macOS framework:
-
-- Position (`positionX`, `positionY`, `positionXY`): the local position is clamped in the parent's space. With a
-  `referenceNode`, the position is clamped in that node's space, with its full transform (rotation, scale and the chain
-  of parents included).
-- Distance (`distance:toNode:`, `toPoint:`, `toPoint:inNode:`): the distance to the target is measured in the parent's
-  space, and the node moves along the line from the target to the nearest allowed distance. A target node is converted
-  from scene space into the parent's space; a point given `inNode:` is converted from that node's space first; a plain
-  point is already in the parent's space. The reference node has no effect on distance.
-- Rotation (`zRotation:`): the local zRotation is clamped to the range.
-- Orientation (`orientToNode:`, `orientToPoint:`, `orientToPoint:inNode:`): the angle from the node to the target, in the
-  parent's space, is wrapped into [-π/2, 3π/2), and the zRotation is clamped to the range of offsets around that angle.
-  The reference node has no effect.
-
-`frameworks/Backports/tests/spritekit_constraints_test.lua` builds one node tree in
-`tests/SpriteKit/constraints_frame_main.m` and runs it with the macOS framework (`SKRenderer updateAtTime:`), and the
-backport applies its evaluation to the same macOS nodes: 55 frames agree to 1e-5.
-
-`frameworks/Backports/tests/spritekit_values_test.lua` runs `tests/SpriteKit/value_classes_main.m` against the macOS
-framework and the backport: 123 lines agree. These cover the range factories, the region shapes at 20 probe points, the
-region algebra on those points, the reach limits, and the constraint defaults, copies and archives.
-
-## Where Apple's region algebra differs
-
-These empty-operand results come from the macOS framework; the backport computes the set-theoretic answer, and the
-test program leaves these lines out.
-
-- disc intersected with the inverse of the infinite region: the disc (set theory: empty).
-- disc united with the inverse of the infinite region: empty (set theory: the disc).
-- disc minus the inverse of the infinite region: the infinite region (set theory: the disc).
-- the plain-init region united with a disc: empty (set theory: the disc).
-- the inverse of the plain-init region: empty (set theory: the infinite region).
-- an operation whose operand is the plain-init region crashes in PhysicsKit; the backport does not crash.
-- the `path` of a radius region crashes in PhysicsKit (its path is nil); the backport returns the circle path.
-
-## Not checked
-
-- The constraints and actions hooks run only through the device's display link. The host tests run the same code
-  through direct calls, so the hook's position in the frame is checked by reading the code, not by a device run.
-- A constraint on a node whose target node is itself constrained: the order in which Apple updates the two is not
-  measured.
-- Physics: no physics frame was compared; the order of the steps is by reading the code.
+- **Engine and pin.** The repository already pins Box2D 2.2.1 (`packages/b/box2d`, zlib licence) for the UIKit dynamics
+  backport, and says PhysicsKit on iOS 7 carries this release. That makes it the first candidate: the same package serves
+  both, and the macOS oracle may run the same engine version. Its licence file must be in `LICENSES/` with a REUSE
+  annotation if it is not there yet. A newer Box2D (v3, MIT) would need its own package, a new licence entry, and a check
+  that its C11 atomics link on iOS 6.
+- **Classes.** `SKPhysicsBody` (shapes from circle, rectangle, path or texture; dynamic, mass, friction, restitution,
+  damping, bit masks, gravity, rotation, pinning, resting and velocity), `SKPhysicsWorld` (gravity, speed, contact
+  delegate), `SKPhysicsContact` (begin and end, with the bodies and the point), `SKPhysicsJoint` (pin, spring, fixed,
+  sliding, limit), `SKFieldNode`, and the body actions listed above. Each class is written as a value-holding part
+  first, then the world step.
+- **Frame.** The world steps between `didEvaluateActions` and `didSimulatePhysics`, copying node transforms into bodies
+  and back. The step size and sub-stepping are measured from the framework, not assumed.
+- **Comparison.** The macOS framework runs a scene with bodies through `SKRenderer updateAtTime:`. The backport runs the
+  same scene on the same nodes and compares positions, angles, contact order and counts after each frame, to a tolerance
+  set by a first measurement of the framework's own rounding. Joints and contacts get their own scenes.
+- **Limits to state when built.** No physics on the device is tested until the phone runs the comparison; the frame cost
+  on the A5 is measured on the device, not on the host.

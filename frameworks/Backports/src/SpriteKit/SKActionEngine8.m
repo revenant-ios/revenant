@@ -172,8 +172,52 @@ static SKNode *revenant_root(SKNode *node)
     return root;
 }
 
+static BOOL revenant_frozen_by_ancestor(SKNode *node)
+{
+    for (SKNode *ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
+        if (ancestor.speed != 1) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL revenant_paused_with_ancestors(SKNode *node)
+{
+    for (SKNode *current = node; current; current = current.parent) {
+        if (current.paused) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 static void revenant_step_node(RevenantSKNodeState *state, SKNode *node, SKScene *scene, NSTimeInterval now)
 {
+    if (revenant_frozen_by_ancestor(node)) {
+        return;
+    }
+    NSMutableArray<RevenantSKActionRun *> *runs = state.runs;
+    BOOL paused = revenant_paused_with_ancestors(node);
+    if (paused) {
+        for (RevenantSKActionRun *run in runs) {
+            if (!run.begun && !run.removed) {
+                run.begun = YES;
+                run.ignorePause = YES;
+                run.deadFrames = 2;
+            }
+        }
+    }
+    BOOL anyRunning = NO;
+    for (RevenantSKActionRun *run in runs) {
+        if (!run.removed && (!paused || run.ignorePause)) {
+            anyRunning = YES;
+            break;
+        }
+    }
+    if (!anyRunning) {
+        return;
+    }
     NSTimeInterval dt = 0;
     if (state.hasLastTime) {
         dt = now - state.lastTime;
@@ -181,11 +225,15 @@ static void revenant_step_node(RevenantSKNodeState *state, SKNode *node, SKScene
     state.lastTime = now;
     state.hasLastTime = YES;
     NSTimeInterval nodeDt = dt * node.speed;
-    NSMutableArray<RevenantSKActionRun *> *runs = state.runs;
     NSUInteger started = runs.count;
     for (NSUInteger index = 0; index < started && index < runs.count; index++) {
         RevenantSKActionRun *run = runs[index];
-        if (run.removed) {
+        if (run.removed || (paused && !run.ignorePause)) {
+            continue;
+        }
+        run.begun = YES;
+        if (run.deadFrames > 0) {
+            run.deadFrames--;
             continue;
         }
         NSTimeInterval rest = 0;
@@ -210,7 +258,7 @@ void RevenantSKStepActions(SKScene *scene, NSTimeInterval now)
     for (NSUInteger index = 0; index < count && index < registry.count; index++) {
         RevenantSKNodeState *state = registry[index];
         SKNode *node = state.node;
-        if (!node || !state.registered || revenant_root(node) != scene || node.paused) {
+        if (!node || !state.registered || revenant_root(node) != scene) {
             continue;
         }
         revenant_step_node(state, node, scene, now);

@@ -15,6 +15,10 @@ typedef NS_ENUM(NSInteger, RevenantSKActionKind) {
     RevenantSKActionKindSequence,
     RevenantSKActionKindGroup,
     RevenantSKActionKindRepeat,
+    RevenantSKActionKindFollowPath,
+    RevenantSKActionKindAnimate,
+    RevenantSKActionKindTexture,
+    RevenantSKActionKindUnbuilt,
 };
 
 typedef NS_ENUM(NSInteger, RevenantSKChannel) {
@@ -24,12 +28,21 @@ typedef NS_ENUM(NSInteger, RevenantSKChannel) {
     RevenantSKChannelScaleX,
     RevenantSKChannelScaleY,
     RevenantSKChannelAlpha,
+    RevenantSKChannelSpriteWidth,
+    RevenantSKChannelSpriteHeight,
+    RevenantSKChannelColorRed,
+    RevenantSKChannelColorGreen,
+    RevenantSKChannelColorBlue,
+    RevenantSKChannelColorAlpha,
+    RevenantSKChannelBlendFactor,
+    RevenantSKChannelSpeed,
 };
 
 typedef NS_ENUM(NSInteger, RevenantSKChannelMode) {
     RevenantSKChannelModeAbsolute,
     RevenantSKChannelModeRelative,
     RevenantSKChannelModeMultiplicative,
+    RevenantSKChannelModeAbsoluteShortestArc,
 };
 
 typedef struct {
@@ -37,6 +50,12 @@ typedef struct {
     RevenantSKChannelMode mode;
     CGFloat value;
 } RevenantSKChannelSpec;
+
+@interface SKAction (RevenantConstruction)
++ (instancetype)revenantLeafWithDuration:(NSTimeInterval)duration specs:(RevenantSKChannelSpec *)specs count:(NSUInteger)count;
++ (instancetype)revenantCompoundKind:(RevenantSKActionKind)kind children:(NSArray<SKAction *> *)children repeat:(NSInteger)repeat;
++ (instancetype)revenantUnbuiltNamed:(NSString *)name text:(NSString *)text;
+@end
 
 @interface SKAction (RevenantRuntime)
 - (RevenantSKActionKind)revenantKind;
@@ -48,11 +67,14 @@ typedef struct {
 - (void)revenantPerformInstantOn:(SKNode *)node;
 - (void)revenantCustomOn:(SKNode *)node elapsed:(CGFloat)elapsed;
 - (float)revenantTimingValueAt:(float)fraction;
-@end
-
-@interface SKAction (RevenantConstruction)
-+ (instancetype)revenantLeafWithDuration:(NSTimeInterval)duration specs:(RevenantSKChannelSpec *)specs count:(NSUInteger)count;
-+ (instancetype)revenantCompoundKind:(RevenantSKActionKind)kind children:(NSArray<SKAction *> *)children repeat:(NSInteger)repeat;
+- (NSData *)revenantPathPoints;
+- (NSData *)revenantPathCumulative;
+- (BOOL)revenantAsOffset;
+- (BOOL)revenantOrientToPath;
+- (NSArray *)revenantTextures;
+- (NSTimeInterval)revenantTimePerFrame;
+- (BOOL)revenantRestoresTexture;
+- (NSString *)revenantUnbuiltText;
 @end
 
 @interface RevenantSKActionRun : NSObject
@@ -63,6 +85,9 @@ typedef struct {
 @property (nonatomic, readonly) BOOL started;
 @property (nonatomic, readonly) BOOL finishedRun;
 @property (nonatomic) BOOL removed;
+@property (nonatomic) BOOL begun;
+@property (nonatomic) BOOL ignorePause;
+@property (nonatomic) NSInteger deadFrames;
 - (BOOL)advanceOn:(SKNode *)node by:(NSTimeInterval)dt leftover:(NSTimeInterval *)leftover;
 @end
 
