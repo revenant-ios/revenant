@@ -30,7 +30,7 @@ rule_end()
 
 for _, gateway in ipairs(GATEWAYS) do
     target(gateway.name .. "Gateway")
-        backports_library_target(gateway.library, {suffix = "Gateway", package = "org.revenant.gateway", sources = gateway.sources, frameworks = gateway.frameworks})
+        backports_library_target(gateway.library, {suffix = "Gateway", package = "org.revenant.gateway", sources = gateway.sources, libraries = gateway.libraries, frameworks = gateway.frameworks})
         add_rules("backports.gateway")
         set_default(false)
         set_values("backports.provides", gateway.installs)

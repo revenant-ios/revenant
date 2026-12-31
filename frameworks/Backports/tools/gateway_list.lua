@@ -38,7 +38,9 @@ local PROVIDES = {
     TLS = {"Security"},
     AVFoundation = {"AVFoundation", "AVFAudio"},
     AVFAudio = {"AVFAudio", "AVFoundation", "AudioToolbox", "PHASE"},
+    Metal = {"Metal", "QuartzCore"},
     MetalKit = {"MetalKit", "ModelIO"},
+    Photos = {"Photos", "PhotosUI"},
     MPS = {"MetalPerformanceShaders"},
     MPSGraph = {"MetalPerformanceShadersGraph"},
     FileProvider = {"FileProvider", "UIKit"},
@@ -47,6 +49,10 @@ local PROVIDES = {
 local OWN_SOURCES = {
     System = {folder = "libSystem", patterns = {"*.c|RevenantDispatchData.c"}, frameworks = {}},
     UIKit = {folder = "UIKit", patterns = {"*.m", "*.mm", "*.c"}, attached = true, extra = {path.join(SRC, "libSystem", "RevenantVibration.m")}, extra_frameworks = {"AudioToolbox", "CoreText"}},
+}
+
+local LINKS = {
+    CoreHaptics = {"FoundationBackports", "SystemBackports", "UIKitBackports"},
 }
 
 local OBJC = {name = "objcBackports", folder = "libobjc", frameworks = {}, libraries = {}, archives = {}, system = {}}
@@ -84,7 +90,7 @@ function backports_gateway_libraries(rows)
             table.insert(installs, backports_gateway_install(owner))
         end
         table.insert(libraries, {
-            name = name, library = library, owners = owners, installs = installs, sources = files,
+            name = name, library = library, owners = owners, installs = installs, sources = files, libraries = LINKS[name],
             frameworks = own and (own.frameworks or table.join(library.frameworks, own.extra_frameworks or {})),
             waits = table.contains(IN_IOS_6, owners[1]) and name ~= "System" and name ~= "objc" and installs[1] or nil
         })

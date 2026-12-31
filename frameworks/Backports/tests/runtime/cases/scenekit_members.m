@@ -96,6 +96,9 @@ REVENANT_CASE(scenekit_members)
         revenant_expect_true(@"the hit reports a face of the plane", hit.faceIndex >= 0 && hit.geometryIndex == 0, [NSString stringWithFormat:@"face %ld, geometry %ld", (long)hit.faceIndex, (long)hit.geometryIndex]);
         revenant_expect_real(@"the hit lies on the plane", hit.worldCoordinates.z, 0, 0.01);
     }
+    revenant_expect_true(@"a hit test option has Apple's key", [SCNHitTestIgnoreHiddenNodesKey isEqualToString:@"kHitTestSkipHiddenNode"], SCNHitTestIgnoreHiddenNodesKey);
+    NSArray<SCNHitTestResult *> *masked = [view hitTest:CGPointMake(revenant_members_side / 2, revenant_members_side / 2) options:@{SCNHitTestOptionCategoryBitMask: @0}];
+    revenant_expect_true(@"a hit test of no category finds nothing", masked.count == 0, [NSString stringWithFormat:@"%lu hits", (unsigned long)masked.count]);
     NSArray<SCNHitTestResult *> *corner = [view hitTest:CGPointMake(1, 1) options:nil];
     revenant_expect_true(@"hitTest at a corner outside the plane returns nothing", corner.count == 0, [NSString stringWithFormat:@"%lu hits", (unsigned long)corner.count]);
 

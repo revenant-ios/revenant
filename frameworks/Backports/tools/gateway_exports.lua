@@ -2,9 +2,19 @@ local dyld = import("revenant.apple.dyld", {anonymous = true})
 local stubs = import("revenant.apple.sdkstubs", {anonymous = true})
 
 local LIBSYSTEM = "/usr/lib/libSystem.B.dylib"
+local CXX_RUNTIME = {["/usr/lib/libc++.1.dylib"] = true, ["/usr/lib/libc++abi.dylib"] = true}
 
 local function private(name)
-    return name:startswith("_Revenant") or name:startswith("_OBJC_CLASS_$_Revenant") or name:startswith("_OBJC_METACLASS_$_Revenant")
+    return name:startswith("_Revenant") or name:startswith("_revenant_") or name:startswith("_OBJC_CLASS_$_Revenant") or name:startswith("_OBJC_METACLASS_$_Revenant")
+end
+
+local function of_cxx_runtime(installs)
+    for _, install in ipairs(installs) do
+        if not CXX_RUNTIME[install] then
+            return false
+        end
+    end
+    return true
 end
 
 local function visible(objects)
@@ -30,7 +40,7 @@ function write(target, installs)
         end
         if provided then
             exported[name] = true
-        elseif found then
+        elseif found and not of_cxx_runtime(found) then
             strays[name .. " (" .. table.concat(found, ", ") .. ")"] = true
         end
     end
