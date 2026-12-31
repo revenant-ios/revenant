@@ -1,0 +1,61 @@
+_HostRootView (0,0,320,460)
+  UILayoutContainerView (0,0,320,460)
+    UINavigationTransitionView (0,0,320,460)
+      UIViewControllerWrapperView (0,44,320,416)
+        _HostRootView (0,0,320,416)
+          ListTable (0,0,320,416) table sections=[-:19]
+            ListCell (0,396,320,44)
+              UITableViewCellContentView (0,0,320,43)
+                UIView (10,0,300,43)
+                  UILabel (0,11,300,21) "Row 10"
+              UIView (0,43,320,1)
+            ListCell (0,352,320,44)
+              UITableViewCellContentView (0,0,320,43)
+                UIView (10,0,300,43)
+                  UILabel (0,11,300,21) "Row 9"
+              UIView (0,43,320,1)
+            ListCell (0,308,320,44)
+              UITableViewCellContentView (0,0,320,43)
+                UIView (10,0,300,43)
+                  UILabel (0,11,300,21) "Row 8"
+              UIView (0,43,320,1)
+            ListCell (0,264,320,44)
+              UITableViewCellContentView (0,0,320,43)
+                UIView (10,0,300,43)
+                  UILabel (0,11,300,21) "Row 7"
+              UIView (0,43,320,1)
+            ListCell (0,220,320,44)
+              UITableViewCellContentView (0,0,320,43)
+                UIView (10,0,300,43)
+                  UILabel (0,11,300,21) "Row 6"
+              UIView (0,43,320,1)
+            ListCell (0,176,320,44)
+              UITableViewCellContentView (0,0,320,43)
+                UIView (10,0,300,43)
+                  UILabel (0,11,300,21) "Row 5"
+              UIView (0,43,320,1)
+            ListCell (0,132,320,44)
+              UITableViewCellContentView (0,0,320,43)
+                UIView (10,0,300,43)
+                  UILabel (0,11,300,21) "Row 4"
+              UIView (0,43,320,1)
+            ListCell (0,88,320,44)
+              UITableViewCellContentView (0,0,320,43)
+                UIView (10,0,300,43)
+                  UILabel (0,11,300,21) "Row 3"
+              UIView (0,43,320,1)
+            ListCell (0,44,320,44)
+              UITableViewCellContentView (0,0,320,43)
+                UIView (10,0,300,43)
+                  UILabel (0,11,300,21) "Row 2"
+              UIView (0,43,320,1)
+            ListCell (0,0,320,44)
+              UITableViewCellContentView (0,0,320,43)
+                UIView (10,0,300,43)
+                  UILabel (0,11,300,21) "Row 1"
+              UIView (0,43,320,1)
+    UINavigationBar (0,0,320,44)
+      _UINavigationBarBackground (0,0,320,44)
+        UIImageView (0,44,320,3)
+      UINavigationItemView (125,9,69,27)
+navigation depth 1

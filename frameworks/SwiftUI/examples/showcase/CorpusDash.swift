@@ -5,13 +5,13 @@ struct Card<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
+            Text(title).font(.headline).foregroundColor(.ink).shadow(color: .white, radius: 0, x: 0, y: 1)
             content
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.96)))
-        .shadow(color: .black.opacity(0.1), radius: 4, x: 0, y: 2)
+        .background(RoundedRectangle(cornerRadius: 10).fill(LinearGradient(colors: [.white, Color(white: 0.92)], startPoint: .top, endPoint: .bottom)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(white: 0.62), lineWidth: 1))
     }
 }
 
@@ -19,9 +19,10 @@ struct RingView: View {
     var progress: Double
     var body: some View {
         ZStack {
-            Circle().stroke(Color.gray.opacity(0.3), lineWidth: 10)
+            Circle().stroke(Color(white: 0.6), lineWidth: 12)
+            Circle().stroke(LinearGradient(colors: [Color(white: 0.78), Color(white: 0.97)], startPoint: .top, endPoint: .bottom), lineWidth: 10)
             Circle().trim(from: 0, to: progress)
-                .stroke(AngularGradient(gradient: Gradient(colors: [.blue, .purple]), center: .center),
+                .stroke(AngularGradient(gradient: Gradient(colors: [Color(red: 0.45, green: 0.68, blue: 0.96), Color(red: 0.10, green: 0.36, blue: 0.82)]), center: .center),
                         style: StrokeStyle(lineWidth: 10, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.easeInOut(duration: 0.6), value: progress)
@@ -46,10 +47,10 @@ struct DashboardView: View {
                     Card(title: "Tiles") {
                         LazyVGrid(columns: columns, spacing: 12) {
                             ForEach(0..<8) { index in
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(Color(hue: Double(index) / 8, saturation: 0.6, brightness: 0.9))
+                                Glossy(shape: RoundedRectangle(cornerRadius: 12), top: Color(hue: Double(index) / 8, saturation: 0.6, brightness: 0.95),
+                                       bottom: Color(hue: Double(index) / 8, saturation: 0.8, brightness: 0.65))
                                     .aspectRatio(1, contentMode: .fit)
-                                    .overlay(Text("\(index)").foregroundColor(.white))
+                                    .overlay(Text("\(index)").font(.title2).bold().foregroundColor(.white).shadow(color: .black.opacity(0.5), radius: 0, x: 0, y: -1))
                             }
                         }
                     }
@@ -59,15 +60,17 @@ struct DashboardView: View {
                     Button("Advance") { withAnimation { progress = min(1, progress + 0.1) } }
                         .buttonStyle(.borderedProminent)
                     GeometryReader { proxy in
-                        Capsule().fill(Color.green).frame(width: proxy.size.width * progress, height: 8)
+                        Glossy(shape: Capsule(), top: Color(red: 0.62, green: 0.86, blue: 0.36), bottom: Color(red: 0.30, green: 0.62, blue: 0.12))
+                            .frame(width: proxy.size.width * progress, height: 12)
                     }
-                    .frame(height: 8)
+                    .frame(height: 12)
                     Text("Hold")
                         .scaleEffect(pressing ? 1.2 : 1)
                         .gesture(LongPressGesture(minimumDuration: 0.3).updating($pressing) { value, state, _ in state = value })
                 }
                 .padding()
             }
+            .background(Color.paper)
             .tabItem { Label("Home", systemImage: "house") }
             .tag(0)
             Text("Other").tabItem { Label("Other", systemImage: "star") }.tag(1)

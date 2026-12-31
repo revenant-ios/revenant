@@ -6,9 +6,16 @@
 
 static IMP revenant_text_field_init_original;
 
+static BOOL revenant_text_field_is_laid_out_by_uikit(Class cls)
+{
+    return cls != [UITextField class] && class_getImageName(cls) == class_getImageName([UITextField class]);
+}
+
 static id revenant_text_field_init_with_frame(UITextField *field, SEL selector, CGRect frame)
 {
     field = ((id (*)(id, SEL, CGRect))revenant_text_field_init_original)(field, selector, frame);
+    if (revenant_text_field_is_laid_out_by_uikit(object_getClass(field)))
+        return field;
     long initial = RevenantTextFieldInitialAlignment((long)field.contentVerticalAlignment);
     if (initial != (long)field.contentVerticalAlignment)
         field.contentVerticalAlignment = (UIControlContentVerticalAlignment)initial;

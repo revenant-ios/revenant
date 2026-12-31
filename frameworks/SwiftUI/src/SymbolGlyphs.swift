@@ -7,7 +7,7 @@ struct GlyphPen {
     let filled: Bool
 
     func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * size, y: y * size) }
-    var line: CGFloat { size * 0.075 }
+    var line: CGFloat { size * 0.09 }
 
     func path(_ build: (CGMutablePath, (CGFloat, CGFloat) -> CGPoint) -> Void) -> CGPath {
         let path = CGMutablePath()
@@ -65,8 +65,14 @@ enum SymbolGlyphs {
     }
     private static let chevron: Glyph = { g in g.lines([(0.35, 0.15), (0.7, 0.5), (0.35, 0.85)]) }
 
+    private static let triangle: Glyph = { g in g.lines([(0.25, 0.15), (0.85, 0.5), (0.25, 0.85)], closed: true, fillable: true) }
+
     static let table: [String: Glyph] = [
         "plus": { g in g.lines([(0.5, 0.15), (0.5, 0.85)]); g.lines([(0.15, 0.5), (0.85, 0.5)]) },
+        "plus.slash.minus": { g in
+            g.lines([(0.28, 0.12), (0.28, 0.48)]); g.lines([(0.1, 0.3), (0.46, 0.3)])
+            g.lines([(0.8, 0.12), (0.2, 0.88)]); g.lines([(0.56, 0.72), (0.9, 0.72)])
+        },
         "minus": { g in g.lines([(0.15, 0.5), (0.85, 0.5)]) },
         "xmark": { g in g.lines([(0.22, 0.22), (0.78, 0.78)]); g.lines([(0.78, 0.22), (0.22, 0.78)]) },
         "multiply": { g in g.lines([(0.22, 0.22), (0.78, 0.78)]); g.lines([(0.78, 0.22), (0.22, 0.78)]) },
@@ -79,6 +85,10 @@ enum SymbolGlyphs {
             g.lines([(0.3, 0.38), (0.5, 0.15), (0.7, 0.38)]); g.lines([(0.3, 0.62), (0.5, 0.85), (0.7, 0.62)])
         },
         "arrow.right": arrow,
+        "arrowtriangle.right": triangle,
+        "arrowtriangle.left": { g in g.rotated(180) { triangle(g) } },
+        "arrowtriangle.up": { g in g.rotated(-90) { triangle(g) } },
+        "arrowtriangle.down": { g in g.rotated(90) { triangle(g) } },
         "arrow.left": { g in g.rotated(180) { arrow(g) } },
         "arrow.up": { g in g.rotated(-90) { arrow(g) } },
         "arrow.down": { g in g.rotated(90) { arrow(g) } },

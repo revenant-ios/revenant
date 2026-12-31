@@ -88,11 +88,12 @@ struct _DateField: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
             Text(date, style: style)
-                .font(.system(size: 17))
-                .foregroundColor(Color(white: 0.35))
-                .frame(minWidth: 90, minHeight: 20)
-                .background(Color.white)
-                .border(Color(white: 0.78), width: 1)
+                .font(.system(size: 15))
+                .fixedSize()
+                .foregroundColor(Color(red: 0.22, green: 0.33, blue: 0.53))
+                .padding(EdgeInsets(top: 4, leading: 7, bottom: 4, trailing: 7))
+                .background(Color.white, cornerRadius: 5)
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(white: 0.67), lineWidth: 1))
         }
     }
 }
@@ -109,7 +110,6 @@ struct _DateStepperField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Spacer()
             _DateField(date: $date, components: components)
             Stepper("", onIncrement: { date = date.addingTimeInterval(step) },
                     onDecrement: { date = date.addingTimeInterval(-step) })

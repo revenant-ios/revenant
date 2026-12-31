@@ -1239,7 +1239,7 @@ many.selectRow(0); many.selectRow(2); many.selectRow(0)
 equal(picked.many, [3], "a set selection toggles rows")
 
 struct Fruit: Identifiable { let id: Int }
-let tabled = _Probe(Table([Fruit(id: 12), Fruit(id: 30)]) {
+let tabled = _Probe(Table([Fruit(id: 12), Fruit(id: 60)]) {
     TableColumn("Size") { (fruit: Fruit) in Color.red.frame(height: CGFloat(fruit.id)) }
     TableColumn("Other") { (_: Fruit) in Color.blue.frame(height: 90) }
 }, width: 320, height: 300)
@@ -2293,6 +2293,93 @@ let unevenList = _Probe(UnevenListCase(), width: 200, height: 300)
 let unevenTable = scroller(in: unevenList.hostView) as! UITableView
 unevenTable.layoutIfNeeded()
 equal(Array(names(of: unevenTable).prefix(5)), ["a 1", "b 1", "c 2", "a 4", "b 4"], "an element of a list is as many rows as it has views")
+
+func prepareToDrawText() {
+    typealias Initialize = @convention(c) () -> Void
+    let graphics = dlopen("/System/Library/PrivateFrameworks/GraphicsServices.framework/GraphicsServices", RTLD_NOW)
+    for symbol in [dlsym(graphics, "GSInitialize"), dlsym(UnsafeMutableRawPointer(bitPattern: -2), "WebKitInitialize")] {
+        if let symbol { unsafeBitCast(symbol, to: Initialize.self)() }
+    }
+}
+prepareToDrawText()
+
+func controllers<C: UIViewController>(_ kind: C.Type, under root: UIViewController) -> [C] {
+    ((root as? C).map { [$0] } ?? []) + root.children.flatMap { controllers(kind, under: $0) }
+}
+
+let barCase = _Probe(NavigationStack {
+    Color.red.toolbar {
+        ToolbarItem(placement: .navigationBarLeading) { Button { } label: { Image(systemName: "plus") } }
+        ToolbarItem(placement: .navigationBarLeading) { Button { } label: { Image(systemName: "cart") }.badge(2) }
+        ToolbarItem(placement: .confirmationAction) { Button("Save") { } }
+        ToolbarItem(placement: .bottomBar) { Button("Left") { } }
+    }
+}, width: 320, height: 460)
+let barPages = controllers(UINavigationController.self, under: barCase.hostController).flatMap { $0.viewControllers }
+let leadingItem = barPages.compactMap { $0.navigationItem.leftBarButtonItems?.first }.first
+let trailingItem = barPages.compactMap { $0.navigationItem.rightBarButtonItems?.first }.first
+let bottomItem = barPages.compactMap { $0.toolbarItems?.first }.first
+equal(leadingItem?.image != nil && leadingItem?.customView == nil, true, "a bar button with a symbol is the bar's own button")
+equal(trailingItem?.style.rawValue ?? -1, UIBarButtonItem.Style.done.rawValue, "a confirming bar button is the blue one")
+equal(bottomItem?.style.rawValue ?? -1, UIBarButtonItem.Style.bordered.rawValue, "a worded button of the bottom bar has the bar's border")
+
+equal(barPages.flatMap { $0.navigationItem.leftBarButtonItems ?? [] }.map { $0.customView == nil }, [true, true], "a badge does not turn a bar button into a picture")
+let formField = _Probe(Form { TextField("Name", text: .constant("")) }, width: 320, height: 200)
+func textFields(_ view: UIView) -> [UITextField] { ((view as? UITextField).map { [$0] } ?? []) + view.subviews.flatMap(textFields) }
+equal(textFields(formField.hostView).map { $0.borderStyle.rawValue }, [UITextField.BorderStyle.none.rawValue], "a field in a grouped row has no border of its own")
+
+let controlRows = _Probe(Form {
+    TextField("Name", text: .constant(""))
+    Toggle("On", isOn: .constant(true))
+    Color.red.frame(height: 40)
+}, width: 320, height: 300)
+equal([controlRows.rowHeight(0), controlRows.rowHeight(1), controlRows.rowHeight(2)], [44, 44, 62], "a row with one control is a standard cell, a taller one keeps its margins")
+
+let tabCase = _Probe(TabView {
+    Color.red.tabItem { Label("Home", systemImage: "house") }
+    Color.blue.tabItem { Label("Calc", systemImage: "plus.slash.minus") }
+}, width: 320, height: 460)
+equal(controllers(UITabBarController.self, under: tabCase.hostController).flatMap { $0.viewControllers ?? [] }.map { $0.tabBarItem.image != nil },
+      [true, true], "a tab shows the symbol of its label")
+
+let ringCase = _Probe(Circle().stroke(AngularGradient(colors: [.red, .red], center: .center), lineWidth: 10).frame(width: 60, height: 60), width: 100, height: 100)
+equal(pixel(ringCase, CGPoint(x: 82.5, y: 50), size: CGSize(width: 100, height: 100)).1 < 0.5, true, "a gradient stroke is drawn whole, outside the frame too")
+
+let insetCase = _Probe(Color.red.safeAreaPadding(.top, 5), width: 100, height: 100)
+equal(frames(insetCase).first?.minY ?? 0, 5, "a safe area padding is the length given")
+let insetsCase = _Probe(Color.red.safeAreaPadding(EdgeInsets(top: 3, leading: 0, bottom: 0, trailing: 0)), width: 100, height: 100)
+equal(frames(insetsCase).first?.minY ?? 0, 3, "and adds no status bar, which is outside the view on iOS 6")
+
+let systemBar = _Probe(Color.red.frame(height: 44).background(.bar), width: 320, height: 100)
+func holdsToolbar(_ view: UIView) -> Bool { view is UIToolbar || view.subviews.contains(where: holdsToolbar) }
+equal(holdsToolbar(systemBar.hostView), true, "the bar style is drawn by the system's bar")
+
+var listPath: [Int] = []
+var listEditing = EditMode.inactive
+let linkedList = _Probe(NavigationStack(path: Binding(get: { listPath }, set: { listPath = $0 })) {
+    List {
+        ForEach(1..<4, id: \.self) { number in NavigationLink(value: number) { Color.red.frame(height: 20) } }.onDelete { _ in }
+        Color.blue.frame(height: 20)
+    }
+    .listStyle(.plain)
+    .environment(\.editMode, Binding(get: { listEditing }, set: { listEditing = $0 }))
+}, width: 320, height: 300)
+let linkedStack = (linkedList.hostView.next as! UIViewController).children.first as! UINavigationController
+let linkedPage = linkedStack.topViewController!.view!
+linkedPage.frame = CGRect(x: 0, y: 0, width: 320, height: 300)
+linkedPage.layoutIfNeeded()
+let linkedTable = scroller(in: linkedPage) as! UITableView
+linkedTable.layoutIfNeeded()
+func linkedCell(_ row: Int) -> UITableViewCell { linkedTable.cellForRow(at: IndexPath(row: row, section: 0))! }
+equal((0..<4).map { linkedCell($0).accessoryType == .disclosureIndicator }, [true, true, true, false], "a row that links to a value shows that it leads somewhere")
+linkedTable.delegate!.tableView!(linkedTable, didSelectRowAt: IndexPath(row: 1, section: 0))
+equal(listPath, [2], "and a tap on it puts the value on the path")
+listEditing = .active
+linkedTable.setEditing(true, animated: false)
+linkedTable.layoutIfNeeded()
+linkedCell(0).layoutIfNeeded()
+let editedRow = linkedCell(0).contentView
+equal(editedRow.subviews.map { $0.frame.maxX <= editedRow.bounds.width }, [true], "a row keeps inside its cell when editing narrows it")
 
 final class TaskStore0: ObservableObject { @Published var n = 0 }
 let taskStore0 = TaskStore0()
@@ -3886,6 +3973,11 @@ equal(frames(styledField).map(\.width), [40], "a text field is drawn by its styl
 actions.removeLast()()
 styledField.flush()
 equal(frames(styledField).map(\.width), [60], "an update reaches a text field through its style")
+
+for (name, field) in [("a text", AnyView(TextField("name", text: .constant("")).textFieldStyle(.roundedBorder))),
+                      ("a label", AnyView(TextField(text: .constant("")) { Label("name", systemImage: "star") }.textFieldStyle(.plain)))] {
+    check(_Probe(field, width: 200, height: 60).dump().contains("placeholder=\"name\""), "a styled field shows the words of \(name) as its placeholder")
+}
 
 enum TallDetent: CustomPresentationDetent { static func height(in context: Context) -> CGFloat? { context.maxDetentValue / 2 } }
 enum ShortDetent: CustomPresentationDetent { static func height(in context: Context) -> CGFloat? { 40 } }

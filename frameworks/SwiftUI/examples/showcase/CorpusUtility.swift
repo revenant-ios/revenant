@@ -1,17 +1,28 @@
 import SwiftUI
 
 struct CalculatorKey: View {
+    enum Kind { case digit, operation, equals, clear }
     let title: String
-    var tint: Color = Color(white: 0.85)
+    var kind = Kind.digit
     let action: () -> Void
+
+    private var shades: (Color, Color) {
+        switch kind {
+        case .digit: return (Color(white: 0.36), Color(white: 0.10))
+        case .operation: return (Color(red: 0.62, green: 0.56, blue: 0.50), Color(red: 0.36, green: 0.30, blue: 0.26))
+        case .equals: return (Color(red: 1.0, green: 0.62, blue: 0.24), Color(red: 0.86, green: 0.36, blue: 0.02))
+        case .clear: return (Color(red: 0.72, green: 0.30, blue: 0.26), Color(red: 0.46, green: 0.10, blue: 0.08))
+        }
+    }
+
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.title)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .background(tint)
-                .foregroundColor(tint == Color(white: 0.85) ? .black : .white)
-                .cornerRadius(10)
+                .font(.system(size: 28, weight: .bold))
+                .foregroundColor(.white)
+                .shadow(color: .black.opacity(0.7), radius: 0, x: 0, y: -1)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Glossy(shape: RoundedRectangle(cornerRadius: 9), top: shades.0, bottom: shades.1, edge: .black))
         }
     }
 }
@@ -23,24 +34,29 @@ struct CalculatorView: View {
     private let rows = [["7", "8", "9", "÷"], ["4", "5", "6", "×"], ["1", "2", "3", "−"], ["0", ".", "=", "+"]]
 
     var body: some View {
-        VStack(spacing: 10) {
-            Spacer()
+        VStack(spacing: 9) {
             Text(display)
-                .font(.system(size: 52, weight: .light))
+                .font(.system(size: 48))
+                .foregroundColor(Color(red: 0.12, green: 0.16, blue: 0.14))
+                .shadow(color: .white.opacity(0.5), radius: 0, x: 0, y: 1)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal)
+                .frame(maxWidth: .infinity, minHeight: 66, alignment: .trailing)
+                .padding(.horizontal, 12)
+                .background(Glossy(shape: RoundedRectangle(cornerRadius: 8), top: Color(red: 0.80, green: 0.86, blue: 0.80),
+                                   bottom: Color(red: 0.62, green: 0.70, blue: 0.63), edge: .black))
+            Spacer()
             ForEach(rows, id: \.self) { row in
-                HStack(spacing: 10) {
+                HStack(spacing: 9) {
                     ForEach(row, id: \.self) { key in
-                        CalculatorKey(title: key, tint: "÷×−+=".contains(key) ? .orange : Color(white: 0.85)) { press(key) }
+                        CalculatorKey(title: key, kind: key == "=" ? .equals : "÷×−+".contains(key) ? .operation : .digit) { press(key) }
                     }
                 }
             }
-            CalculatorKey(title: "C", tint: .gray) { display = "0"; stored = nil; pending = nil }
+            CalculatorKey(title: "C", kind: .clear) { display = "0"; stored = nil; pending = nil }
         }
-        .padding()
+        .padding(12)
+        .background(LinearGradient(colors: [Color(white: 0.24), Color(white: 0.06)], startPoint: .top, endPoint: .bottom))
     }
 
     private func press(_ key: String) {

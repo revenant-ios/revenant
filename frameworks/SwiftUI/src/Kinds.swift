@@ -220,12 +220,13 @@ extension ShapeStyle where Self == TintShapeStyle {
 
 public struct Material: ShapeStyle {
     let alpha: CGFloat
+    var isBar = false
     public static let ultraThinMaterial = Material(alpha: 0.35)
     public static let thinMaterial = Material(alpha: 0.5)
     public static let regularMaterial = Material(alpha: 0.65)
     public static let thickMaterial = Material(alpha: 0.8)
     public static let ultraThickMaterial = Material(alpha: 0.9)
-    public static let bar = Material(alpha: 0.85)
+    public static let bar = Material(alpha: 0.85, isBar: true)
     public var _uiColor: UIColor? {
         _Unsupported.note("Material", "iOS 6 has no live blur; a translucent fill of the same tone is drawn instead")
         return UIColor(white: 0.97, alpha: alpha)
