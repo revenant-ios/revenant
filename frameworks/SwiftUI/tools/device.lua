@@ -15,9 +15,10 @@ local USAGE = [[usage: xmake l frameworks/SwiftUI/tools/device.lua ACTION ..., f
   crash [REPORT]                    symbolicate REPORT, or the demo's latest crash report fetched from the phone]]
 
 local BUNDLE = "space.kern0x1b.swiftui.demo"
-local LOG = "/var/tmp/swiftui-demo.log"
-local LAUNCH_OUT = "/var/tmp/swiftui-demo.out"
-local LAUNCH_ERR = "/var/tmp/swiftui-demo.err"
+local EXCHANGE = "/var/revenant"
+local LOG = EXCHANGE .. "/swiftui-demo.out"
+local LAUNCH_ERR = EXCHANGE .. "/swiftui-demo.err"
+local LEFT_BY_A_RUN = {"show", "gesture", "snapshots.on", "snapshots.png", "snapshots.only", "swiftui-snapshots", "swiftui-demo.out", "swiftui-demo.err"}
 local SBLAUNCH = layout.libexec() .. "/revenant-sblaunch"
 local EMULATOR_CONDITIONS = "--arg -AppleLanguages --arg '(en)' --arg -AppleLocale --arg en_US --env TZ=America/Los_Angeles"
 local SHOT = layout.libexec() .. "/revenant-shot"
@@ -132,7 +133,7 @@ local function tools(device, settings)
     provision(device, settings, path.join(signed, "revenant-sblaunch"), SBLAUNCH)
     provision(device, settings, path.join(signed, "revenant-shot"), SHOT)
     provision(device, settings, path.join(signed, "revenant-unlock"), UNLOCK)
-    device.run(settings, "mkdir -p /var/revenant && chmod 777 /var/revenant")
+    device.run(settings, "mkdir -p " .. EXCHANGE .. " && chmod 777 " .. EXCHANGE)
 end
 
 local function platform(device, settings)
@@ -221,21 +222,31 @@ local function unlock(device, settings)
 end
 
 local function running(device, settings)
-    return on_device(device, settings, "launchctl list | grep 'UIKitApplication:" .. BUNDLE .. "' && echo running")
+    local jobs = device.run(settings, "launchctl list", {capture = true})
+    for line in jobs:gmatch("[^\n]+") do
+        if line:find("UIKitApplication:" .. BUNDLE, 1, true) then
+            return line:match("^(%d+)%s")
+        end
+    end
 end
 
 local function stop(device, settings)
-    if not running(device, settings) then
+    local pid = running(device, settings)
+    if not pid then
         return
     end
-    device.run(settings, "killall SwiftUIDemo")
+    device.run(settings, "kill " .. pid)
     for _ = 1, 20 do
-        if not running(device, settings) then
+        if running(device, settings) ~= pid then
             return
         end
         os.sleep(500)
     end
-    raise("the demo that already ran on the phone did not stop")
+    raise("the demo that already ran on the phone, process %s, did not stop", pid)
+end
+
+local function clear(device, settings)
+    device.run(settings, "cd " .. EXCHANGE .. " && rm -rf " .. table.concat(LEFT_BY_A_RUN, " "))
 end
 
 local function await_launch(device, settings)
@@ -252,9 +263,8 @@ end
 local function start(device, settings, setup)
     unlock(device, settings)
     stop(device, settings)
-    device.run(settings, "rm -rf /var/revenant/show /var/revenant/gesture /var/revenant/snapshots.on /var/revenant/snapshots.png "
-               .. "/var/revenant/snapshots.only /var/revenant/swiftui-snapshots " .. LOG .. " " .. LAUNCH_OUT .. " " .. LAUNCH_ERR .. "; " .. setup
-               .. "; " .. SBLAUNCH .. " --stdout " .. LAUNCH_OUT .. " --stderr " .. LAUNCH_ERR .. " " .. EMULATOR_CONDITIONS .. " " .. BUNDLE)
+    clear(device, settings)
+    device.run(settings, setup .. "; " .. SBLAUNCH .. " --stdout " .. LOG .. " --stderr " .. LAUNCH_ERR .. " " .. EMULATOR_CONDITIONS .. " " .. BUNDLE)
     await_launch(device, settings)
 end
 
@@ -425,6 +435,8 @@ local function shots(arguments)
     if problem then
         raise(problem)
     end
+    stop(device, settings)
+    clear(device, settings)
 end
 
 local function output_of(program, args)
