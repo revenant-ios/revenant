@@ -39,3 +39,12 @@ A case works in `build/scratch/emulate-<case>/`, and all share the firmware imag
 | `emulate_backports/baseline` | where a string, a CoreText line, run and frame land with and without `NSBaselineOffsetAttributeName` |
 | `emulate_backports/tlsprobe` | the protocol versions and ciphers of the system's SecureTransport ([TLS on iOS 6.1.3](../../explanation/backports/tls-reach-ios-6.md)) |
 | `emulate_backports/networktls` | a TLS listener and connection of the Network backport answer as the host's Network.framework does |
+
+## Test on a phone
+
+`device_guest/launch` installs a small application on the phone, launches it twice through `revenant-sblaunch`, checks that it
+lives five seconds each time and leaves no crash report, and removes it with its data. It is what `xmake device check APP.ipa`
+does with any application. The phone is the one `device.env` names, or `device.NAME.env` with `REVENANT_DEVICE=NAME`; without
+one the test fails and says what is missing. The screen must be unlocked.
+
+    xmake test -P . device_guest/launch
