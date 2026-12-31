@@ -180,13 +180,34 @@ final class ListTable: UITableView {
     }
 }
 
+final class ListCell: UITableViewCell {
+    var link: NodeLink?
+    var row: ListRow? {
+        get { link?.node as? ListRow }
+        set { link = newValue?.link }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        placeRow()
+    }
+    func placeRow() {
+        guard let row, row.uiView.superview === contentView else { return }
+        let bounds = contentView.bounds
+        let insets = row.traits.insets ?? EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
+        let frame = CGRect(x: bounds.origin.x + insets.leading, y: bounds.origin.y + insets.top,
+                           width: max(0, bounds.size.width - insets.leading - insets.trailing),
+                           height: max(0, bounds.size.height - insets.top - insets.bottom))
+        row.place(frame)
+    }
+}
+
 final class ListRow: ContainerNode {
     var pending: ListElement?
     var tableHeight: CGFloat?
-    var destination: (any View)?
+    var navigation: NavigationLinkNode?
     var tag: AnyHashable?
     var traits = RowTraits()
-    var cell: UITableViewCell?
+    var cell: ListCell?
     var separatorLine: UIView?
     var backgroundApplied = false
     override func computeSize(_ p: ProposedSize) -> CGSize {
@@ -248,8 +269,9 @@ final class ListController: NSObject, UITableViewDataSource, UITableViewDelegate
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         guard let node, let row = node.row(at: indexPath) else { return UITableViewCell(style: .default, reuseIdentifier: nil) }
-        let cell = row.cell ?? UITableViewCell(style: .default, reuseIdentifier: nil)
+        let cell = row.cell ?? ListCell(style: .default, reuseIdentifier: nil)
         row.cell = cell
+        cell.row = row
         configure(cell, row, node)
         row.mount()
         if row.uiView.superview !== cell.contentView { cell.contentView.addSubview(row.uiView) }
@@ -267,9 +289,9 @@ final class ListController: NSObject, UITableViewDataSource, UITableViewDelegate
             cell.backgroundView = nil
             row.backgroundApplied = false
         }
-        cell.accessoryType = row.destination != nil ? .disclosureIndicator : .none
+        cell.accessoryType = row.navigation != nil ? .disclosureIndicator : .none
         cell.accessoryView = row.traits.badge.map { badgeView($0, row.content?.env.textSizeFactor ?? 1) }
-        cell.selectionStyle = row.destination != nil || node.selection != nil ? .blue : .none
+        cell.selectionStyle = row.navigation != nil || node.selection != nil ? .blue : .none
         applySeparator(cell, row)
         if let selection = node.selection, let tag = row.tag, node.env.splitStage == nil {
             cell.accessoryType = selection.current().contains(tag) ? .checkmark : cell.accessoryType
@@ -307,9 +329,7 @@ final class ListController: NSObject, UITableViewDataSource, UITableViewDelegate
         guard let node, let row = node.row(at: indexPath) else { return }
         cell.layoutIfNeeded()
         applySeparator(cell, row)
-        let bounds = cell.contentView.bounds
-        let insets = row.traits.insets ?? EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
-        row.place(CGRect(x: bounds.origin.x + insets.leading, y: bounds.origin.y + insets.top, width: bounds.size.width - insets.leading - insets.trailing, height: bounds.size.height - insets.top - insets.bottom))
+        (cell as? ListCell)?.placeRow()
     }
     func canDelete(_ indexPath: IndexPath) -> Bool {
         guard let node, let row = node.row(at: indexPath) else { return false }
@@ -362,8 +382,7 @@ final class ListController: NSObject, UITableViewDataSource, UITableViewDelegate
             node.env.splitPush?(selection.clear)
             return
         }
-        guard let destination = row.destination else { return }
-        pushDestination(destination, from: node.env)
+        row.navigation?.activate()
     }
 }
 
@@ -451,7 +470,7 @@ final class ListNode: LayoutNode, PreparesRows {
 
     private func attach(_ item: LayoutNode, to row: ListRow) {
         row.content = item
-        row.destination = (item as? NavigationLinkNode)?.destination
+        row.navigation = item as? NavigationLinkNode
         row.traits = rowTraits(item, upTo: self)
         row.tag = rowTag(item, upTo: self)
     }

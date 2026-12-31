@@ -75,7 +75,7 @@ protocol StyledField {
 extension TextField: StyledField {
     func styled(_ env: EnvironmentValues) -> any View {
         guard let style = env.textFieldStyle else { return self }
-        return style(TextField<_TextFieldStyleLabel>(label: _TextFieldStyleLabel(content: label), model: model, prompt: prompt, axis: axis, onEditingChanged: onEditingChanged, onCommit: onCommit))
+        return style(TextField<_TextFieldStyleLabel>(label: _TextFieldStyleLabel(wrapped: label), model: model, prompt: prompt, axis: axis, onEditingChanged: onEditingChanged, onCommit: onCommit))
     }
 }
 

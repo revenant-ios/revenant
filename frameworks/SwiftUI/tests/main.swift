@@ -2294,6 +2294,42 @@ let unevenTable = scroller(in: unevenList.hostView) as! UITableView
 unevenTable.layoutIfNeeded()
 equal(Array(names(of: unevenTable).prefix(5)), ["a 1", "b 1", "c 2", "a 4", "b 4"], "an element of a list is as many rows as it has views")
 
+func prepareToDrawText() {
+    typealias Initialize = @convention(c) () -> Void
+    let graphics = dlopen("/System/Library/PrivateFrameworks/GraphicsServices.framework/GraphicsServices", RTLD_NOW)
+    for symbol in [dlsym(graphics, "GSInitialize"), dlsym(UnsafeMutableRawPointer(bitPattern: -2), "WebKitInitialize")] {
+        if let symbol { unsafeBitCast(symbol, to: Initialize.self)() }
+    }
+}
+prepareToDrawText()
+
+var listPath: [Int] = []
+var listEditing = EditMode.inactive
+let linkedList = _Probe(NavigationStack(path: Binding(get: { listPath }, set: { listPath = $0 })) {
+    List {
+        ForEach(1..<4, id: \.self) { number in NavigationLink(value: number) { Color.red.frame(height: 20) } }.onDelete { _ in }
+        Color.blue.frame(height: 20)
+    }
+    .listStyle(.plain)
+    .environment(\.editMode, Binding(get: { listEditing }, set: { listEditing = $0 }))
+}, width: 320, height: 300)
+let linkedStack = (linkedList.hostView.next as! UIViewController).children.first as! UINavigationController
+let linkedPage = linkedStack.topViewController!.view!
+linkedPage.frame = CGRect(x: 0, y: 0, width: 320, height: 300)
+linkedPage.layoutIfNeeded()
+let linkedTable = scroller(in: linkedPage) as! UITableView
+linkedTable.layoutIfNeeded()
+func linkedCell(_ row: Int) -> UITableViewCell { linkedTable.cellForRow(at: IndexPath(row: row, section: 0))! }
+equal((0..<4).map { linkedCell($0).accessoryType == .disclosureIndicator }, [true, true, true, false], "a row that links to a value shows that it leads somewhere")
+linkedTable.delegate!.tableView!(linkedTable, didSelectRowAt: IndexPath(row: 1, section: 0))
+equal(listPath, [2], "and a tap on it puts the value on the path")
+listEditing = .active
+linkedTable.setEditing(true, animated: false)
+linkedTable.layoutIfNeeded()
+linkedCell(0).layoutIfNeeded()
+let editedRow = linkedCell(0).contentView
+equal(editedRow.subviews.map { $0.frame.maxX <= editedRow.bounds.width }, [true], "a row keeps inside its cell when editing narrows it")
+
 final class TaskStore0: ObservableObject { @Published var n = 0 }
 let taskStore0 = TaskStore0()
 struct TaskLikeCase: View { @ObservedObject var store: TaskStore0; @State var local = 1; var body: some View { Color.red.frame(width: 5, height: 5) } }
@@ -3886,6 +3922,11 @@ equal(frames(styledField).map(\.width), [40], "a text field is drawn by its styl
 actions.removeLast()()
 styledField.flush()
 equal(frames(styledField).map(\.width), [60], "an update reaches a text field through its style")
+
+for (name, field) in [("a text", AnyView(TextField("name", text: .constant("")).textFieldStyle(.roundedBorder))),
+                      ("a label", AnyView(TextField(text: .constant("")) { Label("name", systemImage: "star") }.textFieldStyle(.plain)))] {
+    check(_Probe(field, width: 200, height: 60).dump().contains("placeholder=\"name\""), "a styled field shows the words of \(name) as its placeholder")
+}
 
 enum TallDetent: CustomPresentationDetent { static func height(in context: Context) -> CGFloat? { context.maxDetentValue / 2 } }
 enum ShortDetent: CustomPresentationDetent { static func height(in context: Context) -> CGFloat? { 40 } }

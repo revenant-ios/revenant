@@ -488,9 +488,9 @@ public protocol TextFieldStyle {
     @ViewBuilder func _body(configuration: TextField<_TextFieldStyleLabel>) -> _Body
 }
 
-public struct _TextFieldStyleLabel: View {
-    let content: any View
-    public var body: some View { AnyView(content) }
+public struct _TextFieldStyleLabel: View, WrappedView {
+    let wrapped: any View
+    public var body: some View { AnyView(wrapped) }
 }
 
 extension TextFieldStyle {
