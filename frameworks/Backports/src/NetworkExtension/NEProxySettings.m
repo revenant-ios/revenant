@@ -136,8 +136,9 @@
         _httpsEnabled = [coder decodeBoolForKey:@"HTTPSEnabled"];
         _httpsServer = [[coder decodeObjectOfClass:[NEProxyServer class] forKey:@"HTTPSServer"] copy];
         _excludeSimpleHostnames = [coder decodeBoolForKey:@"excludeSimpleHostnames"];
-        _exceptionList = [[coder decodeObjectOfClass:[NSArray class] forKey:@"exceptionList"] copy];
-        _matchDomains = [[coder decodeObjectOfClass:[NSArray class] forKey:@"matchDomains"] copy];
+        NSSet *strings = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+        _exceptionList = [[coder decodeObjectOfClasses:strings forKey:@"exceptionList"] copy];
+        _matchDomains = [[coder decodeObjectOfClasses:strings forKey:@"matchDomains"] copy];
     }
     return self;
 }

@@ -53,11 +53,13 @@
 {
     self = [super init];
     if (self) {
-        _addresses = [[coder decodeObjectOfClass:[NSArray class] forKey:@"addresses"] copy];
-        _subnetMasks = [[coder decodeObjectOfClass:[NSArray class] forKey:@"subnetMasks"] copy];
+        NSSet *strings = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+        NSSet *routes = [NSSet setWithObjects:[NSArray class], [NEIPv4Route class], nil];
+        _addresses = [[coder decodeObjectOfClasses:strings forKey:@"addresses"] copy];
+        _subnetMasks = [[coder decodeObjectOfClasses:strings forKey:@"subnetMasks"] copy];
         _router = [[coder decodeObjectOfClass:[NSString class] forKey:@"router"] copy];
-        _includedRoutes = [[coder decodeObjectOfClass:[NSArray class] forKey:@"includedRoutes"] copy];
-        _excludedRoutes = [[coder decodeObjectOfClass:[NSArray class] forKey:@"excludedRoutes"] copy];
+        _includedRoutes = [[coder decodeObjectOfClasses:routes forKey:@"includedRoutes"] copy];
+        _excludedRoutes = [[coder decodeObjectOfClasses:routes forKey:@"excludedRoutes"] copy];
     }
     return self;
 }

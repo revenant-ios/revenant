@@ -61,7 +61,7 @@
         _encryptionAlgorithm = [coder decodeIntegerForKey:@"encryptionAlgorithm"];
         _integrityAlgorithm = [coder decodeIntegerForKey:@"integrityAlgorithm"];
         _diffieHellmanGroup = [coder decodeIntegerForKey:@"diffieHellmanGroup"];
-        _postQuantumKeyExchangeMethods = [[coder decodeObjectOfClass:[NSArray class] forKey:@"postQuantumKeyExchangeMethods"] copy];
+        _postQuantumKeyExchangeMethods = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSNumber class], nil] forKey:@"postQuantumKeyExchangeMethods"] copy];
         _lifetimeMinutes = [coder decodeIntForKey:@"lifetimeMinutes"];
     }
     return self;

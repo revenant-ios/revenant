@@ -89,10 +89,11 @@ static BOOL revenant_same_value(id first, id second)
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
     if ((self = [self init])) {
-        _DNSSearchDomainMatch = [[coder decodeObjectOfClass:[NSArray class] forKey:@"DNSSearchDomainMatch"] copy];
-        _DNSServerAddressMatch = [[coder decodeObjectOfClass:[NSArray class] forKey:@"DNSServerAddressMatch"] copy];
+        NSSet *strings = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+        _DNSSearchDomainMatch = [[coder decodeObjectOfClasses:strings forKey:@"DNSSearchDomainMatch"] copy];
+        _DNSServerAddressMatch = [[coder decodeObjectOfClasses:strings forKey:@"DNSServerAddressMatch"] copy];
         _interfaceTypeMatch = [coder decodeIntegerForKey:@"interfaceTypeMatch"];
-        _SSIDMatch = [[coder decodeObjectOfClass:[NSArray class] forKey:@"SSIDMatch"] copy];
+        _SSIDMatch = [[coder decodeObjectOfClasses:strings forKey:@"SSIDMatch"] copy];
         _probeURL = [[coder decodeObjectOfClass:[NSURL class] forKey:@"probeURL"] copy];
     }
     return self;
@@ -165,7 +166,7 @@ static BOOL revenant_same_value(id first, id second)
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
     if ((self = [super initWithCoder:coder])) {
-        _connectionRules = [[coder decodeObjectOfClass:[NSArray class] forKey:@"connectionRules"] copy];
+        _connectionRules = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NEEvaluateConnectionRule class], nil] forKey:@"connectionRules"] copy];
     }
     return self;
 }
@@ -175,6 +176,8 @@ static BOOL revenant_same_value(id first, id second)
     [super encodeWithCoder:coder];
     [coder encodeObject:_connectionRules forKey:@"connectionRules"];
 }
+
++ (BOOL)supportsSecureCoding { return YES; }
 
 @end
 
@@ -229,9 +232,10 @@ static BOOL revenant_same_value(id first, id second)
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
     if ((self = [super init])) {
-        _matchDomains = [[coder decodeObjectOfClass:[NSArray class] forKey:@"matchDomains"] copy];
+        NSSet *strings = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+        _matchDomains = [[coder decodeObjectOfClasses:strings forKey:@"matchDomains"] copy];
         _action = [coder decodeIntegerForKey:@"action"];
-        _useDNSServers = [[coder decodeObjectOfClass:[NSArray class] forKey:@"useDNSServers"] copy];
+        _useDNSServers = [[coder decodeObjectOfClasses:strings forKey:@"useDNSServers"] copy];
         _probeURL = [[coder decodeObjectOfClass:[NSURL class] forKey:@"probeURL"] copy];
     }
     return self;
