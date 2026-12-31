@@ -14,7 +14,7 @@ local LIBRARIES = {
     {name = "CoreNFCBackports", folder = "CoreNFC", frameworks = {"Foundation", "CoreFoundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "GameKitBackports", folder = "GameKit", frameworks = {"GameKit", "UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "GraphicsBackports", folder = "Graphics", frameworks = {"CoreGraphics", "CoreImage", "CoreVideo", "ImageIO", "IOSurface", "OpenGLES", "Foundation"}, libraries = {"FoundationBackports", "IOSurfaceBackports"}, archives = {"apple-compat"}, system = {}},
-    {name = "UIKitBackports", folder = "UIKit", frameworks = {"UIKit", "Foundation", "CFNetwork", "CoreGraphics", "QuartzCore", "MobileCoreServices", "ImageIO", "CoreLocation", "IOSurface"}, libraries = {"FoundationBackports", "GraphicsBackports", "CoreGraphicsBackports", "SystemBackports", "IOSurfaceBackports"}, archives = {"box2d"}, system = {}},
+    {name = "UIKitBackports", folder = "UIKit", frameworks = {"UIKit", "Foundation", "CFNetwork", "CoreGraphics", "QuartzCore", "MobileCoreServices", "ImageIO", "CoreLocation", "IOSurface"}, libraries = {"FoundationBackports", "GraphicsBackports", "CoreGraphicsBackports", "SystemBackports", "IOSurfaceBackports", "CompressionBackports"}, archives = {"box2d"}, system = {}},
     {name = "CoreLocationBackports", folder = "CoreLocation", frameworks = {"CoreLocation", "Foundation"}, libraries = {"FoundationBackports", "ContactsBackports"}, archives = {}, system = {}},
     {name = "CoreTextBackports", folder = "CoreText", frameworks = {"CoreText", "CoreGraphics", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "CoreDataBackports", folder = "CoreData", frameworks = {"CoreData", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
@@ -91,6 +91,8 @@ local LIBRARIES = {
     {name = "GameplayKitBackports", folder = "GameplayKit", frameworks = {"Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "PDFKitBackports", folder = "PDFKit", frameworks = {"PDFKit", "UIKit", "CoreGraphics", "ImageIO", "QuartzCore", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {"z"}},
     {name = "NetworkExtensionBackports", folder = "NetworkExtension", frameworks = {"NetworkExtension", "Foundation", "SystemConfiguration"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
+    {name = "WatchConnectivityBackports", folder = "WatchConnectivity", frameworks = {"WatchConnectivity", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
+    {name = "VideoSubscriberAccountBackports", folder = "VideoSubscriberAccount", frameworks = {"VideoSubscriberAccount", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "MultipeerConnectivityBackports", folder = "MultipeerConnectivity", frameworks = {"UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
 }
 
