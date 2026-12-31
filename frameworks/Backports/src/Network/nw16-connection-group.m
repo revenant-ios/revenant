@@ -376,7 +376,7 @@ static void revenant_group_read(RevenantNWConnectionGroup *group)
     }
 }
 
-nw_connection_group_t BACKPORT_IMPL(nw_connection_group_create)(nw_group_descriptor_t group_descriptor,
+BACKPORT_RETAINED nw_connection_group_t BACKPORT_IMPL(nw_connection_group_create)(nw_group_descriptor_t group_descriptor,
                                                 nw_parameters_t parameters)
 {
     if (!group_descriptor || !parameters)
@@ -396,12 +396,12 @@ nw_connection_group_t BACKPORT_IMPL(nw_connection_group_create)(nw_group_descrip
     return group;
 }
 
-nw_group_descriptor_t BACKPORT_IMPL(nw_connection_group_copy_descriptor)(nw_connection_group_t group)
+BACKPORT_RETAINED nw_group_descriptor_t BACKPORT_IMPL(nw_connection_group_copy_descriptor)(nw_connection_group_t group)
 {
     return group ? (nw_group_descriptor_t)((RevenantNWConnectionGroup *)group)->_descriptor : NULL;
 }
 
-nw_parameters_t BACKPORT_IMPL(nw_connection_group_copy_parameters)(nw_connection_group_t group)
+BACKPORT_RETAINED nw_parameters_t BACKPORT_IMPL(nw_connection_group_copy_parameters)(nw_connection_group_t group)
 {
     return group ? (nw_parameters_t)((RevenantNWConnectionGroup *)group)->_parameters : NULL;
 }
@@ -514,27 +514,27 @@ static RevenantNWGroupMessage *revenant_group_message(nw_connection_group_t grou
     return ((RevenantNWConnectionGroup *)group)->_inbound[(id)context];
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_connection_group_copy_remote_endpoint_for_message)(nw_connection_group_t group,
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_connection_group_copy_remote_endpoint_for_message)(nw_connection_group_t group,
                                                                    nw_content_context_t context)
 {
     RevenantNWGroupMessage *message = revenant_group_message(group, context);
     return message ? (nw_endpoint_t)message->_remote : NULL;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_connection_group_copy_local_endpoint_for_message)(nw_connection_group_t group,
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_connection_group_copy_local_endpoint_for_message)(nw_connection_group_t group,
                                                                   nw_content_context_t context)
 {
     RevenantNWGroupMessage *message = revenant_group_message(group, context);
     return message ? (nw_endpoint_t)message->_local : NULL;
 }
 
-nw_path_t BACKPORT_IMPL(nw_connection_group_copy_path_for_message)(nw_connection_group_t group, nw_content_context_t context)
+BACKPORT_RETAINED nw_path_t BACKPORT_IMPL(nw_connection_group_copy_path_for_message)(nw_connection_group_t group, nw_content_context_t context)
 {
     RevenantNWGroupMessage *message = revenant_group_message(group, context);
     return message ? message->_path : NULL;
 }
 
-nw_connection_t BACKPORT_IMPL(nw_connection_group_extract_connection_for_message)(nw_connection_group_t group,
+BACKPORT_RETAINED nw_connection_t BACKPORT_IMPL(nw_connection_group_extract_connection_for_message)(nw_connection_group_t group,
                                                                   nw_content_context_t context)
 {
     RevenantNWGroupMessage *message = revenant_group_message(group, context);

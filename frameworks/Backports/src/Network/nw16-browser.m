@@ -23,12 +23,12 @@ void BACKPORT_IMPL(nw_browser_set_browse_results_changed_handler)(nw_browser_t b
     RevenantNWBrowserSetResultsHandler(browser, handler);
 }
 
-nw_browse_descriptor_t BACKPORT_IMPL(nw_browser_copy_browse_descriptor)(nw_browser_t browser)
+BACKPORT_RETAINED nw_browse_descriptor_t BACKPORT_IMPL(nw_browser_copy_browse_descriptor)(nw_browser_t browser)
 {
     return RevenantNWBrowserCopyBrowseDescriptor(browser);
 }
 
-nw_parameters_t BACKPORT_IMPL(nw_browser_copy_parameters)(nw_browser_t browser)
+BACKPORT_RETAINED nw_parameters_t BACKPORT_IMPL(nw_browser_copy_parameters)(nw_browser_t browser)
 {
     return RevenantNWBrowserCopyParameters(browser);
 }
@@ -38,13 +38,13 @@ void BACKPORT_IMPL(nw_browser_start)(nw_browser_t browser)
     RevenantNWBrowserStart(browser);
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_browse_result_copy_endpoint)(nw_browse_result_t result)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_browse_result_copy_endpoint)(nw_browse_result_t result)
 {
     RevenantNWBrowseResult *value = (RevenantNWBrowseResult *)result;
     return value ? (nw_endpoint_t)value->_endpoint : NULL;
 }
 
-nw_txt_record_t BACKPORT_IMPL(nw_browse_result_copy_txt_record_object)(nw_browse_result_t result)
+BACKPORT_RETAINED nw_txt_record_t BACKPORT_IMPL(nw_browse_result_copy_txt_record_object)(nw_browse_result_t result)
 {
     RevenantNWBrowseResult *value = (RevenantNWBrowseResult *)result;
     return value ? (nw_txt_record_t)value->_txtRecord : NULL;

@@ -17,7 +17,7 @@ extern void __revenant_fb_nw_connection_set_queue(void *connection, dispatch_que
 extern nw_error_domain_t __revenant_fb_nw_error_get_error_domain(void *error);
 extern int __revenant_fb_nw_error_get_error_code(void *error);
 
-enum { revenant_state_failed = 4 };
+enum { revenant_state_waiting = 1, revenant_state_failed = 4 };
 
 struct revenant_outcome {
     BOOL reached;
@@ -39,7 +39,7 @@ static struct revenant_outcome revenant_connect(BOOL requireEncrypted)
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block struct revenant_outcome outcome = {NO, -1, 0, 0};
     __revenant_fb_nw_connection_set_state_changed_handler(connection, ^(int state, void *error) {
-        if (state != revenant_state_failed && state != 3 && state != 5)
+        if (state != revenant_state_waiting && state != revenant_state_failed && state != 3 && state != 5)
             return;
         if (outcome.reached)
             return;
@@ -68,7 +68,7 @@ int main(void)
                        [NSString stringWithFormat:@"domain %d", (int)encrypted.domain]);
 
         struct revenant_outcome plain = revenant_connect(NO);
-        revenant_check(plain.reached && !(plain.state == revenant_state_failed && plain.domain == nw_error_domain_dns),
+        revenant_check(plain.reached && plain.domain != nw_error_domain_dns,
                        "without the requirement the name is resolved as before",
                        [NSString stringWithFormat:@"state %d domain %d", plain.state, (int)plain.domain]);
     }

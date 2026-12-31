@@ -10,7 +10,7 @@
 
 typedef void (^nw_proxy_domain_enumerator_t)(const char *domain);
 
-nw_relay_hop_t BACKPORT_IMPL(nw_relay_hop_create)(nw_endpoint_t http3_relay_endpoint, nw_endpoint_t http2_relay_endpoint, nw_protocol_options_t relay_tls_options)
+BACKPORT_RETAINED nw_relay_hop_t BACKPORT_IMPL(nw_relay_hop_create)(nw_endpoint_t http3_relay_endpoint, nw_endpoint_t http2_relay_endpoint, nw_protocol_options_t relay_tls_options)
 {
     if (!http3_relay_endpoint && !http2_relay_endpoint)
         return NULL;
@@ -41,7 +41,7 @@ static RevenantNWProxyConfig *revenant_proxy_config(NSString *kind)
     return config;
 }
 
-nw_proxy_config_t BACKPORT_IMPL(nw_proxy_config_create_http_connect)(nw_endpoint_t proxy_endpoint, nw_protocol_options_t proxy_tls_options)
+BACKPORT_RETAINED nw_proxy_config_t BACKPORT_IMPL(nw_proxy_config_create_http_connect)(nw_endpoint_t proxy_endpoint, nw_protocol_options_t proxy_tls_options)
 {
     if (!proxy_endpoint)
         return NULL;
@@ -51,7 +51,7 @@ nw_proxy_config_t BACKPORT_IMPL(nw_proxy_config_create_http_connect)(nw_endpoint
     return config;
 }
 
-nw_proxy_config_t BACKPORT_IMPL(nw_proxy_config_create_socksv5)(nw_endpoint_t proxy_endpoint)
+BACKPORT_RETAINED nw_proxy_config_t BACKPORT_IMPL(nw_proxy_config_create_socksv5)(nw_endpoint_t proxy_endpoint)
 {
     if (!proxy_endpoint)
         return NULL;
@@ -60,7 +60,7 @@ nw_proxy_config_t BACKPORT_IMPL(nw_proxy_config_create_socksv5)(nw_endpoint_t pr
     return config;
 }
 
-nw_proxy_config_t BACKPORT_IMPL(nw_proxy_config_create_relay)(nw_relay_hop_t first_hop, nw_relay_hop_t second_hop)
+BACKPORT_RETAINED nw_proxy_config_t BACKPORT_IMPL(nw_proxy_config_create_relay)(nw_relay_hop_t first_hop, nw_relay_hop_t second_hop)
 {
     if (!first_hop)
         return NULL;
@@ -70,7 +70,7 @@ nw_proxy_config_t BACKPORT_IMPL(nw_proxy_config_create_relay)(nw_relay_hop_t fir
     return config;
 }
 
-nw_proxy_config_t BACKPORT_IMPL(nw_proxy_config_create_oblivious_http)(nw_relay_hop_t relay, const char *relay_resource_path, const uint8_t *gateway_key_config, size_t gateway_key_config_length)
+BACKPORT_RETAINED nw_proxy_config_t BACKPORT_IMPL(nw_proxy_config_create_oblivious_http)(nw_relay_hop_t relay, const char *relay_resource_path, const uint8_t *gateway_key_config, size_t gateway_key_config_length)
 {
     if (!relay)
         return NULL;

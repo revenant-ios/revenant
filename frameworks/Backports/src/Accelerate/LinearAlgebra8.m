@@ -188,13 +188,13 @@ static la_object_t RevenantLAFromBuffer(const void *buffer, la_scalar_type_t sca
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_matrix_from_float_buffer)(const float *buffer, la_count_t matrix_rows, la_count_t matrix_cols,
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_matrix_from_float_buffer)(const float *buffer, la_count_t matrix_rows, la_count_t matrix_cols,
                                         la_count_t matrix_row_stride, la_hint_t matrix_hint, la_attribute_t attributes)
 {
     return RevenantLAFromBuffer(buffer, LA_SCALAR_TYPE_FLOAT, matrix_rows, matrix_cols, matrix_row_stride, matrix_hint, attributes);
 }
 
-la_object_t BACKPORT_IMPL(la_matrix_from_double_buffer)(const double *buffer, la_count_t matrix_rows, la_count_t matrix_cols,
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_matrix_from_double_buffer)(const double *buffer, la_count_t matrix_rows, la_count_t matrix_cols,
                                           la_count_t matrix_row_stride, la_hint_t matrix_hint, la_attribute_t attributes)
 {
     return RevenantLAFromBuffer(buffer, LA_SCALAR_TYPE_DOUBLE, matrix_rows, matrix_cols, matrix_row_stride, matrix_hint, attributes);
@@ -224,7 +224,7 @@ static la_object_t RevenantLAFromBufferNoCopy(void *buffer, la_scalar_type_t sca
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_matrix_from_float_buffer_nocopy)(float *buffer, la_count_t matrix_rows, la_count_t matrix_cols,
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_matrix_from_float_buffer_nocopy)(float *buffer, la_count_t matrix_rows, la_count_t matrix_cols,
                                                la_count_t matrix_row_stride, la_hint_t matrix_hint,
                                                la_deallocator_t deallocator, la_attribute_t attributes)
 {
@@ -232,7 +232,7 @@ la_object_t BACKPORT_IMPL(la_matrix_from_float_buffer_nocopy)(float *buffer, la_
                                     matrix_hint, deallocator, attributes);
 }
 
-la_object_t BACKPORT_IMPL(la_matrix_from_double_buffer_nocopy)(double *buffer, la_count_t matrix_rows, la_count_t matrix_cols,
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_matrix_from_double_buffer_nocopy)(double *buffer, la_count_t matrix_rows, la_count_t matrix_cols,
                                                  la_count_t matrix_row_stride, la_hint_t matrix_hint,
                                                  la_deallocator_t deallocator, la_attribute_t attributes)
 {
@@ -324,7 +324,7 @@ static int RevenantLAInRange(la_index_t first, la_index_t stride, la_count_t cou
     return low >= 0 && high < (la_index_t)limit;
 }
 
-la_object_t BACKPORT_IMPL(la_vector_slice)(la_object_t vector, la_index_t vector_first, la_index_t vector_stride, la_count_t slice_length)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_vector_slice)(la_object_t vector, la_index_t vector_first, la_index_t vector_stride, la_count_t slice_length)
 {
     const RevenantLAValue *value = REVENANT_LA_VALUE(vector);
     la_count_t length;
@@ -357,7 +357,7 @@ la_object_t BACKPORT_IMPL(la_vector_slice)(la_object_t vector, la_index_t vector
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_matrix_slice)(la_object_t matrix, la_index_t matrix_first_row, la_index_t matrix_first_col,
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_matrix_slice)(la_object_t matrix, la_index_t matrix_first_row, la_index_t matrix_first_col,
                             la_index_t matrix_row_stride, la_index_t matrix_col_stride,
                             la_count_t slice_rows, la_count_t slice_cols)
 {
@@ -387,7 +387,7 @@ la_object_t BACKPORT_IMPL(la_matrix_slice)(la_object_t matrix, la_index_t matrix
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_identity_matrix)(la_count_t matrix_size, la_scalar_type_t scalar_type, la_attribute_t attributes)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_identity_matrix)(la_count_t matrix_size, la_scalar_type_t scalar_type, la_attribute_t attributes)
 {
     la_object_t result;
     RevenantLAValue *value;
@@ -406,17 +406,17 @@ la_object_t BACKPORT_IMPL(la_identity_matrix)(la_count_t matrix_size, la_scalar_
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_splat_from_float)(float scalar_value, la_attribute_t attributes)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_splat_from_float)(float scalar_value, la_attribute_t attributes)
 {
     return RevenantLANewSplat(LA_SCALAR_TYPE_FLOAT, scalar_value, attributes);
 }
 
-la_object_t BACKPORT_IMPL(la_splat_from_double)(double scalar_value, la_attribute_t attributes)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_splat_from_double)(double scalar_value, la_attribute_t attributes)
 {
     return RevenantLANewSplat(LA_SCALAR_TYPE_DOUBLE, scalar_value, attributes);
 }
 
-la_object_t BACKPORT_IMPL(la_splat_from_vector_element)(la_object_t vector, la_index_t vector_index)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_splat_from_vector_element)(la_object_t vector, la_index_t vector_index)
 {
     const RevenantLAValue *value = REVENANT_LA_VALUE(vector);
     la_count_t length;
@@ -433,7 +433,7 @@ la_object_t BACKPORT_IMPL(la_splat_from_vector_element)(la_object_t vector, la_i
                             value->attributes);
 }
 
-la_object_t BACKPORT_IMPL(la_splat_from_matrix_element)(la_object_t matrix, la_index_t matrix_row, la_index_t matrix_col)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_splat_from_matrix_element)(la_object_t matrix, la_index_t matrix_row, la_index_t matrix_col)
 {
     const RevenantLAValue *value = REVENANT_LA_VALUE(matrix);
     if (!value || value->kind != RevenantLAArray) {
@@ -446,7 +446,7 @@ la_object_t BACKPORT_IMPL(la_splat_from_matrix_element)(la_object_t matrix, la_i
                             value->attributes);
 }
 
-la_object_t BACKPORT_IMPL(la_vector_from_splat)(la_object_t splat, la_count_t vector_length)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_vector_from_splat)(la_object_t splat, la_count_t vector_length)
 {
     const RevenantLAValue *value = REVENANT_LA_VALUE(splat);
     la_object_t result;
@@ -465,7 +465,7 @@ la_object_t BACKPORT_IMPL(la_vector_from_splat)(la_object_t splat, la_count_t ve
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_matrix_from_splat)(la_object_t splat, la_count_t matrix_rows, la_count_t matrix_cols)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_matrix_from_splat)(la_object_t splat, la_count_t matrix_rows, la_count_t matrix_cols)
 {
     const RevenantLAValue *value = REVENANT_LA_VALUE(splat);
     la_object_t result;
@@ -486,7 +486,7 @@ la_object_t BACKPORT_IMPL(la_matrix_from_splat)(la_object_t splat, la_count_t ma
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_vector_from_matrix_row)(la_object_t matrix, la_count_t matrix_row)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_vector_from_matrix_row)(la_object_t matrix, la_count_t matrix_row)
 {
     const RevenantLAValue *value = REVENANT_LA_VALUE(matrix);
     la_object_t result;
@@ -508,7 +508,7 @@ la_object_t BACKPORT_IMPL(la_vector_from_matrix_row)(la_object_t matrix, la_coun
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_vector_from_matrix_col)(la_object_t matrix, la_count_t matrix_col)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_vector_from_matrix_col)(la_object_t matrix, la_count_t matrix_col)
 {
     const RevenantLAValue *value = REVENANT_LA_VALUE(matrix);
     la_object_t result;
@@ -530,7 +530,7 @@ la_object_t BACKPORT_IMPL(la_vector_from_matrix_col)(la_object_t matrix, la_coun
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_vector_from_matrix_diagonal)(la_object_t matrix, la_index_t matrix_diagonal)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_vector_from_matrix_diagonal)(la_object_t matrix, la_index_t matrix_diagonal)
 {
     const RevenantLAValue *value = REVENANT_LA_VALUE(matrix);
     la_index_t offset = matrix_diagonal < 0 ? -matrix_diagonal : matrix_diagonal;
@@ -556,7 +556,7 @@ la_object_t BACKPORT_IMPL(la_vector_from_matrix_diagonal)(la_object_t matrix, la
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_diagonal_matrix_from_vector)(la_object_t vector, la_index_t matrix_diagonal)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_diagonal_matrix_from_vector)(la_object_t vector, la_index_t matrix_diagonal)
 {
     const RevenantLAValue *value = REVENANT_LA_VALUE(vector);
     la_count_t length, size, offset = matrix_diagonal < 0 ? (la_count_t)-matrix_diagonal : (la_count_t)matrix_diagonal;
@@ -581,7 +581,7 @@ la_object_t BACKPORT_IMPL(la_diagonal_matrix_from_vector)(la_object_t vector, la
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_transpose)(la_object_t matrix)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_transpose)(la_object_t matrix)
 {
     const RevenantLAValue *value = REVENANT_LA_VALUE(matrix);
     la_object_t result;
@@ -628,12 +628,12 @@ static la_object_t RevenantLAScale(la_object_t object, double scalar, la_scalar_
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_scale_with_float)(la_object_t matrix, float scalar)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_scale_with_float)(la_object_t matrix, float scalar)
 {
     return RevenantLAScale(matrix, scalar, LA_SCALAR_TYPE_FLOAT);
 }
 
-la_object_t BACKPORT_IMPL(la_scale_with_double)(la_object_t matrix, double scalar)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_scale_with_double)(la_object_t matrix, double scalar)
 {
     return RevenantLAScale(matrix, scalar, LA_SCALAR_TYPE_DOUBLE);
 }
@@ -750,17 +750,17 @@ static la_object_t RevenantLAElementwiseOp(RevenantLAElementwise which, la_objec
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_sum)(la_object_t obj_left, la_object_t obj_right)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_sum)(la_object_t obj_left, la_object_t obj_right)
 {
     return RevenantLAElementwiseOp(RevenantLAAdd, obj_left, obj_right);
 }
 
-la_object_t BACKPORT_IMPL(la_difference)(la_object_t obj_left, la_object_t obj_right)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_difference)(la_object_t obj_left, la_object_t obj_right)
 {
     return RevenantLAElementwiseOp(RevenantLASubtract, obj_left, obj_right);
 }
 
-la_object_t BACKPORT_IMPL(la_elementwise_product)(la_object_t obj_left, la_object_t obj_right)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_elementwise_product)(la_object_t obj_left, la_object_t obj_right)
 {
     return RevenantLAElementwiseOp(RevenantLAMultiply, obj_left, obj_right);
 }
@@ -842,7 +842,7 @@ static la_object_t RevenantLAGemm(la_object_t left, la_object_t right, la_count_
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_matrix_product)(la_object_t matrix_left, la_object_t matrix_right)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_matrix_product)(la_object_t matrix_left, la_object_t matrix_right)
 {
     RevenantLAOperand a, b;
     RevenantLAOperandOf(matrix_left, &a);
@@ -859,7 +859,7 @@ la_object_t BACKPORT_IMPL(la_matrix_product)(la_object_t matrix_left, la_object_
     return RevenantLAGemm(matrix_left, matrix_right, a.rows, a.cols, b.cols, 0, 0);
 }
 
-la_object_t BACKPORT_IMPL(la_outer_product)(la_object_t vector_left, la_object_t vector_right)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_outer_product)(la_object_t vector_left, la_object_t vector_right)
 {
     RevenantLAOperand a, b;
     la_attribute_t attributes;
@@ -890,7 +890,7 @@ la_object_t BACKPORT_IMPL(la_outer_product)(la_object_t vector_left, la_object_t
     return result;
 }
 
-la_object_t BACKPORT_IMPL(la_inner_product)(la_object_t vector_left, la_object_t vector_right)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_inner_product)(la_object_t vector_left, la_object_t vector_right)
 {
     RevenantLAOperand a, b;
     la_attribute_t attributes;
@@ -951,7 +951,7 @@ double BACKPORT_IMPL(la_norm_as_double)(la_object_t vector, la_norm_t vector_nor
     return RevenantLANorm(vector, vector_norm, LA_SCALAR_TYPE_DOUBLE, &valid);
 }
 
-la_object_t BACKPORT_IMPL(la_normalized_vector)(la_object_t vector, la_norm_t vector_norm)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_normalized_vector)(la_object_t vector, la_norm_t vector_norm)
 {
     const RevenantLAValue *value = REVENANT_LA_VALUE(vector);
     int valid;
@@ -1049,7 +1049,7 @@ static int RevenantLALapackDouble(const RevenantLAValue *system, const RevenantL
     return 0;
 }
 
-la_object_t BACKPORT_IMPL(la_solve)(la_object_t matrix_system, la_object_t obj_rhs)
+BACKPORT_RETAINED la_object_t BACKPORT_IMPL(la_solve)(la_object_t matrix_system, la_object_t obj_rhs)
 {
     RevenantLAOperand a, b;
     const RevenantLAValue *system = REVENANT_LA_VALUE(matrix_system);

@@ -21,7 +21,7 @@ void BACKPORT_IMPL(nw_connection_access_establishment_report)(nw_connection_t co
     });
 }
 
-nw_data_transfer_report_t BACKPORT_IMPL(nw_connection_create_new_data_transfer_report)(nw_connection_t connection)
+BACKPORT_RETAINED nw_data_transfer_report_t BACKPORT_IMPL(nw_connection_create_new_data_transfer_report)(nw_connection_t connection)
 {
     return connection ? RevenantNWConnectionDataTransferReport(connection) : NULL;
 }

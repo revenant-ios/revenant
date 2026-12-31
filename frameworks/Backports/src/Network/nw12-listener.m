@@ -256,7 +256,7 @@ static void revenant_listener_open(RevenantNWListener *listener)
     revenant_listener_report(listener, nw_listener_state_failed, revenant_listener_posix());
 }
 
-nw_listener_t BACKPORT_IMPL(nw_listener_create)(nw_parameters_t parameters)
+BACKPORT_RETAINED nw_listener_t BACKPORT_IMPL(nw_listener_create)(nw_parameters_t parameters)
 {
     if (!parameters)
         return NULL;
@@ -269,7 +269,7 @@ nw_listener_t BACKPORT_IMPL(nw_listener_create)(nw_parameters_t parameters)
     return listener;
 }
 
-nw_listener_t BACKPORT_IMPL(nw_listener_create_with_port)(const char *port, nw_parameters_t parameters)
+BACKPORT_RETAINED nw_listener_t BACKPORT_IMPL(nw_listener_create_with_port)(const char *port, nw_parameters_t parameters)
 {
     if (!port || !parameters)
         return NULL;
@@ -284,7 +284,7 @@ nw_listener_t BACKPORT_IMPL(nw_listener_create_with_port)(const char *port, nw_p
     return listener;
 }
 
-nw_listener_t BACKPORT_IMPL(nw_listener_create_with_connection)(nw_connection_t connection, nw_parameters_t parameters)
+BACKPORT_RETAINED nw_listener_t BACKPORT_IMPL(nw_listener_create_with_connection)(nw_connection_t connection, nw_parameters_t parameters)
 {
     if (!connection)
         return NULL;

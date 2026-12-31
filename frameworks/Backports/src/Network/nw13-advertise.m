@@ -10,7 +10,7 @@ void BACKPORT_IMPL(nw_advertise_descriptor_set_txt_record_object)(nw_advertise_d
     value->_txtRecord = nil;
 }
 
-nw_txt_record_t BACKPORT_IMPL(nw_advertise_descriptor_copy_txt_record_object)(nw_advertise_descriptor_t advertise_descriptor)
+BACKPORT_RETAINED nw_txt_record_t BACKPORT_IMPL(nw_advertise_descriptor_copy_txt_record_object)(nw_advertise_descriptor_t advertise_descriptor)
 {
     RevenantNWAdvertiseDescriptor *value = (RevenantNWAdvertiseDescriptor *)advertise_descriptor;
     if (!value)
