@@ -36,10 +36,8 @@ sound, the dismissal policy, and the errors' domain, codes and sentences. The av
 
 ## The Foundation type it is written in
 
-`AlertConfiguration`'s `title` and `body` are `Foundation.LocalizedStringResource`. Where the runtime's
-Foundation has the type, the module uses the platform's; where it does not - it is the swift-5.4.3
-overlay, which predates it - the `revenant@appintents` package carries it and this one takes it from
-there. The Swift target probes for the type each time it configures the module.
+`AlertConfiguration`'s `title` and `body` are `Foundation.LocalizedStringResource`, which
+the Foundation of `revenant@swift-runtime` carries.
 
 ## Licence
 

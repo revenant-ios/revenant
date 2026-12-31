@@ -3,15 +3,11 @@
 The SwiftData module for the port's armv7 releases: a Swift module named `SwiftData`, built against the `revenant@swift-runtime` a
 port carries, so a program writes `import SwiftData`.
 
-**Status:** `revenant@swift-data` refuses on load, because `DefaultStore.swift` imports
-`FoundationEssentials`, which the iOS 6 SDK does not provide.
-
 The storage is the release's own Core Data (`NSPersistentContainer` and `NSPersistentStoreDescription` from iOS 6.0, the backports'
 `NSPersistentHistory*`, `NSPersistentCloudKitContainer`, `NSBatchDeleteRequest` and `NSFetchIndexDescription` below them). This package is
 the SwiftData API as a layer over it. What the substrate has and does not have is in `docs/reference/backports/SwiftData/Substrate.md`.
-Read it first for three constraints: a Swift module cannot be built for the 4.3 band, because the runtime's `Swift` module has a floor of
-iOS 6.0; `FetchDescriptor`'s predicate and sort order are `Foundation.Predicate` and `Foundation.SortDescriptor`, which arrive with
-`revenant@swift-foundation` and are not on the port yet; and `@Model` needs a macro plugin that is not a package.
+Read it first for one constraint: a Swift module cannot be built for the 4.3 band, because the runtime's `Swift` module has a floor of iOS
+6.0.
 
 ## State of the package
 
@@ -49,20 +45,13 @@ Known differences from Apple's expansion:
 Checked on the host: the sample in `frameworks/Backports/tests/SwiftDataMacros` compiles with the plugin (`-load-plugin-executable`) and
 with Apple's plugin against the macOS SDK's SwiftData, and both binaries print the same schema and store results. The unsupported forms in
 `frameworks/Backports/tests/SwiftDataMacros/unsupported` are refused with the named message. The host suite `swift_data_macros_test` (in
-`tests/toolchain`) runs these checks under `xmake test`; it has not yet run under xmake, because the installed host copy of swift-syntax
-predates the recipe that keeps its sources, so `revenant@swift-data-macros` does not install until that copy is rebuilt.
-
-Not verified: that the port's `SwiftData` module compiles against these expansions. The module does not build yet (below), so the
-expansion is checked against Apple's module, whose `PersistentModel` and `BackingData` requirements have the same shape. The port's
-`Observation` (`ObservationRegistrar`) is not in the tree.
-- Eight rows wait on `Foundation.Predicate` and `Foundation.SortDescriptor` (listed in `Substrate.md`).
+`tests/toolchain`) runs these checks under `xmake test`.
 
 ## Verifying the module
 
-`swift-data` is in no `LIBRARIES` list and no gate config, so the backports gate does not build it. No check in the tree verifies it.
-
-The module is built against a swift-runtime of the same pin as the tree's; when that runtime changes, the module has to be
-checked again against the runtime the tree produces.
+`frameworks/Backports/tests/emulate/swiftdata/swiftdata.lua` builds the same sample for armv7 over the port's `SwiftData`, runs it on iOS
+6.1.3 in the emulator, and compares its lines with those of Apple's SwiftData on the Mac: the schema, relationships, saving, fetching with
+`#Predicate` and `SortDescriptor`, limits, counting, deleting by predicate and a model actor.
 
 ## Where the module is wired
 

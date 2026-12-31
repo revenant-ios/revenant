@@ -11,5 +11,21 @@ Package: `swift-runtime` (`revenant@swift-runtime`). The package reads its overl
 release lacks from `revenant@apple-compat` ([AppleCompat](../apple-compat/README.md)). A project requires it for the full Swift
 language; a project with the language core only requires `swift-embedded` ([SwiftEmbedded](../swift-embedded/README.md)).
 
+## What Foundation takes from swift-foundation
+
+The overlay is the one of Swift 5.4.3 with this component's additions. Two families come from the sources of swift-foundation, pinned as the
+resource `foundation` of the package and compiled with `FOUNDATION_OVERLAY`:
+
+- `Predicate`, `Expression` and `PredicateExpressions`, with the macros `#Predicate` and `#Expression`. The compiler expands them through the
+  program of `revenant@foundation-macros`, which the runtime names in `REVENANT_SWIFT_PLUGINS`.
+- `SortComparator`, `SortDescriptor`, `KeyPathComparator`, `ComparableComparator`, `String.StandardComparator` and `String.Comparator`, with the
+  conversion to and from `NSSortDescriptor`.
+
+Not carried, because swift-foundation builds them only inside Apple's Foundation, against private headers: `Codable` for `Predicate` and
+`Expression`, and the initializer of `NSPredicate` that takes a `Predicate`.
+
+`LocalizedStringResource`, `String.LocalizationValue` and `String(localized:)` are this component's own
+(`src/swift-runtime/overlay/Foundation/LocalizedString.swift`).
+
 Run the suites on the host with `xmake test -P .`. The rules and the frontend flags are in
 [the toolchain's rules reference](https://github.com/revenant-ios/toolchain/blob/main/docs/reference/toolchain/rules.md).

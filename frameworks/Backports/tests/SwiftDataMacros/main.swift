@@ -34,3 +34,30 @@ print("notes:", try context.fetch(FetchDescriptor<Note>()).map { $0.title + "@" 
 let worker = Worker(modelContainer: container)
 let count = try await worker.modelContext.fetchCount(FetchDescriptor<Item>())
 print("worker count:", count)
+for (name, amount) in [("Second", 7), ("third", 1), ("item 10", 4), ("item 9", 4)] {
+    let more = Item(name: name)
+    more.count = amount
+    context.insert(more)
+}
+try context.save()
+let least = 3
+let many = #Predicate<Item> { $0.count >= least && !$0.name.contains("zzz") }
+print("predicate:", try context.fetch(FetchDescriptor<Item>(predicate: many, sortBy: [SortDescriptor(\.count, order: .reverse), SortDescriptor(\.name)])).map(\.name))
+print("tagged:", try context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.tags.contains { $0.label == "red" } })).map(\.name))
+var limited = FetchDescriptor<Item>(sortBy: [SortDescriptor(\.name, comparator: .lexical)])
+limited.fetchOffset = 1
+limited.fetchLimit = 2
+print("limited:", try context.fetch(limited).map(\.name))
+print("counted:", try context.fetchCount(FetchDescriptor<Item>(predicate: #Predicate { $0.count == 4 })))
+let sum = #Expression<Int, Int, Int> { $0 * 2 + $1 }
+print("expression:", try sum.evaluate(5, 4))
+struct Row { var name: String; var size: Int? }
+let rows = [Row(name: "file 10", size: 2), Row(name: "File 9", size: nil), Row(name: "file 1", size: 2)]
+print("sorted:", rows.sorted(using: [SortDescriptor(\Row.size), SortDescriptor(\Row.name)]).map(\.name))
+print("reversed:", rows.sorted(using: KeyPathComparator(\Row.name, order: .reverse)).map(\.name))
+let bridged = NSSortDescriptor(SortDescriptor<NSString>(\.length, order: .reverse))
+print("bridged:", bridged.key ?? "-", bridged.ascending)
+try context.delete(model: Item.self, where: #Predicate { $0.count == 4 })
+try context.save()
+print("left:", try context.fetch(FetchDescriptor<Item>(sortBy: [SortDescriptor(\.name)])).map(\.name))
+print("swiftdata end")

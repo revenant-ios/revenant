@@ -8,7 +8,6 @@ package("tipkit")
 
     on_load("iphoneos", function (package)
         package:add("deps", "revenant@swift-runtime", {alias = "swift-runtime"})
-        package:add("deps", "revenant@appintents", {alias = "appintents"})
         package:add("deps", "revenant@tipkit-macros", {alias = "tipkit-macros", host = true, private = true})
         package:add("links", "TipKit")
         package:add("frameworks", "Foundation", "CoreFoundation")

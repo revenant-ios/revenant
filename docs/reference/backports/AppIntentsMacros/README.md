@@ -35,9 +35,7 @@ Refused, each as a compile error that names the form:
 The sample in `frameworks/Backports/tests/AppIntentsMacros` (an `AppEntity` with all four property forms) compiles with the plugin
 and with Apple's AppIntents against the macOS SDK, and both print the same `title.key` and `isOptional` for each property. The four
 refusal cases in `frameworks/Backports/tests/AppIntentsMacros/unsupported` are refused with the named messages. The host suite is
-`appintents_macros_test` (in `tests/toolchain`). Checked by running the same commands the suite runs; the suite itself has not yet
-run under `xmake test`, because the installed host copy of swift-syntax predates the recipe that keeps its sources (see the SwiftData
-docs), so `revenant@appintents-macros` does not install until that copy is rebuilt.
+`appintents_macros_test` (in `tests/toolchain`).
 
 ## Not verified
 
