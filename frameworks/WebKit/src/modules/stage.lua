@@ -130,8 +130,9 @@ local function copy_resources(source, target, framework)
     end
 end
 
-local function finish(package, binaries)
+function finish(package, binaries, opt)
     local macho = toolchain_module("apple.macho")
+    local compat = toolchain_module("apple.compat")
     local signing = toolchain_module("apple.signing")
     local ldid = path.join(package:dep("ldid"):installdir(), "bin", "ldid")
     for binary, framework in pairs(binaries) do
@@ -144,7 +145,10 @@ local function finish(package, binaries)
                 raise("%s declares compatibility version %s, and the system's clients of this framework recorded %s",
                       binary, tostring(found), framework.compatibility)
             end
-            os.vrunv(toolchain_module("apple.located").strip_program(), {"-S", "-x", binary})
+            macho.verify(binary, {arrived = compat.arrived("iOS"), process_wide = compat.process_wide()})
+            if not (opt and opt.symbols) then
+                os.vrunv(toolchain_module("apple.located").strip_program(), {"-S", "-x", binary})
+            end
         end
         signing.sign(ldid, binary)
     end
@@ -301,7 +305,7 @@ function bundle(package, ctx)
         provided[path.filename(identity)] = "@executable_path/Frameworks/" .. path.filename(identity)
     end
     retarget(identities, provided)
-    finish(package, binaries)
+    finish(package, binaries, {symbols = true})
     local frameworks_dir = path.join(package:installdir(), "frameworks")
     os.tryrm(frameworks_dir)
     for _, framework in ipairs(carried(ctx)) do
