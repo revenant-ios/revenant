@@ -7,6 +7,8 @@
 #import "RevenantImageIOMetadata.h"
 #import "ImageIOMetadataBridge7.h"
 
+extern const CFStringRef BACKPORT_IMPL(kCGImageMetadataEnumerateRecursively);
+
 const CFStringRef BACKPORT_IMPL(kCFErrorDomainCGImageMetadata) = CFSTR("kCFErrorDomainCGImageMetadata");
 
 NSString *const RevenantMetadataNamespaceXML = @"http://www.w3.org/XML/1998/namespace";
@@ -896,7 +898,7 @@ bool BACKPORT_IMPL(CGImageMetadataRegisterNamespaceForPrefix)(CGMutableImageMeta
     }
     if (failure) {
         if (err) {
-            NSError *error = [NSError errorWithDomain:(__bridge NSString *)kCFErrorDomainCGImageMetadata code:code userInfo:@{NSLocalizedDescriptionKey: failure}];
+            NSError *error = [NSError errorWithDomain:(__bridge NSString *)BACKPORT_IMPL(kCFErrorDomainCGImageMetadata) code:code userInfo:@{NSLocalizedDescriptionKey: failure}];
             *err = (CFErrorRef)CFBridgingRetain(error);
         }
         return false;
@@ -979,7 +981,7 @@ bool BACKPORT_IMPL(CGImageMetadataRemoveTagWithPath)(CGMutableImageMetadataRef m
 
 void BACKPORT_IMPL(CGImageMetadataEnumerateTagsUsingBlock)(CGImageMetadataRef metadata, CFStringRef rootPath, CFDictionaryRef options, CGImageMetadataTagBlock block)
 {
-    CFBooleanRef recursive = options ? CFDictionaryGetValue(options, kCGImageMetadataEnumerateRecursively) : NULL;
+    CFBooleanRef recursive = options ? CFDictionaryGetValue(options, BACKPORT_IMPL(kCGImageMetadataEnumerateRecursively)) : NULL;
     BOOL recurse = recursive && CFBooleanGetValue(recursive);
     if (!rootPath) {
         EnumerateChildren(RevenantMetadataTagsOf(metadata), nil, kCGImageMetadataTypeInvalid, recurse, block);
