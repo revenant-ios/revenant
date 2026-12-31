@@ -77,6 +77,9 @@ static NSInteger RevenantWeight(uint32_t attribute)
 
 @implementation RevenantAssetRenditionEntry
 
+@synthesize key = _key;
+@synthesize value = _value;
+
 - (instancetype)initWithKey:(RevenantSpan)key value:(RevenantSpan)value
 {
     self = [super init];
@@ -96,6 +99,15 @@ static NSInteger RevenantWeight(uint32_t attribute)
     NSArray<NSNumber *> *_offsets;
     NSDictionary<NSNumber *, NSData *> *_resources;
 }
+
+@synthesize layout = _layout;
+@synthesize width = _width;
+@synthesize height = _height;
+@synthesize scale = _scale;
+@synthesize colorSpace = _colorSpace;
+@synthesize flags = _flags;
+@synthesize pixelFormat = _pixelFormat;
+@synthesize typeIdentifier = _typeIdentifier;
 
 - (instancetype)initWithFile:(NSData *)file value:(RevenantSpan)value
 {
