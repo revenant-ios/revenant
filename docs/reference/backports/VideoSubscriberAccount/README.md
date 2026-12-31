@@ -40,3 +40,9 @@ and compares 64 lines.
 
 - `supportedAuthenticationSchemes` and the `init` defaults on iOS 6: the values are macOS's; the iOS framework is not measured.
 - The exceptions are raised on the phone's Objective-C runtime with the same reasons.
+
+## Runtime evidence on the iOS 6.1.3 emulator
+
+Runtime case `frameworks/Backports/tests/runtime/cases/video_subscriber_account.m` passes on the emulator and its negative
+control fails. The account query, the access check and the metadata request each complete with their error (the missing
+service, and `VSErrorCodeUnsupported`), the subscription setter raises the entitlement exception, and no call aborts the app.

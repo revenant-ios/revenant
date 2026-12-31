@@ -41,3 +41,10 @@ answers. Each of the following is a choice from the headers, not a measured beha
 
 - `isSupported` is NO on the phone, and the activation callback arrives with the error above.
 - The iOS 6 runtime loads the library and the classes resolve for an app that links WatchConnectivity.
+
+## Runtime evidence on the iOS 6.1.3 emulator
+
+Runtime case `frameworks/Backports/tests/runtime/cases/watch_connectivity.m` passes on the emulator and its negative control
+fails. `isSupported` is NO, `defaultSession` is one object, the activation state is NotActivated, a user info transfer's
+delegate receives the error in WCErrorDomain with code 7002, the message error handler receives 7002, and the application
+context update returns NO with 7002. No call aborts the app.
