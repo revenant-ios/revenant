@@ -596,6 +596,9 @@ end
 
 local function objc_source(model, umbrella, alias)
     local lines = {'#include "revenant_backports.h"', string.format('#include "%s"', alias), umbrella, ""}
+    if model.body then
+        table.insert(lines, model.body)
+    end
     for _, class in ipairs(model.classes) do
         table.insert(lines, string.format("REVENANT_ALIAS_OF(%s, %s)", class.name, class.super))
     end
@@ -656,11 +659,13 @@ local function emit(file, text)
     end
 end
 
-function write(skeleton, frameworks, implemented, images, markers, definitions, device, references, values)
+function write(skeleton, frameworks, implemented, images, markers, definitions, device, references, values, bodies, extras)
     definitions = definitions or {}
     device = device or {}
     references = references or {}
     values = values or {}
+    bodies = bodies or {}
+    extras = extras or {}
     os.mkdir(skeleton)
     emit(path.join(skeleton, "revenant_backports.h"), HEADER)
     emit(path.join(skeleton, "registrar.m"), REGISTRAR)
@@ -684,6 +689,10 @@ function write(skeleton, frameworks, implemented, images, markers, definitions, 
     for _, framework in ipairs(frameworks) do
         local own = output(framework.name)
         import_of(own, framework.import or "")
+        if bodies[framework.name] then
+            own.body = bodies[framework.name]
+            import_of(own, string.format('#import "%s"', path.relative(path.join(sdkfiles.src_root(), framework.name, "coding", "RevenantCoding.h"), skeleton)))
+        end
         imports_of[framework.name] = framework.import or ""
         local classes, methods = objc_model(framework.rows, implemented, framework.unavailable)
         table.join2(own.classes, classes)
@@ -788,16 +797,19 @@ function write(skeleton, frameworks, implemented, images, markers, definitions, 
         local out = outputs[name]
         local file = path.join(skeleton, name .. ".m")
         os.tryrm(path.join(skeleton, name .. ".c"))
-        if #out.classes > 0 or #out.methods > 0 or #out.protocols > 0 or #out.globals > 0 or #out.functions > 0 or #out.trampolines > 0 or #out.swift > 0 or #out.data > 0 then
+        if #out.classes > 0 or #out.methods > 0 or #out.protocols > 0 or #out.globals > 0 or #out.functions > 0 or #out.trampolines > 0 or #out.swift > 0 or #out.data > 0 or out.body then
             emit(file, objc_source({classes = out.classes, methods = out.methods, protocols = out.protocols, globals = out.globals,
                 functions = out.functions, trampolines = out.trampolines, prefix = (string.gsub(name, "[^%w_]", "_")),
-                swift = out.swift, data = out.data}, table.concat(out.imports, "\n"), alias))
+                swift = out.swift, data = out.data, body = out.body}, table.concat(out.imports, "\n"), alias))
         else
             os.tryrm(file)
         end
     end
     table.sort(unvalued)
     emit(path.join(skeleton, "constants-without-value.txt"), #unvalued > 0 and (table.concat(unvalued, "\n") .. "\n") or "")
+    for name, text in pairs(extras) do
+        emit(path.join(skeleton, name), text)
+    end
     for folder, set in pairs(references) do
         local flags, seen = {}, {}
         local function add(flag)

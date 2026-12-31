@@ -6,6 +6,7 @@ local sdkfiles = import("sdk", {rootdir = os.scriptdir(), anonymous = true})
 local facts = import("facts", {rootdir = os.scriptdir(), anonymous = true})
 local skeleton = import("skeleton", {rootdir = os.scriptdir(), anonymous = true})
 local constant_values = import("constant_values", {rootdir = os.scriptdir(), anonymous = true})
+local data_classes = import("data_classes", {rootdir = os.scriptdir(), anonymous = true})
 local memo = import("memo", {rootdir = os.scriptdir(), anonymous = true})
 local markers = import("markers", {rootdir = os.scriptdir(), anonymous = true})
 local libraries = import("library_list", {rootdir = os.scriptdir(), anonymous = true}).backports_libraries()
@@ -714,6 +715,27 @@ function publish_skeleton(root, write, key)
     end)
 end
 
+local DATA_CLASS_FRAMEWORKS = {"Intents"}
+
+local function data_classes_of(state, implemented)
+    local bodies, generated, refused = {}, {}, {}
+    for _, name in ipairs(DATA_CLASS_FRAMEWORKS) do
+        local umbrella = sdkfiles.umbrella_header(state.sdk, name)
+        if umbrella then
+            local found = data_classes.model(facts.ast_dump(state.sdk, state.version, umbrella), sdkfiles.framework_root(state.sdk, name), implemented)
+            bodies[name] = found.source ~= "" and found.source or nil
+            for _, class in ipairs(found.generated) do
+                generated[class] = true
+            end
+            for class, reason in pairs(found.rejected) do
+                table.insert(refused, name .. "\t" .. class .. "\t" .. reason)
+            end
+        end
+    end
+    table.sort(refused)
+    return bodies, generated, refused
+end
+
 local function constant_values_file()
     return path.join(os.scriptdir(), "constant-values.txt")
 end
@@ -790,11 +812,27 @@ function main(...)
             references = references_of_src(device)
         end)
         local values = recorded_constant_values(state).values
+        local bodies, generated, refused
+        timing.run("generate: data classes of the frameworks that declare them", function ()
+            bodies, generated, refused = data_classes_of(state, implemented)
+        end)
+        local known = {}
+        for name in pairs(implemented) do
+            known[name] = true
+        end
+        local generated_count = 0
+        for name in pairs(generated) do
+            known[name] = true
+            generated_count = generated_count + 1
+        end
         local totals = timing.run("generate: skeleton.write", function ()
             return publish_skeleton(sdkfiles.build_root(), function (staged)
-                return skeleton.write(staged, pending, implemented, state.images, owners, definitions, device, references, values)
+                return skeleton.write(staged, pending, known, state.images, owners, definitions, device, references, values, bodies,
+                    {["data-classes-refused.txt"] = #refused > 0 and (table.concat(refused, "\n") .. "\n") or ""})
             end, key)
         end)
+        print(string.format("data classes: %d generated from the declarations, %d refused and left to the skeleton (%s)", generated_count,
+            #refused, path.join(sdkfiles.build_root(), "skeleton", "data-classes-refused.txt")))
         local skipped = 0
         for _, framework in ipairs(pending) do
             for _, stranger in ipairs(framework.strangers) do

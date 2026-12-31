@@ -125,7 +125,9 @@ proxy inherits too.
 - `xmake l -P . frameworks/Backports/tools/generate.lua`: the facts (cached per SDK content and the digest of the facts
   files) and the skeleton of every framework. The configure of the component runs it once; its last line counts the
   members that exist on iOS and are not stubbed (`unavailable on iOS`), the globals not copied and the C functions not
-  stubbed.
+  stubbed. It also generates the data classes of the Intents framework (`data_classes.lua`, see
+  [the Intents reference](../../docs/reference/backports/Intents/README.md#generated-data-classes)) and writes the classes it
+  refused (`data-classes-refused.txt`) and the constants with no recorded value (`constants-without-value.txt`) beside the skeleton.
 - `grep 'timing:'` on the log of a configure, a build or a package install: one `timing: <phase>: <seconds> s` line per
   phase.
 - `xmake l -P . frameworks/Backports/tools/exports.lua [libdir] [report]`: after a build, reads the objects in
@@ -382,6 +384,12 @@ runs the standalone ones; the rest are modules other tools import.
   filter, mipmap, coordinate and compare mode, via `metal_toolchain.lua`.
 - `metal_toolchain.lua`: the folder of the `metal` and `metallib` binaries, from the toolchain's `metal-toolchain` package.
 - `device_members.lua`: writes `device-members.txt`, the ObjC members the device's own iOS 6 image declares.
+- `data_classes.lua`: reads the AST of a framework's umbrella header and generates the implementation of each class that only
+  holds values (the rules are in the Intents reference). It returns the source and the refusals; `generate.lua` runs it for
+  `DATA_CLASS_FRAMEWORKS`.
+- `constant_values.lua` and `constant_reader.c`: the recorded values of the string constants (see Constant values). The reader is
+  compiled on the host by `generate.lua constant-values` and reads each symbol with `dlopen`, `dlsym` and `CFStringGetCString`.
+- `missing.lua`: the missing-API report (see Commands).
 - `lowered_members.lua`: writes `lowered-members.txt` (the backports' own lowered members) and `consulted-selectors.txt`
   (every selector `frameworks/Backports/src/` references with `@selector(...)`).
 - `shadowed_classes.lua`: writes `shadowed-classes.txt`, the classes `lowered-members.txt` and `device-members.txt` both declare.
