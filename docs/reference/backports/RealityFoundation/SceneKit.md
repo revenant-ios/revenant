@@ -11,7 +11,7 @@ at a lower deployment target, rather than link an image that loads a framework t
   SCNMatrix4Identity, SCNHitTestResult, SCNView).
 - The iOS 6.1.3 dyld cache has no SceneKit, so an image that loads it fails at launch on that release.
 - The Backports SceneKit library (`frameworks/Backports/src/SceneKit`) provides `-[SCNView hitTest:options:]`
-  (`RevenantSCNPicking.m`), `+[SCNNode nodeWithGeometry:]` (`SCNNode.m`) and the `SCNHitTestResult` category of `RevenantSCNPicking.h`.
+  (`RevenantSCNPicking.m`; the option keys in `SCNHitTestOptions.m` hold the strings Apple's do), `+[SCNNode nodeWithGeometry:]` (`SCNNode.m`) and the `SCNHitTestResult` category of `RevenantSCNPicking.h`.
 - `RealityKit`'s `ARView` uses the hit test for every gesture on an entity (`frameworks/Backports/src/RealityKit/ARView.swift`), and
   `RealityFoundation`'s `SceneKitBridge.swift` uses `SCNNode(geometry:)`.
 

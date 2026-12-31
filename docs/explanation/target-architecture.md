@@ -413,8 +413,17 @@ Removing the package gives every program its first library names back, byte for 
 - The tool changes each program in a child process. A damaged file ends that child, is named in the log and stops nothing else.
 - Between the moment an application appears and the moment its program is replaced, it starts as built, and dyld ends it.
 
-Not done: applications whose main program is still encrypted or signed in a way the jailbreak checks, applications that
-packages put in `/Applications`, and the frameworks other than Foundation and UIKit.
+Not done: applications whose main program is still encrypted or signed in a way the jailbreak checks, and applications that
+packages put in `/Applications`.
+
+#### A framework iOS 6 does not have
+
+CloudKit or Vision is not in iOS 6, so nothing answers under its name and nothing has to be renamed: the package puts a link at
+Apple's own path to the umbrella, and dyld finds it there as it finds any framework that is not in the cache. The files
+themselves are on the data partition, because the system partition of an iPhone 4S has no room for them.
+
+Later releases also moved names between libraries: `AVAudioSession` is in AVFAudio today and in AVFoundation on iOS 6. An
+application asks the library it was linked with, so the umbrella of the new library reexports the old one too.
 
 #### The Swift runtime and libc++
 

@@ -23,6 +23,7 @@ local VARIANTS = {
     untouched = {flags = {CONVERSION}, lean = true},
     edited = {flags = {CONVERSION}, edited = true},
     installed = {flags = {}, package = true, lean = true},
+    frameworks = {package = true, lean = true, frameworks = true},
     swift = {package = true, lean = true, swift = true}
 }
 
@@ -58,6 +59,27 @@ local function as_xcode_names(target, folder)
     return program
 end
 
+local function framework_program(target, folder)
+    local flags = {"-fobjc-arc", "-Wno-unguarded-availability", "-Wno-deprecated-declarations", "-framework", "Foundation", "-framework", "UIKit",
+                   "-framework", "Network"}
+    for name in io.readfile(path.join(os.scriptdir(), "boot", "frameworks.h")):gmatch("#import <([^/]+)/") do
+        table.join2(flags, {"-framework", name})
+    end
+    return compiled(target, folder, "frameworks.m", "10.0", flags)
+end
+
+local function probe(target, folder, variant, gateways)
+    if variant.swift then
+        return as_xcode_names(target, folder)
+    end
+    if variant.frameworks then
+        return framework_program(target, folder)
+    end
+    return compiled(target, folder, "probe.m", "10.0", table.join(variant.flags, "-fobjc-arc", "-framework", "Foundation", "-framework", "UIKit",
+                                                                  "-DREVENANT_GATEWAY_FOLDER=\"" .. gateways .. "\"",
+                                                                  "-DREVENANT_LIBSYSTEM_DRESSED=" .. (variant.package and 1 or 0)))
+end
+
 local function packages(target)
     scheduler.co_lock("gateway.packages")
     local debs = target:data("gateway.packages")
@@ -87,9 +109,7 @@ local function boot(target, system, folder, variant)
     local rootfs = path.join(folder, "rootfs")
     emulator.clone(system, rootfs)
     local gateways = path.directory(target:dep("UIKitGateway"):values("gateway.install"))
-    local program = variant.swift and as_xcode_names(target, folder) or compiled(target, folder, "probe.m", "10.0", table.join(variant.flags, "-fobjc-arc", "-framework", "Foundation", "-framework", "UIKit",
-                                                                            "-DREVENANT_GATEWAY_FOLDER=\"" .. gateways .. "\"",
-                                                                            "-DREVENANT_LIBSYSTEM_DRESSED=" .. (variant.package and 1 or 0)))
+    local program = probe(target, folder, variant, gateways)
     local command = {PROBE}
     if variant.package then
         install_package(target, rootfs)
@@ -97,9 +117,11 @@ local function boot(target, system, folder, variant)
         install(rootfs, compiled(target, folder, "install.c", RELEASE, {}), INSTALLER)
         command = {INSTALLER, STAGED, INSTALLED, APPLICATION}
     else
-        for _, name in ipairs({"CoreFoundation", "Foundation", "UIKit"}) do
-            local library = target:dep(name .. "Gateway")
-            install(rootfs, library:targetfile(), library:values("gateway.install"))
+        local additions = target:dep("UIKitGateway")
+        for _, library in ipairs(table.join({additions}, additions:orderdeps())) do
+            if library:values("gateway.install") then
+                install(rootfs, library:targetfile(), library:values("gateway.install"))
+            end
         end
         install(rootfs, program, PROBE)
     end

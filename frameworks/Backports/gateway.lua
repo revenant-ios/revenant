@@ -1,74 +1,53 @@
-local SRC = path.join(os.scriptdir(), "src")
-local FLAGS = {"-Wall", "-Wno-unguarded-availability-new", "-Wno-unguarded-availability", "-fmacro-prefix-map=" .. path.absolute(path.join(os.scriptdir(), "..", "..")) .. "/="}
+includes("tools/gateway_list.lua")
 
-local FRAMEWORKS = "/System/Library/Frameworks/"
-local GATEWAY_FOLDER = "/private/var/revenant/lib/org.revenant.gateway/"
+local GATEWAYS = backports_gateway_libraries(backports_libraries())
 
-local GATEWAYS = {
-    {name = "System", folder = "libSystem", files = {"*.c|RevenantDispatchData.c"}, system = "/usr/lib/libSystem.B.dylib", frameworks = {}, links = {}},
-    {name = "objc", folder = "libobjc", files = {"*.c"}, system = "/usr/lib/libobjc.A.dylib", frameworks = {}, links = {"objc"}},
-    {name = "CoreFoundation", folder = "CoreFoundation", files = {"*.m"}, attach = true, system = FRAMEWORKS .. "CoreFoundation.framework/CoreFoundation",
-     frameworks = {"Foundation", "CoreFoundation"}, links = {"objc"}},
-    {name = "Foundation", folder = "Foundation", needs = {"CoreFoundation"}, files = {"*.m", "*.c"}, attach = true, system = FRAMEWORKS .. "Foundation.framework/Foundation",
-     frameworks = {"Foundation", "CoreFoundation", "SystemConfiguration", "CFNetwork"}, links = {"objc", "icucore", "sqlite3"}},
-    {name = "UIKit", folder = "UIKit", needs = {"Foundation"}, files = {"*.m", "*.c"}, extra = {path.join(SRC, "libSystem", "RevenantVibration.m")}, attach = true,
-     system = FRAMEWORKS .. "UIKit.framework/UIKit",
-     frameworks = {"UIKit", "Foundation", "CFNetwork", "CoreGraphics", "QuartzCore", "MobileCoreServices", "ImageIO", "CoreLocation", "CoreText", "AudioToolbox"}, links = {"objc"}}
-}
+function backports_gateway_targets()
+    local names = {}
+    for _, gateway in ipairs(GATEWAYS) do
+        table.insert(names, gateway.name .. "Gateway")
+    end
+    for _, owner in ipairs(backports_gateway_owners(GATEWAYS)) do
+        table.insert(names, owner.name .. "Umbrella")
+    end
+    return names
+end
+
+rule("backports.gateway")
+    on_config(function (target)
+        for _, dependency in ipairs(target:orderdeps()) do
+            if dependency:values("backports.provides") then
+                target:add("values", "revenant.platform", path.absolute(dependency:targetfile()))
+            end
+        end
+        target:set("values", "gateway.install", import("revenant.apple.device_layout", {anonymous = true}).lib(target:values("backports.package")) .. "/" .. target:filename())
+    end)
+    before_link(function (target)
+        local exports = import("gateway_exports", {rootdir = path.join(os.projectdir(), "frameworks", "Backports", "tools"), anonymous = true})
+        target:add("shflags", "-Wl,-exported_symbols_list," .. exports.write(target, table.wrap(target:values("backports.provides"))), {force = true})
+    end)
+rule_end()
 
 for _, gateway in ipairs(GATEWAYS) do
     target(gateway.name .. "Gateway")
-        set_kind("shared")
+        backports_library_target(gateway.library, {suffix = "Gateway", package = "org.revenant.gateway", sources = gateway.sources, libraries = gateway.libraries, frameworks = gateway.frameworks})
+        add_rules("backports.gateway")
         set_default(false)
-        add_rules("revenant::apple-ios")
-        set_optimize("smallest")
-        set_symbols("none")
-        add_defines("REVENANT_GATEWAY", "REVENANT_SETUP_PHASES", "REVENANT_SYSTEM_IMAGE=\"" .. gateway.system .. "\"")
-        add_cflags(FLAGS, "-fno-strict-aliasing", {force = true})
-        add_mflags(FLAGS, "-fobjc-arc", {force = true})
-        for _, pattern in ipairs(gateway.files) do
-            add_files(path.join(SRC, gateway.folder, pattern))
+        set_values("backports.provides", gateway.installs)
+        add_defines("REVENANT_GATEWAY")
+        if gateway.waits then
+            add_defines("REVENANT_SYSTEM_IMAGE=\"" .. gateway.waits .. "\"")
         end
-        for _, file in ipairs(gateway.extra or {}) do
-            add_files(file)
-        end
-        if gateway.attach then
-            add_files(path.join(SRC, "attach.c"), path.join(SRC, "setup.c"))
-            add_shflags("-Wl,-rename_section,__DATA,__objc_catlist,__DATA,__port_catlist", {force = true})
-        end
-        add_deps("RevenantRelease")
-        for _, needed in ipairs(gateway.needs or {}) do
-            add_deps(needed .. "Gateway")
-        end
-        add_packages("apple-compat")
-        add_syslinks(table.unpack(gateway.links))
-        for _, framework in ipairs(gateway.frameworks) do
-            add_shflags("-Wl,-weak_framework," .. framework, {force = true})
-        end
-        set_values("gateway.install", GATEWAY_FOLDER .. "lib" .. gateway.name .. "Gateway.dylib")
-        add_shflags("-install_name", GATEWAY_FOLDER .. "lib" .. gateway.name .. "Gateway.dylib", "-Wl,-no_encryption", {force = true})
-        on_config(function (target)
-            local compat = target:pkg("apple-compat"):installdir()
-            for _, needed in ipairs(gateway.needs or {}) do
-                target:add("values", "revenant.platform", path.absolute(target:dep(needed .. "Gateway"):targetfile()))
-            end
-            target:add("includedirs", path.join(compat, "include"), path.join(compat, "share", "apple-compat", "process-wide"))
-        end)
-        before_link(function (target)
-            local exports = import("gateway_exports", {rootdir = path.join(os.scriptdir(), "tools"), anonymous = true})
-            target:add("shflags", "-Wl,-exported_symbols_list," .. exports.write(target, gateway.system), {force = true})
-        end)
+        add_shflags("-Wl,-dead_strip_dylibs", {force = true})
 end
 
-for _, gateway in ipairs(GATEWAYS) do
-    target(gateway.name .. "Umbrella")
+for _, owner in ipairs(backports_gateway_owners(GATEWAYS)) do
+    target(owner.name .. "Umbrella")
         add_rules("gateway.umbrella")
-        add_deps(gateway.name .. "Gateway", "RevenantRelease", {inherit = false})
-        set_values("gateway.replaces", gateway.system)
-        on_config(function (target)
-            local library = path.absolute(target:dep(gateway.name .. "Gateway"):targetfile())
-            target:data_add("linkdepfiles", library)
-            target:set("values", "revenant.platform", library)
-            target:set("values", "gateway.library", library)
-        end)
+        set_values("gateway.stands_for", owner.install)
+        set_values("gateway.in_ios_6", owner.in_ios_6)
+        set_values("gateway.moved_from", owner.moved_from)
+        for _, provider in ipairs(owner.providers) do
+            add_deps(provider .. "Gateway", {inherit = false})
+        end
 end

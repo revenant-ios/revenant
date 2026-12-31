@@ -3,6 +3,7 @@ local layout = import("revenant.apple.device_layout", {anonymous = true})
 local LABEL = "org.revenant.gateway"
 local APPLICATIONS = "/private/var/mobile/Applications"
 local SWIFT = "/usr/lib/swift"
+local UMBRELLAS = layout.lib(LABEL) .. "/umbrellas"
 local SYSTEM_VERSION = "/System/Library/CoreServices/SystemVersion.plist"
 
 local function libraries(target)
@@ -10,7 +11,8 @@ local function libraries(target)
     for _, dependency in ipairs(target:orderdeps()) do
         local installed = dependency:values("gateway.install")
         if installed then
-            table.insert(found, {target = dependency, installed = installed, replaces = dependency:values("gateway.replaces")})
+            table.insert(found, {target = dependency, installed = installed, replaces = dependency:values("gateway.in_ios_6") and dependency:values("gateway.stands_for"),
+                                 linked = dependency:values("gateway.stands_for") ~= nil})
         end
     end
     table.sort(found, function (a, b) return a.installed < b.installed end)
@@ -89,9 +91,13 @@ end
 function install(target)
     local root = target:installdir()
     for _, library in ipairs(libraries(target)) do
-        local destination = layout.within(root, library.installed)
-        os.mkdir(path.directory(destination))
-        os.vcp(library.target:targetfile(), destination)
+        local kept = library.linked and UMBRELLAS .. "/" .. library.target:filename() or library.installed
+        os.mkdir(path.directory(layout.within(root, kept)))
+        os.vcp(library.target:targetfile(), layout.within(root, kept))
+        if library.linked then
+            os.mkdir(path.directory(layout.within(root, library.installed)))
+            os.ln(kept, layout.within(root, library.installed))
+        end
     end
     local swift = layout.within(root, SWIFT)
     os.mkdir(swift)

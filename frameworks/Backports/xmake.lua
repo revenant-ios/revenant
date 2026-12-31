@@ -23,6 +23,7 @@ local STD_UNEXPORTED_WRITTEN = false
 
 includes("tools/library_list.lua")
 includes("tools/subset.lua")
+includes("tools/library_target.lua")
 local LIBRARIES, UNKNOWN_LIBRARY = backports_subset(backports_libraries(), SELECTED)
 if UNKNOWN_LIBRARY then
     backports_refuse(UNKNOWN_LIBRARY)
@@ -45,8 +46,6 @@ end
 if is_plat("iphoneos") then
     local skeleton_generated = false
 
-    local FLAGS = {"-Os", "-g0", "-Wall", "-Wno-unguarded-availability-new", "-Wno-unguarded-availability"}
-    local OBJC_FLAGS = table.join(FLAGS, {"-fobjc-arc", "-Werror=objc-missing-property-synthesis", "-fmacro-prefix-map=" .. ROOT .. "/="})
     local function open_gap(name, cause)
         before_build(function (target)
             local toolchain = target:toolchain("apple-ios")
@@ -143,28 +142,12 @@ if is_plat("iphoneos") then
 
     for _, library in ipairs(LIBRARIES) do
         target(library.name)
-            set_kind("shared")
+            backports_library_target(library, {suffix = "Backports", package = "org.revenant.backports"})
             set_values("revenant.library", "shared")
-            add_rules("revenant::apple-ios")
             if library.gap then
                 open_gap(table.unpack(library.gap))
             end
-            set_optimize("smallest")
-            set_symbols("none")
-            add_cflags(table.join(FLAGS, {"-fvisibility=hidden", "-fmacro-prefix-map=" .. ROOT .. "/="}))
-            add_mflags(OBJC_FLAGS)
-            add_mxxflags(table.join(OBJC_FLAGS, {"-fno-rtti", "-fvisibility-inlines-hidden"}))
-            if library.folder == "Vision" then
-                add_cxxflags("-std=c++20", "-fvisibility-inlines-hidden")
-            end
-            if library.name == "MLComputeBackports" then
-                add_files(path.join(SRC, "MLCompute", "ggml", "ggml-libcxx.cpp"))
-                add_cxxflags("-std=c++17", "-fno-exceptions", "-fno-rtti", "-fvisibility=hidden", "-fvisibility-inlines-hidden")
-            end
             on_load(function (target)
-                target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/lib" .. library.name .. ".dylib",
-                           "-Wl,-no_encryption", "-Wl,-rename_section,__DATA,__objc_catlist,__DATA,__port_catlist", {force = true})
-                target:add("defines", "REVENANT_WEBKIT_ENGINE_ROOT=\"" .. import("revenant.apple.device_layout", {anonymous = true}).lib("webkit-engine") .. "\"")
                 target:add("shflags", table.unpack(import("revenant.apple.backports_versions", {anonymous = true}).flags()))
                 target:add("shflags", "-Wl,-unexported_symbols_list," .. STD_UNEXPORTED, {force = true})
                 local reexports = import("reexports", {rootdir = TOOLS, anonymous = true}).of(library)
@@ -178,112 +161,12 @@ if is_plat("iphoneos") then
                 end
             end)
             after_build(function (target)
-                import("revenant.apple.backports_versions", {anonymous = true}).check(target:targetfile())
+                import("library_checks", {rootdir = TOOLS, anonymous = true}).backports(library, target:targetfile())
             end)
-            add_syslinks("objc")
-            if library.folder ~= "Vision" and (#os.files(path.join(SRC, library.folder, "*.mm")) > 0 or #os.files(path.join(SRC, library.folder, "*.cpp")) > 0) then
-                add_syslinks("c++")
-            end
-            add_files(table.join(os.files(path.join(SRC, library.folder, "*.m")), os.files(path.join(SRC, library.folder, "*.mm")),
-                                 os.files(path.join(SRC, library.folder, "*.cpp")), os.files(path.join(SRC, library.folder, "*.c")), {path.join(SRC, "attach.c"), path.join(SRC, "setup.c")}))
-            add_defines("REVENANT_SETUP_PHASES")
-            if library.name == "SecurityBackports" then
-                add_files(os.files(path.join(SRC, "Security", "SecureTransport", "*.m")))
-            end
-            if library.name == "VisionKitBackports" then
-                add_files(path.join(SRC, "Vision", "VNRectangleDetector.c"))
-                add_includedirs(path.join(SRC, "Vision"))
-            end
-            if library.name == "TLSBackports" or library.name == "UIKitBackports" then
-                after_build(function (target)
-                    local exported = os.iorunv("nm", {"-gU", target:targetfile()})
-                    for _, module in ipairs({"network_stub", "uti_stub"}) do
-                        for _, stub in ipairs(import(module, {rootdir = path.join(os.scriptdir(), "src", "Swift"), anonymous = true}).stub()) do
-                            if stub.library == library.name then
-                                for _, symbol in ipairs(stub.symbols) do
-                                    if not exported:find(" " .. symbol .. "\n", 1, true) then
-                                        raise("%s does not export %s, so the link stub generated from %s would not resolve it", target:targetfile(), symbol, module)
-                                    end
-                                end
-                                for _, class in ipairs(stub.objcClasses) do
-                                    if not exported:find(" _OBJC_CLASS_$_" .. class .. "\n", 1, true) then
-                                        raise("%s does not export the class %s, so the link stub generated from %s would not resolve it", target:targetfile(), class, module)
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end)
-            end
-            if library.name == "TLSBackports" then
-                after_build(function (target)
-                    local file = target:targetfile()
-                    for line in os.iorunv("nm", {"-gU", file}):gmatch("[^\n]+") do
-                        local name = line:match("(%S+)$") or ""
-                        if name:find("^__Z") or name:find("^___?cxa_") then
-                            raise("%s exports %s: the C++ runtime is linked into it hidden, so no runtime name may be exported", file, name)
-                        end
-                    end
-                    for line in os.iorunv("nm", {"-u", file}):gmatch("[^\n]+") do
-                        local name = line:match("(%S+)$") or ""
-                        if name:find("^__Z") or name:find("^___?cxa_") then
-                            raise("%s still imports %s from the C++ runtime; the hidden link should have resolved it", file, name)
-                        end
-                    end
-                    if os.iorunv("otool", {"-L", file}):find("libc++", 1, true) then
-                        raise("%s still depends on libc++, a second copy of the runtime beside the host's", file)
-                    end
-                end)
-            end
-            after_build(function (target)
-                for line in os.iorunv("nm", {"-gU", target:targetfile()}):gmatch("[^\n]+") do
-                    local name = line:match("(%S+)$") or ""
-                    if name:find("St3__1", 1, true) then
-                        raise("%s exports %s, a std::__1 symbol a Backports dylib must keep hidden", target:targetfile(), name)
-                    end
-                end
-            end)
-            if library.name == "PhotosBackports" then
-                after_build(function (target)
-                    local load = os.iorunv("otool", {"-l", target:targetfile()})
-                    if not load:find("LC_LOAD_WEAK_DYLIB%s+cmdsize %d+%s+name [^%s]*PhotosUI%.framework/PhotosUI") then
-                        raise("%s must weak-link PhotosUI, which an iOS 6 device does not have, so a strong link would stop the app from launching", target:targetfile())
-                    end
-                end)
-            end
-            if library.name == "SystemBackports" or library.name == "FoundationBackports" or library.name == "UIKitBackports" then
-                add_deps("RevenantRelease")
-            end
-            for _, name in ipairs(library.libraries) do
-                if name:endswith("Backports") then
-                    add_deps(name)
-                else
-                    add_syslinks(name)
-                end
-            end
-            for _, framework in ipairs(library.frameworks) do
-                add_shflags("-Wl,-weak_framework," .. framework, {force = true})
-            end
-            for _, name in ipairs(library.archives) do
-                if backports_is_target(name) then
-                    add_deps(name)
-                elseif library.name == "TLSBackports" and name == "boringssl" then
-                    add_packages(name, {links = {"ssl", "crypto"}})
-                else
-                    add_packages(name)
-                end
-            end
-            for _, name in ipairs(library.system) do
-                add_syslinks(name)
-            end
             on_config(function (target)
                 if not STD_UNEXPORTED_WRITTEN then
                     io.writefile(STD_UNEXPORTED, "*St3__1*\n")
                     STD_UNEXPORTED_WRITTEN = true
-                end
-                if library.name == "SystemBackports" then
-                    local compat = target:pkg("apple-compat"):installdir()
-                    target:add("includedirs", path.join(compat, "include"), path.join(compat, "share", "apple-compat", "process-wide"))
                 end
                 if not skeleton_generated then
                     local started = os.mclock()
@@ -310,27 +193,6 @@ if is_plat("iphoneos") then
                     end
                 end
             end)
-            if library.name == "TLSBackports" then
-                before_build(function (target)
-                    local boringssl = target:pkg("boringssl")
-                    if not boringssl then
-                        local names = {}
-                        for _, pkg in pairs(target:pkgs() or {}) do
-                            table.insert(names, tostring(pkg:name()))
-                        end
-                        raise("TLSBackports has no boringssl package attached (pkgs: %s, requires: %s)", table.concat(names, ","),
-                              table.concat(table.wrap(target:get("packages")), ","))
-                    end
-                    target:add("cflags", "-I" .. boringssl:installdir() .. "/include")
-                    local listed = path.join(boringssl:installdir(), "share", "revenant", "runtime-archives")
-                    if not os.isfile(listed) then
-                        raise("%s is missing: the BoringSSL package did not record the C++ runtime archives it needs", listed)
-                    end
-                    for archive in io.readfile(listed):gmatch("[^\n]+") do
-                        target:add("shflags", "-Wl,-load_hidden," .. archive, {force = true})
-                    end
-                end)
-            end
     end
 end
 

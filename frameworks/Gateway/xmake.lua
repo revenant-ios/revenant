@@ -4,7 +4,6 @@ end
 
 local SOURCES = path.join(os.scriptdir(), "src")
 local WARNINGS = {"-Wall", "-Wextra", "-Werror"}
-local LIBRARIES = {"System", "objc", "CoreFoundation", "Foundation", "UIKit"}
 
 local function host_program(name, files)
     target(name)
@@ -18,12 +17,13 @@ local function host_program(name, files)
         add_files(files)
 end
 
-if is_plat("iphoneos") then
+if is_plat("iphoneos") and backports_gateway_targets then
     rule("gateway.umbrella")
         add_deps("revenant::apple-ios")
         on_load(function (target)
             local name = target:name():gsub("Umbrella$", "")
-            local installed = "/usr/lib/revenant/" .. name
+            local stands_for = target:values("gateway.stands_for")
+            local installed = target:values("gateway.in_ios_6") and "/usr/lib/revenant/" .. name or stands_for
             target:set("kind", "shared")
             target:set("default", false)
             target:set("filename", name)
@@ -32,19 +32,15 @@ if is_plat("iphoneos") then
             target:set("values", "gateway.install", installed)
             target:add("shflags", "-install_name", installed, "-Wl,-no_encryption", {force = true})
         end)
+        on_config(function (target)
+            for _, name in ipairs(table.wrap(target:get("deps"))) do
+                target:add("values", "gateway.library", path.absolute(target:dep(name):targetfile()))
+            end
+            target:data_add("linkdepfiles", table.unpack(table.wrap(target:values("gateway.library"))))
+            target:set("values", "revenant.platform", table.wrap(target:values("gateway.library")))
+        end)
         before_link(function (target)
-            local stub = path.join(target:toolchain("apple-ios"):config("sdkdir"), (target:values("gateway.replaces"):gsub("%.dylib$", "")) .. ".tbd")
-            local text = io.readfile(stub)
-            for _, version in ipairs({"current", "compatibility"}) do
-                target:add("shflags", "-Wl,-" .. version .. "_version," .. (text:match("\n" .. version .. "%-version:%s*([%d.]+)") or "1.0"), {force = true})
-            end
-            local reexported = {stub, target:values("gateway.library")}
-            if target:values("gateway.precedes") then
-                reexported = {target:values("gateway.library"), stub}
-            end
-            for _, library in ipairs(reexported) do
-                target:add("shflags", "-Wl,-reexport_library," .. library, {force = true})
-            end
+            import("umbrella", {rootdir = path.join(os.scriptdir(), "tools"), anonymous = true}).flags(target)
         end)
     rule_end()
 
@@ -68,10 +64,9 @@ if is_plat("iphoneos") then
         add_cflags(WARNINGS)
         add_files("src/retarget.c", "src/watch.c", "src/support.c")
         add_frameworks("CoreFoundation")
-        for _, name in ipairs(LIBRARIES) do
-            add_deps(name .. "Gateway", name .. "Umbrella", {inherit = false})
+        for _, name in ipairs(table.join(backports_gateway_targets(), "c++Umbrella")) do
+            add_deps(name, {inherit = false})
         end
-        add_deps("c++Umbrella", {inherit = false})
         add_packages("swift-runtime", "libcxx")
         add_ldflags("-Wl,-dead_strip_dylibs", {force = true})
         set_values("revenant.depends", "swift-runtime", "libcxx")
@@ -89,7 +84,8 @@ if is_plat("iphoneos") then
     target("c++Umbrella")
         add_rules("gateway.umbrella")
         add_packages("libcxx")
-        set_values("gateway.replaces", "/usr/lib/libc++.1.dylib")
+        set_values("gateway.stands_for", "/usr/lib/libc++.1.dylib")
+        set_values("gateway.in_ios_6", true)
         set_values("gateway.precedes", true)
         on_config(function (target)
             local package = import("package", {rootdir = path.join(os.scriptdir(), "tools"), anonymous = true})
@@ -103,7 +99,7 @@ host_program("retarget-host", {"src/retarget.c", "src/watch.c", "src/support.c"}
     add_frameworks("CoreFoundation")
 target_end()
 
-if is_plat("iphoneos") and get_config("tests") == "device" then
+if is_plat("iphoneos") and backports_gateway_targets and get_config("tests") == "device" then
     add_requires("revenant@emulator-guest", {alias = "emulator-guest"})
     add_requires("toolchain@emulator", {alias = "emulator"})
 
@@ -123,13 +119,14 @@ if is_plat("iphoneos") and get_config("tests") == "device" then
         set_group("device")
         add_deps("reexport-host", "retarget-host")
         add_deps("revenant-retarget", "GatewaySwiftProbe", {inherit = false})
-        for _, name in ipairs(LIBRARIES) do
-            add_deps(name .. "Gateway", name .. "Umbrella", {inherit = false})
+        for _, name in ipairs(backports_gateway_targets()) do
+            add_deps(name, {inherit = false})
         end
         add_packages("emulator-guest", "emulator", "ld64", "ldid")
         add_tests("edited")
         add_tests("untouched")
         add_tests("installed")
+        add_tests("frameworks")
         add_tests("swift")
         on_test(function (target, opt)
             local check = import("boot_test", {rootdir = path.join(os.scriptdir(), "tests"), anonymous = true})
@@ -146,6 +143,17 @@ if not is_plat("iphoneos") then
         add_tests("system_apps")
         on_test(function (target)
             return import("retarget_test", {rootdir = path.join(os.scriptdir(), "tests"), anonymous = true}).passes(target)
+        end)
+    target_end()
+
+    target("gateway_owners")
+        set_kind("phony")
+        set_default(false)
+        for _, release in ipairs({"6.0", "6.1.3"}) do
+            add_tests(release)
+        end
+        on_test(function (target, opt)
+            return import("owners_test", {rootdir = path.join(os.scriptdir(), "tests"), anonymous = true}).passes(target, path.filename(opt.name))
         end)
     target_end()
 
