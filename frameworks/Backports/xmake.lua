@@ -320,7 +320,7 @@ else
                                   library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
                                   facts_folder = "facts_folder_test.lua", missing_report = "missing_report_test.lua",
                                   constant_values = "constant_values_test.lua", data_classes = "data_classes_test.lua",
-                                  photos_adjustment = "photos_adjustment_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua",
+                                  photos_adjustment = "photos_adjustment_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua", networkextension_vpn = "networkextension_vpn_test.lua",
                                   photos_content_editing_output = "photos_content_editing_output_test.lua"})
 end
 
