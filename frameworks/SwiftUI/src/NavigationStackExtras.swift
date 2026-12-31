@@ -121,7 +121,8 @@ public struct ColorPicker<Label: View>: View {
             HStack {
                 label
                 Spacer()
-                Rectangle().fill(selection.wrappedValue).frame(width: 40, height: 22)
+                _ButtonBody(shape: RoundedRectangle(cornerRadius: 6), colors: [selection.wrappedValue, selection.wrappedValue], edge: Color(white: 0.45), gloss: true)
+                    .frame(width: 44, height: 27)
             }
             channel("R", index: 0)
             channel("G", index: 1)

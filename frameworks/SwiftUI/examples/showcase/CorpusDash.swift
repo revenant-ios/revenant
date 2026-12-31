@@ -19,9 +19,10 @@ struct RingView: View {
     var progress: Double
     var body: some View {
         ZStack {
-            Circle().stroke(Color.gray.opacity(0.3), lineWidth: 10)
+            Circle().stroke(Color(white: 0.6), lineWidth: 12)
+            Circle().stroke(LinearGradient(colors: [Color(white: 0.78), Color(white: 0.97)], startPoint: .top, endPoint: .bottom), lineWidth: 10)
             Circle().trim(from: 0, to: progress)
-                .stroke(AngularGradient(gradient: Gradient(colors: [.blue, .purple]), center: .center),
+                .stroke(AngularGradient(gradient: Gradient(colors: [Color(red: 0.45, green: 0.68, blue: 0.96), Color(red: 0.10, green: 0.36, blue: 0.82)]), center: .center),
                         style: StrokeStyle(lineWidth: 10, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.easeInOut(duration: 0.6), value: progress)
@@ -59,9 +60,10 @@ struct DashboardView: View {
                     Button("Advance") { withAnimation { progress = min(1, progress + 0.1) } }
                         .buttonStyle(.borderedProminent)
                     GeometryReader { proxy in
-                        Capsule().fill(Color.green).frame(width: proxy.size.width * progress, height: 8)
+                        Glossy(shape: Capsule(), top: Color(red: 0.62, green: 0.86, blue: 0.36), bottom: Color(red: 0.30, green: 0.62, blue: 0.12))
+                            .frame(width: proxy.size.width * progress, height: 12)
                     }
-                    .frame(height: 8)
+                    .frame(height: 12)
                     Text("Hold")
                         .scaleEffect(pressing ? 1.2 : 1)
                         .gesture(LongPressGesture(minimumDuration: 0.3).updating($pressing) { value, state, _ in state = value })

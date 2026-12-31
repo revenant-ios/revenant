@@ -276,6 +276,31 @@ struct PickersCase: View {
     }
 }
 
+struct NewerControlsCase: View {
+    @State var tint = Color(red: 0.8, green: 0.3, blue: 0.2)
+    @State var open = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            GroupBox("Storage") {
+                HStack(spacing: 14) {
+                    Gauge(value: 0.7) { Text("GB") } currentValueLabel: { Text("70") }.gaugeStyle(.accessoryCircular)
+                    Gauge(value: 0.4) { Text("Music") }
+                }
+            }
+            DisclosureGroup("Details", isExpanded: $open) { Text("Shown when open").font(.footnote).foregroundColor(.gray) }
+            HStack(spacing: 8) {
+                Toggle("On", isOn: .constant(true)).toggleStyle(.button)
+                Toggle("Off", isOn: .constant(false)).toggleStyle(.button)
+                Button("Plain") {}.buttonStyle(.bordered)
+                Button("Go") {}.buttonStyle(.borderedProminent)
+            }
+            ColorPicker("Colour", selection: $tint)
+            Menu("Menu") { Button("One") {} }
+        }
+        .padding(10)
+    }
+}
+
 struct ProgressCase: View {
     var body: some View {
         VStack(spacing: 12) {
@@ -499,6 +524,7 @@ func snapshotCases() -> [SnapshotCase] {
         SnapshotCase(name: "split", width: 320, height: 300, view: SplitCase(), inWindow: true, action: { $0.selectRow(1) }),
         SnapshotCase(name: "pickers", width: 320, height: 300, view: PickersCase(), inWindow: true),
         SnapshotCase(name: "progress", width: 320, height: 200, view: ProgressCase()),
+        SnapshotCase(name: "newer-controls", width: 320, height: 460, view: NewerControlsCase()),
         SnapshotCase(name: "calendar", width: 320, height: 300, view: CalendarCase()),
         SnapshotCase(name: "date-picker-styles", width: 320, height: 780, view: DatePickerStyleCase()),
         SnapshotCase(name: "suggestions", width: 320, height: 300, view: SuggestionsCase(model: suggesting), inWindow: true,
