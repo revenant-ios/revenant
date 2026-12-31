@@ -213,7 +213,7 @@ repository, so its check is that the armv7 UIKit library still builds and links.
 - Fields, built: radial and linear gravity, spring, electric, vortex and custom, with their falloff, minimum radius,
   strength, direction, region, enabled, exclusive, category and body field masks, and charge. The formulas and the
   checks are in the Fields section below.
-- Fields, not built (reported once, no effect): drag, magnetic, velocity (vector and texture), noise and turbulence. Their
+- Fields, not built (reported once, no effect): drag, magnetic, velocity by texture, noise and turbulence. Their
   measurements are in the Fields section; none of them matches the framework within the tolerance yet.
 - Mass changes: the inertia scales with the mass in the backport; the framework's inertia change is not measured.
 - Bodies that are not in a scene: forces, torques and impulses on them are not queued; an impulse changes the stored
@@ -236,6 +236,7 @@ Sample (the value `sampleFieldsAt:` returns, in points; the default falloff is s
 - vortex (0): the same magnitude, perpendicular to the radius.
 - linear (0): strength times (150 / d)^falloff times the direction vector, unnormalised; the direction is (0, −2) in the test.
 - custom: the block's value (not scaled).
+- velocity (vector): the sample is zero; the body rule is below.
 - The distance d is at least minimumRadius (default 0.005). A region is a limit: outside it the sample is zero. A disabled
   field gives zero. An exclusive field in range replaces the other fields in range; identical fields add.
 
@@ -246,17 +247,41 @@ mass. A field acts on a body when the field's categoryBitMask and the body's fie
 evaluated at each substep at the body's current position. Checked: a body at (250, 200) with a radial field of strength 1
 moves like the sample predicts; the electric body agrees within the tolerance; the region test passes for inside and outside.
 
+Velocity (vector), built. Inside its region, at each substep, a body's velocity is set to 150 times the direction vector
+(points per second); outside the region the velocity is left alone, so the body keeps its speed and Box2D damping still
+applies. Measured on the framework: strength (0, −1, 10⁻⁶, 0.01, 0.5, 1, 2), falloff (0, 1, 2), the body's mass (0.0140 and
+0.0559 kg) and its position near the origin make no difference. A body in a region of radius 100 with linear damping 0.1
+and a (50, 0) field reaches 7450.18 points per second after the test's ticks (the backport agrees within the tolerance,
+and so does the outside body). A (0, 2) velocity field without a region gives 300 points per second in the y direction
+for a body of mass 4. Two velocity fields acting on one body are summed; that combination is not measured. The
+velocity field's category mask is treated like the other kinds'; that is not measured either.
+
 Not built, and what is measured. Each is reported once and has no effect.
 - Drag: the speed loss per tick grows with the speed and is smaller for the heavier body (at 100 points per second, a
   10-point circle goes to 45.8, 31.9, 24.7, 20.3, 17.3 and 15.1 after one to six ticks; the 20-point body (four times the
   mass) goes to 82.0, 69.7, 60.7, 53.8, 48.3 and 43.9). A quadratic law a = −K·v·|v|/m with exponent 1.98 to 2.00 fits both
-  masses to 0.2 points per second over six ticks. That is outside the tolerance, so the law is not built.
-- Magnetic: needs a charged body. The velocity turns and its magnitude grows by about 10% per tick (charge 1, speed 100:
-  120.9, 133.2, 146.7, 161.8 points per second over four ticks). The discretisation is not yet modelled.
-- Velocity (vector and texture): a body at rest reaches the field velocity (50 metres per second, 7500 points per second) in
-  one tick, for strength 0.5 and 1 alike; the strength dependence at small values is not yet measured.
-- Noise and turbulence: random. The turbulence sample is zero at animation speed 0; the noise values depend on position and
-  are not reproducible between fields yet.
+  masses to 0.2 points per second over six ticks. That is outside the tolerance, so the law is not built. The first tick
+  drops more than the later ticks, and the order of damping and gravity changes the sequence; the drop is not from the
+  attach, since a warm-up gives the same sequence. Area does not matter: density 4 at radius 10 equals density 1 at radius
+  20. The fitted constant has no stated origin, so none is used.
+- Magnetic: charge has no effect in the measurements. Charge 0 gives no force; charges −1, 0.5, 1, 2 and 10 give the same
+  speeds. The growth per tick is about 1.10 at speed 50, 100 and 200 alike, and with strength 2 about 1.40. A four-times
+  mass gives 1.006 per tick, and the growth depends on the position: at (200, 200) it is 1.100 per tick, at (250, 200)
+  1.078, and at (50, 50) it is irregular (2.6, 2.8, 2.8, 1.9). Falloff 0 gives 1.356 per tick, falloff 1 gives 1.10 and
+  falloff 2 gives 1.028. The hypothesis of a force perpendicular to the velocity, integrated explicitly, gives a per-tick
+  growth that depends on the charge through ω = qB/m; the measured growth does not change with the charge, so that
+  hypothesis is not the rule, and the rule is not built.
+- Velocity by texture: the texture-to-velocity mapping is not measured.
+- Noise and turbulence. Measured on the framework with 400 sample points over the scene, at smoothness 0.5 and strength 1:
+  the mean is near zero (0.024 and 0.006 per component), the per-component rms is about 0.5, and the largest component is
+  about 2; the magnitude scales exactly with the strength (rms 0.266, 0.532 and 1.064 at strength 0.5, 1 and 2).
+  Smoothness controls roughness: the rms difference between points 1 point apart is 0.21 at smoothness 0.1, 0.046 at 0.5
+  and 0.007 at 1.0. The noise is constant in time at animation speed 0, and changes at animation speed 1 only when the scene
+  has a body (the physics world steps; with no body the value does not move). The body response is not established: a body of default mass at the sample point (0.61,
+  0.74) gains 84 points per second in one tick, which is far from the 2.5 times the sample that the gravity-type rule
+  would give, and it is not proportional to the mass (25.8 at mass 0.056) or the strength (116 at strength 2). Turbulence
+  has no sample at speed 0 and gives a velocity change of 0.035 at 50 points per second, 0.15 at 100 and 0.72 at 200,
+  which is close to the square of the speed; its direction is not established. Noise and turbulence stay unbuilt.
 
 ### Timing on the iPhone 4S (iOS 6.1.3)
 
