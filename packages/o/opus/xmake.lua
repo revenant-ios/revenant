@@ -9,6 +9,7 @@ package("opus")
 
     add_urls("https://downloads.xiph.org/releases/opus/opus-$(version).tar.gz")
     add_versions("1.5.1", "b84610959b8d417b611aa12a22565e0a3732097c6389d19098d844543e340f85")
+    add_deps("cmake", "ninja", {kind = "binary"})
     add_links("opus")
 
     on_install("iphoneos", function (package)
