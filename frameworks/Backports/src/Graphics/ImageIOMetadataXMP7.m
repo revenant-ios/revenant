@@ -532,9 +532,23 @@ static BOOL RevenantXMPHasTag(CFArrayRef tags, CFTypeRef tag)
     return NO;
 }
 
-CFTypeRef RevenantMetadataParseXMP(NSData *data)
+static NSData *RevenantXMPDocument(NSData *packet)
+{
+    NSString *text = [[NSString alloc] initWithData:packet encoding:NSUTF8StringEncoding];
+    if (!text)
+        return packet;
+    NSRange start = [text rangeOfString:@"<x:xmpmeta"];
+    NSRange end = [text rangeOfString:@"</x:xmpmeta>"];
+    if (start.location == NSNotFound || end.location == NSNotFound || end.location < start.location)
+        return packet;
+    NSString *document = [text substringWithRange:NSMakeRange(start.location, NSMaxRange(end) - start.location)];
+    return [document dataUsingEncoding:NSUTF8StringEncoding];
+}
+
+CFTypeRef RevenantMetadataParseXMP(NSData *packet)
 {
     RevenantXMPParser *parser = [[RevenantXMPParser alloc] init];
+    NSData *data = RevenantXMPDocument(packet);
     NSXMLParser *xml = [[NSXMLParser alloc] initWithData:data];
     xml.shouldProcessNamespaces = YES;
     xml.shouldReportNamespacePrefixes = YES;

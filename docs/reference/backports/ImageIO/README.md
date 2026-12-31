@@ -82,6 +82,9 @@ compared line by line. The exact bytes of a one-tag packet are compared as well.
   documents. Its semantics are the merge semantics: the source's other properties stay. macOS's default (replace the
   metadata) is not implemented, and a copy also gets `ColorSpace = 1` from `AddImageFromSource`, which macOS's copy does
   not add (the test asserts exactly that line). The function returns true; iOS 6's call returns no status.
+  On the iOS 6.1.3 emulator the copy is not lossless: `AddImageFromSource` re-encodes the JPEG, so its decoded pixels differ
+  from the source's. The runtime case `imageio_metadata` records that. iOS 6 offers no way to copy the source bytes, so a
+  lossless copy is not available to the backport.
 - XMP-only tags (for example `xmp:Rating` and `dc:subject`) are not written by either function. The destination's output
   type and byte sink are not visible through the public API, so the XMP packet cannot be inserted into the bytes the
   destination writes, and iOS 6 has no XMP writer.
@@ -95,10 +98,22 @@ compared line by line. The exact bytes of a one-tag packet are compared as well.
 - `CGImageDestinationAddAuxiliaryDataInfo` (iOS 11): auxiliary data cannot be written without the destination's bytes,
   for the reason above.
 
+## Measured on the iOS 6.1.3 emulator
+
+Runtime case `frameworks/Backports/tests/runtime/cases/imageio_metadata.m` runs on the emulator (armv7, firmware 6.1.3):
+
+- The XMP packet of a JPEG written by macOS parses on iOS 6 with `CGImageMetadataCreateFromXMPData`, and `xmp:Rating`
+  reads back. The packet has an xpacket wrapper and trailing padding; `NSXMLParser` rejects the padding as extra content,
+  so the parser takes the `x:xmpmeta` element only, which the XMP packet format defines as the document.
+- The EXIF GPS latitude, latitude reference, longitude reference, DateTimeOriginal and TIFF Make and Model of that JPEG
+  read back through `CGImageSourceCopyPropertiesAtIndex`.
+- `CGImageDestinationAddImageAndMetadata` writes a JPEG whose TIFF Model reads back; `CGImageDestinationCopyImageSource`
+  with the merge option keeps the source's Make and takes the new Model. The copy is re-encoded (see above).
+- A JPEG with a depth map opens on iOS 6 and its primary image decodes; `CGImageSourceCopyAuxiliaryDataInfoAtIndex` returns
+  NULL there. iOS 6 cannot read the depth part, so the NULL answer stays and the backport does not parse JPEG auxiliary images.
+
 ## Only a device can check
 
-- The parse of a real photo's XMP packet (the file's own packet with its xpacket and padding) on iOS 6, which the host
-  does not have.
-- `NSXMLParser` on iOS 6 with namespace processing: the host runs the same Foundation class, but iOS 6's copy is not measured.
+- Whether the emulator's iOS 6 behaves as a phone's does for these calls; the runtime case is the emulator's answer.
 - The bridge table and the renames are measured on macOS. The iOS 6 framework has no such table to compare against, so
   the values are macOS's, as the constant values are.
