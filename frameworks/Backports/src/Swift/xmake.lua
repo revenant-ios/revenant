@@ -152,13 +152,14 @@ swift_target("MusicKit", "static")
     on_load(function (target)
         target:add("files", path.join(SRC, "MusicKit", "*.swift"))
         target:add("files", path.join(SRC, "MusicKit", "RevenantC.c"))
+        target:add("files", path.join(SRC, "CloudKit", "webauth", "RevenantCKWebAuth.c"))
+        target:add("includedirs", path.join(SRC, "CloudKit", "webauth"))
         target:add("includedirs", path.join(SRC, "MusicKit", "include"), {public = true})
         target:add("cflags", "-Os", "-fvisibility=hidden")
     end)
     on_config(function (target)
         add_flags(target, {"-import-objc-header", path.join(SRC, "MusicKit", "include", "MusicKitC.h"), "-I", path.join(SRC, "MusicKit", "include")})
     end)
-    open_gap("MusicKit", "Catalog.swift uses URLComponents, which needs iOS 7, and URLQueryItem, which needs iOS 8")
     target_end()
 
 swift_target("SwiftData", "static")
@@ -175,11 +176,11 @@ end
 
 local FOUNDATION_LINKS = {"swiftDarwin", "swiftObjectiveC", "swiftDispatch", "swiftCoreFoundation", "swiftCoreGraphics", "swiftFoundation"}
 
-swift_overlay("swiftRealityFoundation", "RealityFoundation", {concurrency = true, scenekit = true, minimum = "8.0",
+swift_overlay("swiftRealityFoundation", "RealityFoundation", {concurrency = true, scenekit = true, stub = "scenekit_stub",
     frameworks = {"Foundation", "CoreFoundation", "QuartzCore", "SceneKit"},
     links = table.join(FOUNDATION_LINKS, {"swiftQuartzCore"})})
 
-swift_overlay("swiftRealityKit", "RealityKit", {concurrency = true, scenekit = true, minimum = "8.0", deps = {"swiftRealityFoundation"},
+swift_overlay("swiftRealityKit", "RealityKit", {concurrency = true, scenekit = true, stub = "scenekit_stub", deps = {"swiftRealityFoundation"},
     frameworks = {"Foundation", "CoreFoundation", "QuartzCore", "SceneKit", "UIKit"},
     links = table.join(FOUNDATION_LINKS, {"swiftQuartzCore"})})
 

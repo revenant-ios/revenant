@@ -7,8 +7,6 @@ package("musickit")
 
 
     on_load("iphoneos", function (package)
-        local deployment = import("@addon.toolchain.revenant.apple.architectures", {anonymous = true}).package_deployment(package)
-        raise("musickit is not yet backported to iOS %s: Catalog.swift uses URLComponents, which needs iOS 7, and URLQueryItem, which needs iOS 8; see the open gaps in frameworks/Backports/README.md", deployment)
         package:add("deps", "revenant@swift-runtime", {alias = "swift-runtime"})
         package:add("deps", "revenant@micro-ecc", {alias = "micro-ecc"})
         package:add("links", "MusicKit")

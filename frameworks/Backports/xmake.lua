@@ -350,7 +350,7 @@ if not is_plat("iphoneos") and has_config("air2es") then
 end
 
 if path.absolute(os.projectdir()) == ROOT then
-    emulate_cases("backports", path.join(os.scriptdir(), "tests", "emulate"), {"baseline", "tlsprobe", "networktls"})
+    emulate_cases("backports", path.join(os.scriptdir(), "tests", "emulate"), {"baseline", "tlsprobe", "networktls", "swiftmodules"})
 end
 
 option("backports_libs", {type = "string", default = "", showmenu = true,

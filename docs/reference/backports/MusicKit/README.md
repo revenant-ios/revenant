@@ -1,8 +1,9 @@
 # MusicKit for a legacy Apple platform
 
 A module named `MusicKit`, for `armv7-apple-ios6.1.3`, so that a program written against MusicKit 26 compiles and runs on a device
-this port serves. It does not build: `revenant@musickit` refuses on load, because `Catalog.swift` uses `URLComponents`, which
-the iOS 6 SDK declares for iOS 7, and `URLQueryItem`, which needs iOS 8.
+this port serves. It builds for armv7 iOS 6; no program has run with it there yet. Its catalogue does not have Apple's interface
+([#419](https://github.com/revenant-ios/revenant/issues/419)): the requests take the names of the types as strings, and the initialisers
+differ.
 
 ## What it is
 
@@ -19,7 +20,7 @@ The declarations are transcribed from `MusicKit.swiftinterface` of the 16.4 SDK.
 | `MusicItem` | what every catalogue item has: its identifier, and nothing else |
 | `MusicAuthorization.currentStatus` | `.notDetermined` |
 | `MusicAuthorization.request()` | `.denied` |
-| the catalogue types, the requests, the responses | carried in `Catalog.swift`; not built at this release (see above) |
+| the catalogue types, the requests, the responses | carried in `Catalog.swift` |
 
 `MusicAuthorization` is answered as a device with no Apple Music at all, which is every device this port runs on: no Music app, no
 Apple Music account, and no way to grant one. A request therefore answers `.denied`. The call neither fails nor blocks. The
@@ -46,7 +47,7 @@ a client asks for before it uses any of it, and the catalogue in `Catalog.swift`
 ## The catalogue
 
 `Catalog.swift` carries the requests and the types, against the documented Apple Music API. Each URL is composed with `URLComponents` and
-`URLQueryItem`, which is the refusal named at the top, so no install builds these files.
+`URLQueryItem`, which the Foundation library of the backports provides.
 
 | | the path this sends |
 | --- | --- |
