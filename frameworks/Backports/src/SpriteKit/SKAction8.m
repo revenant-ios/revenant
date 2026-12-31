@@ -541,6 +541,71 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
     return [self revenantUnbuiltNamed:@"changeMassTo:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
 }
 
++ (instancetype)changeVolumeTo:(float)volume duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"changeVolumeTo:duration:" text:@"audio output is not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)changeVolumeBy:(float)volume duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"changeVolumeBy:duration:" text:@"audio output is not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)changePlaybackRateTo:(float)rate duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"changePlaybackRateTo:duration:" text:@"audio output is not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)changePlaybackRateBy:(float)rate duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"changePlaybackRateBy:duration:" text:@"audio output is not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)changeMassBy:(float)mass duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"changeMassBy:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)changeChargeTo:(float)charge duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"changeChargeTo:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)changeChargeBy:(float)charge duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"changeChargeBy:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)falloffTo:(float)falloff duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"falloffTo:duration:" text:@"physics fields are not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)falloffBy:(float)falloff duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"falloffBy:duration:" text:@"physics fields are not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)strengthTo:(float)strength duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"strengthTo:duration:" text:@"physics fields are not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)strengthBy:(float)strength duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"strengthBy:duration:" text:@"physics fields are not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)reachTo:(CGPoint)position rootNode:(SKNode *)root velocity:(CGFloat)velocity
+{
+    return [self revenantUnbuiltNamed:@"reachTo:rootNode:velocity:" text:@"reach constraints are not solved in the backport, so the action does nothing"];
+}
+
++ (instancetype)reachToNode:(SKNode *)node rootNode:(SKNode *)root velocity:(CGFloat)velocity
+{
+    return [self revenantUnbuiltNamed:@"reachToNode:rootNode:velocity:" text:@"reach constraints are not solved in the backport, so the action does nothing"];
+}
+
 + (instancetype)play
 {
     return [self revenantUnbuiltNamed:@"play" text:@"audio output is not built in the backport, so the action does nothing"];
