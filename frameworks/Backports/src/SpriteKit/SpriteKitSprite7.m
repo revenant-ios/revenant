@@ -32,7 +32,17 @@ static RevenantSKColor *RevenantSKTextureDefaultColor(void)
 @synthesize colorBlendFactor = _colorBlendFactor;
 @synthesize blendMode = _blendMode;
 @synthesize anchorPoint = _anchorPoint;
-@synthesize size = _size;
+- (CGSize)size
+{
+    return CGSizeMake(_size.width * self.xScale, _size.height * self.yScale);
+}
+
+- (void)setSize:(CGSize)size
+{
+    CGFloat xScale = self.xScale != 0 ? self.xScale : 1;
+    CGFloat yScale = self.yScale != 0 ? self.yScale : 1;
+    _size = CGSizeMake(size.width / xScale, size.height / yScale);
+}
 @synthesize centerRect = _centerRect;
 
 + (instancetype)spriteNodeWithColor:(RevenantSKColor *)color size:(CGSize)size

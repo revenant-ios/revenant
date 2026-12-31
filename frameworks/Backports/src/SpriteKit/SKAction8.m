@@ -169,6 +169,7 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
     SKTexture *_texture;
     BOOL _resizes;
     NSString *_unbuiltText;
+    NSString *_childName;
 }
 
 - (instancetype)init
@@ -630,8 +631,46 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
 
 + (instancetype)speedBy:(CGFloat)speed duration:(NSTimeInterval)sec
 {
-    RevenantSKChannelSpec specs[1] = {revenant_spec(RevenantSKChannelSpeed, RevenantSKChannelModeRelative, speed)};
+    RevenantSKChannelSpec specs[1] = {revenant_spec(RevenantSKChannelSpeed, RevenantSKChannelModeMultiplicative, speed)};
     return revenant_leaf(sec, specs, 1);
+}
+
++ (instancetype)scaleToSize:(CGSize)size duration:(NSTimeInterval)sec
+{
+    RevenantSKChannelSpec specs[2] = {
+        revenant_spec(RevenantSKChannelScaleX, RevenantSKChannelModeToSize, size.width),
+        revenant_spec(RevenantSKChannelScaleY, RevenantSKChannelModeToSize, size.height),
+    };
+    return revenant_leaf(sec, specs, 2);
+}
+
++ (instancetype)followPath:(CGPathRef)path duration:(NSTimeInterval)sec
+{
+    return [self followPath:path asOffset:YES orientToPath:YES duration:sec];
+}
+
++ (instancetype)runAction:(SKAction *)action onChildWithName:(NSString *)name
+{
+    SKAction *wrapper = [[SKAction alloc] init];
+    wrapper->_kind = RevenantSKActionKindRunOnChild;
+    wrapper->_childName = [name copy];
+    wrapper->_children = @[action];
+    return wrapper;
+}
+
++ (instancetype)warpTo:(id)warp duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"warpTo:duration:" text:@"warp geometry is not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)stereoPanTo:(float)pan duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"stereoPanTo:duration:" text:@"stereo audio is not built in the backport, so the action does nothing"];
+}
+
++ (instancetype)stereoPanBy:(float)pan duration:(NSTimeInterval)sec
+{
+    return [self revenantUnbuiltNamed:@"stereoPanBy:duration:" text:@"stereo audio is not built in the backport, so the action does nothing"];
 }
 
 + (instancetype)speedTo:(CGFloat)speed duration:(NSTimeInterval)sec
@@ -683,6 +722,7 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
         case RevenantSKActionKindRemove:
         case RevenantSKActionKindTexture:
         case RevenantSKActionKindUnbuilt:
+        case RevenantSKActionKindRunOnChild:
             return YES;
         case RevenantSKActionKindChannels:
         case RevenantSKActionKindWait:
@@ -720,6 +760,13 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
         case RevenantSKActionKindUnbuilt:
             revenant_say_once_for(_unbuiltText, _unbuiltText);
             break;
+        case RevenantSKActionKindRunOnChild: {
+            SKNode *child = [node childNodeWithName:_childName];
+            if (child) {
+                RevenantSKRunAction(child, _children.firstObject, nil, nil);
+            }
+            break;
+        }
         default:
             break;
     }
@@ -1069,6 +1116,13 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
             case RevenantSKChannelModeMultiplicative:
                 _target[index] = current * spec.value;
                 break;
+            case RevenantSKChannelModeToSize: {
+                SKSpriteNode *sprite = [node isKindOfClass:[SKSpriteNode class]] ? (SKSpriteNode *)node : nil;
+                CGFloat size = sprite ? (spec.channel == RevenantSKChannelScaleX ? sprite.size.width : sprite.size.height) : 0;
+                CGFloat base = current != 0 ? size / current : 0;
+                _target[index] = base != 0 ? spec.value / base : current;
+                break;
+            }
         }
     }
 }

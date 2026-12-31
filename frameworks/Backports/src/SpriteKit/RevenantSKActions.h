@@ -19,6 +19,7 @@ typedef NS_ENUM(NSInteger, RevenantSKActionKind) {
     RevenantSKActionKindAnimate,
     RevenantSKActionKindTexture,
     RevenantSKActionKindUnbuilt,
+    RevenantSKActionKindRunOnChild,
 };
 
 typedef NS_ENUM(NSInteger, RevenantSKChannel) {
@@ -43,6 +44,7 @@ typedef NS_ENUM(NSInteger, RevenantSKChannelMode) {
     RevenantSKChannelModeRelative,
     RevenantSKChannelModeMultiplicative,
     RevenantSKChannelModeAbsoluteShortestArc,
+    RevenantSKChannelModeToSize,
 };
 
 typedef struct {

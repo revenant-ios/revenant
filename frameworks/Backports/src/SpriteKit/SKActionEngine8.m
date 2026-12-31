@@ -9,6 +9,7 @@
 
 static char RevenantSKNodeStateKey;
 static BOOL revenant_stepping = NO;
+static NSTimeInterval revenant_now = 0;
 
 @interface RevenantSKNodeState : NSObject
 @property (nonatomic, weak) SKNode *node;
@@ -57,7 +58,8 @@ static void revenant_register(RevenantSKNodeState *state)
         return;
     }
     state.registered = YES;
-    state.hasLastTime = NO;
+    state.hasLastTime = revenant_stepping;
+    state.lastTime = revenant_now;
     if (!state.inRegistry) {
         state.inRegistry = YES;
         [revenant_registry() addObject:state];
@@ -254,6 +256,7 @@ void RevenantSKStepActions(SKScene *scene, NSTimeInterval now)
     }
     NSMutableArray<RevenantSKNodeState *> *registry = revenant_registry();
     revenant_stepping = YES;
+    revenant_now = now;
     NSUInteger count = registry.count;
     for (NSUInteger index = 0; index < count && index < registry.count; index++) {
         RevenantSKNodeState *state = registry[index];
