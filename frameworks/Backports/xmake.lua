@@ -207,7 +207,7 @@ if not is_plat("iphoneos") and is_arch("arm64", "x86_64") then
     add_requires("revenant@tessdata", {alias = "tessdata", configs = {languages = "all"}})
 end
 
-local HOST_LIBRARIES = {"boringssl", "lzfse", "lz4", "xz"}
+local HOST_LIBRARIES = {"boringssl", "lzfse", "lz4", "xz", "box2d"}
 
 if not is_plat("iphoneos") then
     add_requires("toolchain@iphoneos-sdk 26.2", {alias = "iphoneos-sdk", system = false})
@@ -340,7 +340,7 @@ else
                                   library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
                                   facts_folder = "facts_folder_test.lua", missing_report = "missing_report_test.lua",
                                   constant_values = "constant_values_test.lua", data_classes = "data_classes_test.lua",
-                                  photos_adjustment = "photos_adjustment_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua", networkextension_vpn = "networkextension_vpn_test.lua", spritekit_values = "spritekit_values_test.lua", spritekit_constraints = "spritekit_constraints_test.lua", secure_collections = "secure_collections_test.lua", spritekit_actions = "spritekit_actions_test.lua", spritekit_actions_more = "spritekit_actions_more_test.lua", spritekit_actions_variants = "spritekit_actions_variants_test.lua", multipeer_peer = "multipeerconnectivity_peer_test.lua",
+                                  photos_adjustment = "photos_adjustment_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua", networkextension_vpn = "networkextension_vpn_test.lua", spritekit_values = "spritekit_values_test.lua", spritekit_constraints = "spritekit_constraints_test.lua", secure_collections = "secure_collections_test.lua", spritekit_actions = "spritekit_actions_test.lua", spritekit_actions_more = "spritekit_actions_more_test.lua", spritekit_actions_variants = "spritekit_actions_variants_test.lua", spritekit_physics = "spritekit_physics_test.lua",multipeer_peer = "multipeerconnectivity_peer_test.lua",
                                   photos_content_editing_output = "photos_content_editing_output_test.lua"})
 end
 

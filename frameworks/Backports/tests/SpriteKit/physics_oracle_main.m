@@ -1,16 +1,30 @@
+#if defined(REVENANT_HOST_BUILD)
+#define SKPhysicsBody RevenantSKPhysicsBody
+#define SKPhysicsWorld RevenantSKPhysicsWorld
+#define SKPhysicsContact RevenantSKPhysicsContact
+#define SKPhysicsJointPin RevenantSKPhysicsJointPin
+#endif
+
 #import <Foundation/Foundation.h>
+#import <QuartzCore/QuartzCore.h>
 #import <SpriteKit/SpriteKit.h>
 #import <Metal/Metal.h>
+
+#if defined(REVENANT_HOST_BUILD)
+#import "../../src/SpriteKit/RevenantSKPhysics.h"
+#endif
 
 @interface RevenantPhysicsProbe : NSObject <SKPhysicsContactDelegate>
 @property (nonatomic) NSUInteger beginCount;
 @property (nonatomic) NSUInteger endCount;
+@property (nonatomic) CGFloat lastImpulse;
 @end
 
 @implementation RevenantPhysicsProbe
 - (void)didBeginContact:(SKPhysicsContact *)contact
 {
     self.beginCount++;
+    self.lastImpulse = contact.collisionImpulse;
 }
 - (void)didEndContact:(SKPhysicsContact *)contact
 {
@@ -18,66 +32,293 @@
 }
 @end
 
-static void step_frames(SKRenderer *renderer, double seconds, NSString *label, SKNode *node, NSUInteger frames)
+static CFTimeInterval clock_start;
+
+static SKRenderer *rendererFor(SKScene *scene)
 {
-    double time = 1.0;
-    for (NSUInteger index = 0; index <= frames; index++) {
-        [renderer updateAtTime:time];
-        if (index % 15 == 0) {
-            printf("%s frame %lu: position %.4f %.4f velocity %.4f %.4f\n", label.UTF8String, (unsigned long)index, node.position.x, node.position.y, node.physicsBody.velocity.dx, node.physicsBody.velocity.dy);
+#if defined(REVENANT_HOST_BUILD)
+    (void)scene;
+    return nil;
+#else
+    SKRenderer *renderer = [SKRenderer rendererWithDevice:MTLCreateSystemDefaultDevice()];
+    renderer.scene = scene;
+    return renderer;
+#endif
+}
+
+static void tick(SKScene *scene, SKRenderer *renderer, NSUInteger index)
+{
+#if defined(REVENANT_HOST_BUILD)
+    (void)renderer;
+    (void)index;
+    RevenantSKStepPhysics(scene);
+#else
+    (void)scene;
+    [renderer updateAtTime:clock_start + index / 60.0];
+#endif
+}
+
+static SKPhysicsWorld *worldOf(SKScene *scene)
+{
+#if defined(REVENANT_HOST_BUILD)
+    return RevenantSKPhysicsWorldOf(scene);
+#else
+    return scene.physicsWorld;
+#endif
+}
+
+static SKPhysicsBody *bodyOf(SKNode *node)
+{
+#if defined(REVENANT_HOST_BUILD)
+    return RevenantSKPhysicsBodyOf(node);
+#else
+    return node.physicsBody;
+#endif
+}
+
+static void setBody(SKNode *node, SKPhysicsBody *body)
+{
+#if defined(REVENANT_HOST_BUILD)
+    RevenantSKSetPhysicsBody(node, body);
+#else
+    node.physicsBody = body;
+#endif
+}
+
+static SKNode *nodeAt(SKScene *scene, CGPoint position, SKPhysicsBody *body)
+{
+    SKNode *node = [SKNode node];
+    node.position = position;
+    [scene addChild:node];
+    setBody(node, body);
+    return node;
+}
+
+static void massesAndMetrics(void)
+{
+    SKPhysicsBody *circle = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    printf("circle radius 10: mass %.6f area %.6f density %.4f\n", circle.mass, circle.area, circle.density);
+    SKPhysicsBody *rectangle = [SKPhysicsBody bodyWithRectangleOfSize:CGSizeMake(20, 10)];
+    printf("rectangle 20x10: mass %.6f area %.6f\n", rectangle.mass, rectangle.area);
+    SKPhysicsBody *compound = [SKPhysicsBody bodyWithBodies:@[circle, rectangle]];
+    printf("compound circle and rectangle: mass %.6f area %.6f\n", compound.mass, compound.area);
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    printf("gravity %.4f %.4f\n", worldOf(scene).gravity.dx, worldOf(scene).gravity.dy);
+}
+
+static void fall(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    SKNode *ball = nodeAt(scene, CGPointMake(100, 200), [SKPhysicsBody bodyWithCircleOfRadius:10]);
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 60; index++) {
+        tick(scene, renderer, index);
+        if (index == 1 || index == 2 || index == 15 || index == 30 || index == 60) {
+            printf("fall frame %lu: position %.4f %.4f velocity %.4f %.4f\n", (unsigned long)index, ball.position.x, ball.position.y, bodyOf(ball).velocity.dx, bodyOf(ball).velocity.dy);
         }
-        time += 1.0 / 60.0;
     }
-    (void)seconds;
+}
+
+static void speedTwo(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(scene).speed = 2;
+    SKNode *ball = nodeAt(scene, CGPointMake(100, 200), [SKPhysicsBody bodyWithCircleOfRadius:10]);
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 30; index++) {
+        tick(scene, renderer, index);
+    }
+    printf("speed 2 at frame 30: position %.4f %.4f\n", ball.position.x, ball.position.y);
+}
+
+static void impulse(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(scene).gravity = CGVectorMake(0, 0);
+    SKNode *pushed = nodeAt(scene, CGPointMake(100, 100), [SKPhysicsBody bodyWithCircleOfRadius:10]);
+    SKRenderer *renderer = rendererFor(scene);
+    tick(scene, renderer, 0);
+    [bodyOf(pushed) applyImpulse:CGVectorMake(10, 0)];
+    tick(scene, renderer, 1);
+    printf("impulse 10 on mass %.6f: velocity after one frame %.4f %.4f position after one frame %.4f\n", bodyOf(pushed).mass, bodyOf(pushed).velocity.dx, bodyOf(pushed).velocity.dy, pushed.position.x);
+    tick(scene, renderer, 2);
+    printf("impulse position after two frames %.4f\n", pushed.position.x);
+}
+
+static void drop(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    RevenantPhysicsProbe *probe = [[RevenantPhysicsProbe alloc] init];
+    worldOf(scene).contactDelegate = probe;
+    nodeAt(scene, CGPointZero, [SKPhysicsBody bodyWithEdgeLoopFromRect:CGRectMake(0, 0, 400, 400)]);
+    SKPhysicsBody *dropBody = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    dropBody.restitution = 0;
+    dropBody.contactTestBitMask = 0xFFFFFFFF;
+    SKNode *drop = nodeAt(scene, CGPointMake(200, 200), dropBody);
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 300; index++) {
+        tick(scene, renderer, index);
+        if (index == 60 || index == 120 || index == 180 || index == 300) {
+            printf("drop frame %lu: position %.4f %.4f velocity %.4f %.4f resting %d begin %lu end %lu impulse %.4f\n", (unsigned long)index, drop.position.x, drop.position.y, bodyOf(drop).velocity.dx, bodyOf(drop).velocity.dy, bodyOf(drop).resting, (unsigned long)probe.beginCount, (unsigned long)probe.endCount, probe.lastImpulse);
+        }
+    }
+}
+
+static void masks(BOOL ballCollides, BOOL floorCollides, const char *label)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    SKPhysicsBody *floorBody = [SKPhysicsBody bodyWithEdgeLoopFromRect:CGRectMake(0, 0, 400, 400)];
+    floorBody.categoryBitMask = 2;
+    floorBody.collisionBitMask = floorCollides ? 0xFFFFFFFF : 0;
+    nodeAt(scene, CGPointZero, floorBody);
+    SKPhysicsBody *ballBody = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    ballBody.categoryBitMask = 1;
+    ballBody.collisionBitMask = ballCollides ? 0xFFFFFFFF : 0;
+    SKNode *ball = nodeAt(scene, CGPointMake(200, 200), ballBody);
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 120; index++) {
+        tick(scene, renderer, index);
+    }
+    printf("masks %s: ball y at frame 120 %.4f\n", label, ball.position.y);
+}
+
+static void defaults(void)
+{
+    SKPhysicsBody *circle = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    printf("default circle: restitution %.4f friction %.4f linearDamping %.4f angularDamping %.4f density %.4f dynamic %d allowsRotation %d affectedByGravity %d pinned %d\n", circle.restitution, circle.friction, circle.linearDamping, circle.angularDamping, circle.density, circle.dynamic, circle.allowsRotation, circle.affectedByGravity, circle.pinned);
+    SKPhysicsBody *edge = [SKPhysicsBody bodyWithEdgeLoopFromRect:CGRectMake(0, 0, 400, 400)];
+    printf("default edge loop: restitution %.4f friction %.4f dynamic %d mass %.4f\n", edge.restitution, edge.friction, edge.dynamic, edge.mass);
+}
+
+static void idle(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    SKPhysicsBody *body = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    body.affectedByGravity = NO;
+    nodeAt(scene, CGPointMake(100, 100), body);
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 120; index++) {
+        tick(scene, renderer, index);
+        if (index == 29 || index == 30 || index == 31 || index == 60 || index == 120) {
+            printf("idle body frame %lu: resting %d velocity %.4f %.4f\n", (unsigned long)index, body.resting, body.velocity.dx, body.velocity.dy);
+        }
+    }
+}
+
+static void forcePersistence(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(scene).gravity = CGVectorMake(0, 0);
+    SKNode *node = nodeAt(scene, CGPointMake(100, 100), [SKPhysicsBody bodyWithCircleOfRadius:10]);
+    SKRenderer *renderer = rendererFor(scene);
+    tick(scene, renderer, 0);
+    [bodyOf(node) applyForce:CGVectorMake(100, 0)];
+    for (NSUInteger index = 1; index <= 3; index++) {
+        tick(scene, renderer, index);
+        printf("force 100 frame %lu: velocity %.4f\n", (unsigned long)index, bodyOf(node).velocity.dx);
+    }
+}
+
+static void rotation(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(scene).gravity = CGVectorMake(0, 0);
+    SKNode *torqued = nodeAt(scene, CGPointMake(100, 100), [SKPhysicsBody bodyWithCircleOfRadius:10]);
+    SKNode *pushed = nodeAt(scene, CGPointMake(200, 200), [SKPhysicsBody bodyWithCircleOfRadius:10]);
+    SKRenderer *renderer = rendererFor(scene);
+    tick(scene, renderer, 0);
+    [bodyOf(torqued) applyTorque:0.001];
+    [bodyOf(pushed) applyAngularImpulse:0.001];
+    tick(scene, renderer, 1);
+    printf("torque 0.001 angular velocity after one frame %.6f\n", bodyOf(torqued).angularVelocity);
+    printf("angular impulse 0.001 angular velocity after one frame %.6f\n", bodyOf(pushed).angularVelocity);
+}
+
+static void reboundRatio(CGFloat ballRestitution, CGFloat floorRestitution, BOOL useDefaults)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    SKPhysicsBody *floorBody = [SKPhysicsBody bodyWithEdgeLoopFromRect:CGRectMake(0, 0, 400, 400)];
+    SKPhysicsBody *ballBody = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    if (!useDefaults) {
+        floorBody.restitution = floorRestitution;
+        ballBody.restitution = ballRestitution;
+    }
+    nodeAt(scene, CGPointZero, floorBody);
+    SKNode *ball = nodeAt(scene, CGPointMake(200, 200), ballBody);
+    SKRenderer *renderer = rendererFor(scene);
+    CGFloat lowest = 0, highest = 0;
+    for (NSUInteger index = 0; index <= 240; index++) {
+        tick(scene, renderer, index);
+        CGFloat vy = bodyOf(ball).velocity.dy;
+        if (vy < lowest) lowest = vy;
+        if (index > 1 && vy > highest) highest = vy;
+    }
+    printf("rebound ball %.2f floor %.2f defaults %d: lowest velocity %.4f highest velocity %.4f\n", ballRestitution, floorRestitution, useDefaults, lowest, highest);
+}
+
+static void queries(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(scene).gravity = CGVectorMake(0, 0);
+    SKPhysicsBody *body = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    nodeAt(scene, CGPointMake(100, 100), body);
+    SKRenderer *renderer = rendererFor(scene);
+    tick(scene, renderer, 0);
+    SKPhysicsWorld *world = worldOf(scene);
+    printf("query at point (100,105): %d, at (200,200): %d\n", [world bodyAtPoint:CGPointMake(100, 105)] != nil, [world bodyAtPoint:CGPointMake(200, 200)] != nil);
+    printf("query in rect (90,90,20,20): %d, in rect (200,200,10,10): %d\n", [world bodyInRect:CGRectMake(90, 90, 20, 20)] != nil, [world bodyInRect:CGRectMake(200, 200, 10, 10)] != nil);
+    printf("query ray (0,100) to (400,100): %d, ray (0,300) to (400,300): %d\n", [world bodyAlongRayStart:CGPointMake(0, 100) end:CGPointMake(400, 100)] != nil, [world bodyAlongRayStart:CGPointMake(0, 300) end:CGPointMake(400, 300)] != nil);
+    __block NSUInteger count = 0;
+    __block CGPoint firstPoint = CGPointZero;
+    __block CGVector firstNormal = CGVectorMake(0, 0);
+    [world enumerateBodiesAlongRayStart:CGPointMake(0, 100) end:CGPointMake(400, 100) usingBlock:^(SKPhysicsBody *found, CGPoint point, CGVector normal, BOOL *stop) {
+        if (count == 0) {
+            firstPoint = point;
+            firstNormal = normal;
+        }
+        count++;
+    }];
+    printf("enumerate along ray: %lu bodies, first point %.4f %.4f normal %.4f %.4f\n", (unsigned long)count, firstPoint.x, firstPoint.y, firstNormal.dx, firstNormal.dy);
+}
+
+static void pinJoint(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    SKPhysicsBody *anchorBody = [SKPhysicsBody bodyWithCircleOfRadius:1];
+    anchorBody.dynamic = NO;
+    SKNode *anchor = nodeAt(scene, CGPointMake(100, 300), anchorBody);
+    SKNode *swinger = nodeAt(scene, CGPointMake(150, 300), [SKPhysicsBody bodyWithCircleOfRadius:10]);
+    SKPhysicsJointPin *joint = [SKPhysicsJointPin jointWithBodyA:anchorBody bodyB:bodyOf(swinger) anchor:CGPointMake(100, 300)];
+    [worldOf(scene) addJoint:joint];
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 60; index++) {
+        tick(scene, renderer, index);
+        if (index == 30 || index == 60) {
+            printf("pin joint frame %lu: swinger %.4f %.4f anchor %.4f %.4f\n", (unsigned long)index, swinger.position.x, swinger.position.y, anchor.position.x, anchor.position.y);
+        }
+    }
 }
 
 int main(void)
 {
     @autoreleasepool {
-        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-
-        SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
-        SKNode *ball = [SKNode node];
-        ball.position = CGPointMake(100, 200);
-        ball.physicsBody = [SKPhysicsBody bodyWithCircleOfRadius:10];
-        [scene addChild:ball];
-        printf("circle radius 10: mass %.4f area %.4f density %.4f dynamic %d\n", ball.physicsBody.mass, ball.physicsBody.area, ball.physicsBody.density, ball.physicsBody.dynamic);
-        printf("gravity %.4f %.4f\n", scene.physicsWorld.gravity.dx, scene.physicsWorld.gravity.dy);
-        SKRenderer *renderer = [SKRenderer rendererWithDevice:device];
-        renderer.scene = scene;
-        step_frames(renderer, 1.0, @"fall", ball, 60);
-
-        SKScene *impulseScene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
-        impulseScene.physicsWorld.gravity = CGVectorMake(0, 0);
-        SKNode *pushed = [SKNode node];
-        pushed.position = CGPointMake(100, 100);
-        pushed.physicsBody = [SKPhysicsBody bodyWithCircleOfRadius:10];
-        [impulseScene addChild:pushed];
-        [pushed.physicsBody applyImpulse:CGVectorMake(10, 0)];
-        SKRenderer *impulseRenderer = [SKRenderer rendererWithDevice:device];
-        impulseRenderer.scene = impulseScene;
-        [impulseRenderer updateAtTime:1.0];
-        [impulseRenderer updateAtTime:1.0 + 1.0 / 60.0];
-        printf("impulse 10 on mass %.4f: velocity after one frame %.4f %.4f position %.4f\n", pushed.physicsBody.mass, pushed.physicsBody.velocity.dx, pushed.physicsBody.velocity.dy, pushed.position.x);
-
-        SKScene *floorScene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
-        RevenantPhysicsProbe *probe = [[RevenantPhysicsProbe alloc] init];
-        floorScene.physicsWorld.contactDelegate = probe;
-        SKNode *floor = [SKNode node];
-        floor.physicsBody = [SKPhysicsBody bodyWithEdgeLoopFromRect:CGRectMake(0, 0, 400, 400)];
-        [floorScene addChild:floor];
-        SKNode *drop = [SKNode node];
-        drop.position = CGPointMake(200, 200);
-        drop.physicsBody = [SKPhysicsBody bodyWithCircleOfRadius:10];
-        drop.physicsBody.restitution = 0;
-        drop.physicsBody.contactTestBitMask = 0xFFFFFFFF;
-        [floorScene addChild:drop];
-        SKRenderer *floorRenderer = [SKRenderer rendererWithDevice:device];
-        floorRenderer.scene = floorScene;
-        for (NSUInteger index = 0; index < 300; index++) {
-            [floorRenderer updateAtTime:1.0 + index / 60.0];
-        }
-        printf("drop on floor after 5 s: position %.4f %.4f resting %d contacts begin %lu end %lu\n", drop.position.x, drop.position.y, drop.physicsBody.resting, (unsigned long)probe.beginCount, (unsigned long)probe.endCount);
+        clock_start = CACurrentMediaTime() - 1;
+        massesAndMetrics();
+        defaults();
+        fall();
+        speedTwo();
+        impulse();
+        forcePersistence();
+        rotation();
+        drop();
+        reboundRatio(0.6, 0.2, NO);
+        reboundRatio(0.2, 0.6, NO);
+        reboundRatio(0, 0, YES);
+        masks(NO, YES, "ball collision none, floor all");
+        masks(YES, NO, "ball collision all, floor none");
+        idle();
+        queries();
+        pinJoint();
     }
     return 0;
 }
