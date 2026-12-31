@@ -4,14 +4,8 @@ import UIKit
 func logProbe(_ line: String) { probe(line) }
 
 func probe(_ line: String) {
-    let text = "[probe] \(line)\n"
-    print(text, terminator: "")
-    let path = "/tmp/swiftui-demo.log"
-    if let handle = FileHandle(forWritingAtPath: path) {
-        handle.seekToEndOfFile(); handle.write(text.data(using: .utf8)!); handle.closeFile()
-    } else {
-        FileManager.default.createFile(atPath: path, contents: text.data(using: .utf8), attributes: nil)
-    }
+    print("[probe] \(line)")
+    fflush(stdout)
 }
 
 final class Library: ObservableObject {

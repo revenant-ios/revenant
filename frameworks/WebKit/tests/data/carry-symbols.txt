@@ -4,7 +4,8 @@
 #
 # undefined <framework> <symbol>  an import the device has been checked against. A new
 #   import is not added here: the gate judges it against the iOS 6.0 cache and accepts it
-#   when the library it names exports it there, and rejects it otherwise. A rejected import
+#   when the library it names exports it there, or is a library the engine brings along and
+#   exports it, and rejects it otherwise. A rejected import
 #   joins this list only after a device check that resolves it.
 # class <framework> <symbol>      an Objective-C class UIKit and Safari
 #   link by name. Losing one is the same death, from the other side.

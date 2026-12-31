@@ -75,6 +75,11 @@ function main()
         "int cxx_exported(void);\nint cxx_absent(void);\nint unk_sym(void);\nint use(void) { return cxx_exported() + cxx_absent() + unk_sym(); }\n",
         {"-L" .. links, "-lc++.1", "-lunk"})
 
+    local own = library(work, ld, links, "own", "/private/var/own/libown.dylib", "int own_sym(void) { return 11; }\n")
+    library(work, ld, path.join(work, "sdk"), "own", "/private/var/own/libown.dylib", "int own_sym(void) { return 11; }\nint own_absent(void) { return 12; }\n")
+    local own_probe = library(work, ld, path.join(work, "probes"), "ownprobe", "/usr/lib/libownprobe.dylib",
+        "int own_sym(void);\nint own_absent(void);\nint use(void) { return own_sym() + own_absent(); }\n", {"-L" .. path.join(work, "sdk"), "-lown"})
+
     local symbols = import("symbols", {rootdir = MODULES, anonymous = true})
     local dyld = import("revenant.apple.dyld", {anonymous = true})
     local verdicts = dyld.import_verdicts(cache, {probe, flat})
@@ -126,6 +131,14 @@ function main()
     local passing = stage(accepted)
     local clean = symbols.compare(passing, cache)
     assert(#clean.rejected == 0 and #clean.accepted == 3, "a build whose only import the cache exports is not accepted")
+
+    local bringing = stage(own_probe)
+    assert(#symbols.compare(bringing, cache).rejected == 6, "an import from a library neither the cache nor the engine has is accepted")
+    local brought = symbols.compare(bringing, cache, {own})
+    assert(#brought.accepted == 3 and #brought.rejected == 3, string.format("with the library the engine brings, %d imports are accepted and %d rejected, not 3 and 3", #brought.accepted, #brought.rejected))
+    for _, item in ipairs(brought.rejected) do
+        assert(item.name == "_own_absent", "an import the engine's own library exports is rejected: " .. item.entry)
+    end
 
     print(string.format("SYMBOLS_GATE_TEST passed (an exported import is accepted from its library, a missing export, a wrong ordinal, a library the cache does not hold and a flat-namespace import are rejected, and the gate names each one)"))
     os.tryrm(work)

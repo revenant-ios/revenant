@@ -1,7 +1,7 @@
 local USAGE = [[usage: xmake l frameworks/WebKit/tools/symbol_check.lua [--pin] [BUILD]
   compares the symbols JavaScriptCore, WebCore and WebKitLegacy import and the Objective-C classes they
   export with carry-symbols.txt. An import the baseline does not list is accepted when the iOS 6.0 cache
-  exports it from the library it names, and printed either way; --pin keeps the rejected imports and the
+  or a library the engine brings along exports it under the name it is bound to, and printed either way; --pin keeps the rejected imports and the
   classes of this build in the baseline, once each has been checked on the device. BUILD is an engine build folder
   or a staged tree; the default is the stage of the system webkit-engine package.]]
 
