@@ -126,6 +126,7 @@ if is_plat("iphoneos") and backports_gateway_targets and get_config("tests") == 
         add_tests("edited")
         add_tests("untouched")
         add_tests("installed")
+        add_tests("frameworks")
         add_tests("swift")
         on_test(function (target, opt)
             local check = import("boot_test", {rootdir = path.join(os.scriptdir(), "tests"), anonymous = true})
