@@ -36,6 +36,30 @@ settings app writes. iOS 6.1.3 runs no such service and has no TipKit at all, so
 
 The presentation split is described in `docs/reference/backports/TipKit/TipKit/Rendering.md`.
 
+## The macros
+
+`@Parameter` is declared in `frameworks/Backports/src/TipKit/Macros.swift` and expanded by `revenant@tipkit-macros`
+(`packages/t/tipkit-macros`), a host plugin built from `frameworks/Backports/src/TipKitMacros` against `revenant@swift-syntax`.
+A `static` or an instance stored `var` with a type annotation and an initial value expands to the `$name` peer,
+`Tips.Parameter(Self.self, "+name" or "-name", value, options...)`, and the get and set accessors, the same expansion
+Apple's TipKit gives. The peer's `id` is the value type, a dot, the enclosing type and the name with its `+` or `-` (checked on the Mac:
+`Int.ProductTip+viewCount`), and the backport's `Tips.Parameter` builds that id the same way.
+
+Refused, each as a compile error that names the form: a property without a type annotation or without an initial value, a
+computed or observed property, a `let`, and a declaration with several properties.
+
+Checked on the host: the sample in `frameworks/Backports/tests/TipKitMacros` prints the same ids and values with the plugin as with
+Apple's TipKit, and the three unsupported forms in its `unsupported` folder are refused with the named messages. The host suite is
+`tipkit_macros_test`. It has not run under `xmake test`, for the reason in the AppIntents docs.
+
+Not done:
+
+- `#Rule` is not declared by the port, so a program that uses it fails with the compiler's error for an unresolved macro. Apple's
+  `#Rule` expands a closure into `PredicateExpressions` over a `Parameter`'s value. The backport's `Tips.Rule` takes only
+  `EventPredicateExpression`s over donations, so a parameter rule needs a design for the backport first, not only a plugin.
+- The backport's `Tip` declares `title` as `LocalizedStringResource`, and Apple's declares it as SwiftUI's `Text`. A tip written
+  against Apple's protocol does not conform to the backport's, so the sample in `tests/TipKitMacros` is not the source the port compiles.
+
 ## The SwiftUI half
 
 Ten of TipKit's rows are extensions on `SwiftUI.View` (`View.popoverTip(_:arrowEdge:action:)` and its

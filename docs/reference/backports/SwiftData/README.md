@@ -17,11 +17,44 @@ iOS 6.0; `FetchDescriptor`'s predicate and sort order are `Foundation.Predicate`
 
 - The SwiftData API rows of the corpus are declared, including `ModelContext.fetchHistory(_:)` and `ModelContext.deleteHistory(_:)` over
   the backports' `NSPersistentHistory*` and the `HistoryProviding` conformance of `DefaultStore`.
-- The seven macros (`Model()` among them) are declared with the framework's own `@attached` roles and compile with no plugin, because
-  `#externalMacro` is only resolved when a macro is used.
-- **The expansion is not written.** `SwiftDataMacros`, the host executable that `@Model` and the other macros expand through, is not in a
-  package of ours. It is to be built against `toolchain@swift-syntax` (`toolchain:packages/s/swift-syntax`), which builds the SwiftSyntax modules for the
-  host. A program that writes `@Model` needs that plugin.
+- The macros (`Model()`, `ModelActor()`, `Attribute`, `Relationship`, `Transient`, `#Unique`, `#Index`) are declared with the framework's own
+  `@attached` roles and compile with no plugin, because `#externalMacro` is only resolved when a macro is used.
+- The expansion is written in `frameworks/Backports/src/SwiftDataMacros` and built by `revenant@swift-data-macros`, a host package that
+  `revenant@swift-data` names as a dependency. See "The macro plugin" below for what it supports.
+
+## The macro plugin
+
+`SwiftDataMacros` expands the following forms. Each expansion mirrors the shape of the macOS SDK's SwiftData expansion, read from
+`swiftc -Xfrontend -dump-macro-expansions` on the Mac, so one source runs the same with either module.
+
+| form | supported | not supported (reported as a compile error that names the form) |
+| --- | --- | --- |
+| `@Model` on a class, final or not | stored `var` properties, with or without an initial value, optional or not; `@Attribute`, `@Relationship`, `@Transient`; `#Unique` and `#Index` inside the class | a struct, enum or actor; a `let` property; `willSet` or `didSet` on a persisted property; `lazy` |
+| `@Attribute(...)` | any arguments, passed to `Schema.Attribute` as written; `.transformable(by:)` selects the transformable accessors | on a computed property; outside a `@Model` class |
+| `@Relationship(...)` | any arguments, passed to `Schema.Relationship` as written | on a computed property; outside a `@Model` class |
+| `@Transient` | the property is not persisted | outside a `@Model` class |
+| `#Unique<T>(...)`, `#Index<T>(...)` | the key paths as written | outside a `@Model` class |
+| `@ModelActor` on an actor | `modelExecutor`, `modelContainer` and `init(modelContainer:)` | on a class or struct |
+
+Known differences from Apple's expansion:
+
+- The generated storage (`_name`, `_$backingData`, `_$observationRegistrar`) carries no `@Transient`, because a `@Transient` on a
+  generated declaration would fail the "inside a `@Model` class" check, whose lexical context a nested expansion does not have. The effect is
+  a warning, "stored property ... of 'Sendable'-conforming class is mutable", under the Swift 6 language mode, which the port's Swift 5 builds
+  do not turn into an error. Apple's expansion has no such warning.
+- `#Unique` and `#Index` are not wrapped in Apple's `#available` checks, because the port's schema has the two types on every release.
+- The schema's constraint entries are named as Apple names them, `SwiftData.Schema.Index` and `SwiftData.Schema.Unique`, with
+  `\SwiftData.Schema.encodingVersion` as the key path.
+
+Checked on the host: the sample in `frameworks/Backports/tests/SwiftDataMacros` compiles with the plugin (`-load-plugin-executable`) and
+with Apple's plugin against the macOS SDK's SwiftData, and both binaries print the same schema and store results. The unsupported forms in
+`frameworks/Backports/tests/SwiftDataMacros/unsupported` are refused with the named message. The host suite `swift_data_macros_test` (in
+`tests/toolchain`) runs these checks under `xmake test`; it has not yet run under xmake, because the installed host copy of swift-syntax
+predates the recipe that keeps its sources, so `revenant@swift-data-macros` does not install until that copy is rebuilt.
+
+Not verified: that the port's `SwiftData` module compiles against these expansions. The module does not build yet (below), so the
+expansion is checked against Apple's module, whose `PersistentModel` and `BackingData` requirements have the same shape. The port's
+`Observation` (`ObservationRegistrar`) is not in the tree.
 - Eight rows wait on `Foundation.Predicate` and `Foundation.SortDescriptor` (listed in `Substrate.md`).
 
 ## Verifying the module
