@@ -44,7 +44,7 @@ final class SheetNode: Node {
     var child: Node?
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
     var presented: _HostingViewController?
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
 
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)

@@ -1,7 +1,7 @@
 #import <Foundation/Foundation.h>
 #import "../revenant_alias.h"
 
-REVENANT_ALIAS_STATE(NSISO8601DateFormatter, NSFormatter,
+REVENANT_ALIAS_DECLARED_STATE(NSISO8601DateFormatter, NSFormatter,
     CFDateFormatterRef _formatter;
     NSTimeZone *_timeZone;
     NSISO8601DateFormatOptions _formatOptions;

@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantSplit.h"
 #import <objc/runtime.h>
 
@@ -76,12 +77,7 @@ void revenant_split_collapse_again(UISplitViewController *split)
         [state->primary collapseSecondaryViewController:state->secondary forSplitViewController:split];
 }
 
-@interface RevenantSplitCollapseInstaller : NSObject
-@end
-
-@implementation RevenantSplitCollapseInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_split_collapse_installer)
 {
     if (!revenant_split_on_phone() || [UISplitViewController instancesRespondToSelector:@selector(isCollapsed)])
         return;
@@ -104,7 +100,6 @@ void revenant_split_collapse_again(UISplitViewController *split)
     }), "c@:i");
 }
 
-@end
 
 @implementation UISplitViewController (RevenantShow8)
 

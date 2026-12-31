@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantMenus.h"
 #import <objc/runtime.h>
 
@@ -101,12 +102,7 @@ static void revenant_shift_in(UISegmentedControl *control, NSUInteger index)
         [actions insertObject:[NSNull null] atIndex:MIN(index, actions.count)];
 }
 
-@interface RevenantSegmentedHooks : NSObject
-@end
-
-@implementation RevenantSegmentedHooks
-
-+ (void)load
+REVENANT_SETUP(load, revenant_segmented_hooks)
 {
     Class cls = [UISegmentedControl class];
     Method title = class_getInstanceMethod(cls, @selector(insertSegmentWithTitle:atIndex:animated:));
@@ -144,7 +140,6 @@ static void revenant_shift_in(UISegmentedControl *control, NSUInteger index)
     }));
 }
 
-@end
 
 @implementation UISegmentedControl (RevenantActions14)
 

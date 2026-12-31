@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -5,12 +6,7 @@ static const char revenant_invalidating_key;
 static void (*revenant_layout_original)(id, SEL);
 static void (*revenant_flow_original)(id, SEL);
 
-@interface RevenantLayoutInvalidation : NSObject
-@end
-
-@implementation RevenantLayoutInvalidation
-
-+ (void)load
+REVENANT_SETUP(load, revenant_layout_invalidation)
 {
     if ([UICollectionViewLayout instancesRespondToSelector:@selector(invalidateLayoutWithContext:)])
         return;
@@ -39,7 +35,6 @@ static void (*revenant_flow_original)(id, SEL);
     }
 }
 
-@end
 
 @implementation UICollectionViewLayout (RevenantInvalidation7)
 

@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -44,12 +45,7 @@ static void revenant_set_typing_attributes(UITextView *self, SEL selector, NSDic
     objc_setAssociatedObject(self, &RevenantTypingAttributesKey, [attributes copy], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-@interface RevenantTextViewTypingAttributes6 : NSObject
-@end
-
-@implementation RevenantTextViewTypingAttributes6
-
-+ (void)load
+REVENANT_SETUP(load, revenant_text_view_typing_attributes6)
 {
     if (NSFoundationVersionNumber >= NSFoundationVersionNumber_iOS_7_0)
         return;
@@ -61,4 +57,3 @@ static void revenant_set_typing_attributes(UITextView *self, SEL selector, NSDic
     RevenantNativeSetTypingAttributes = method_setImplementation(setter, (IMP)revenant_set_typing_attributes);
 }
 
-@end

@@ -1,9 +1,10 @@
+#include "../setup.h"
 #include "../revenant_impl.h"
 #import "RevenantUTType.h"
 
 UTType *BACKPORT_IMPL(UTTypeMakefile);
 
-__attribute__((constructor)) static void revenant_uttype_catalog_15(void)
+REVENANT_SETUP(start, revenant_uttype_catalog_15)
 {
     BACKPORT_IMPL(UTTypeMakefile) = [UTType typeWithIdentifier:@"public.make-source"];
 

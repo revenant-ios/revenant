@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantTraits17.h"
 
 REVENANT_TRAIT(18, UITraitHDRHeadroomUsageLimit, @"HDRHeadroomUsageLimit", RevenantTraitValueNSInteger, RevenantTraitHomeExtras, @(-1), NO)
@@ -7,12 +8,7 @@ REVENANT_TRAIT(20, UITraitTabAccessoryEnvironment, @"TabAccessoryEnvironment", R
 REVENANT_TRAIT(21, UITraitSplitViewControllerLayoutEnvironment, @"SplitViewControllerLayoutEnvironment", RevenantTraitValueNSInteger,
              RevenantTraitHomeExtras, @(0), NO)
 
-@interface RevenantTraitClasses26 : NSObject
-@end
-
-@implementation RevenantTraitClasses26
-
-+ (void)load
+REVENANT_SETUP(load, revenant_trait_classes26)
 {
     revenant_define_UITraitHDRHeadroomUsageLimit();
     revenant_define_UITraitResolvesNaturalAlignmentWithBaseWritingDirection();
@@ -20,7 +16,6 @@ REVENANT_TRAIT(21, UITraitSplitViewControllerLayoutEnvironment, @"SplitViewContr
     revenant_define_UITraitSplitViewControllerLayoutEnvironment();
 }
 
-@end
 
 @implementation UITraitHDRHeadroomUsageLimit
 

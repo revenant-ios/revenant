@@ -61,8 +61,91 @@ func runPerf() {
                             (after.computed - before.computed) / loops, (after.cached - before.cached) / loops))
         }
     }
-    logProbe("perf done")
-    if perfFromBundle {
-        exit(0)
+    let posts = (1...200).map { Post(id: $0, author: ["Ann", "Bob", "Cy"][$0 % 3], text: "Post number \($0): the quick brown fox jumps over the lazy dog, again and again until it wraps.", likes: $0 * 3, comments: ["Nice!", "Agreed"]) }
+    let scrolled: [(name: String, view: AnyView)] = [
+        ("lazy stack", AnyView(ScrollView { LazyVStack(alignment: .leading) { ForEach(posts) { PostRow(post: .constant($0)) } } })),
+        ("list", AnyView(List { ForEach(posts) { PostRow(post: .constant($0)) } }.listStyle(.plain)))
+    ]
+    measureScrolling(scrolled[...]) {
+        logProbe("perf done")
+        if perfFromBundle {
+            exit(0)
+        }
+    }
+}
+
+func measureScrolling(_ scenarios: ArraySlice<(name: String, view: AnyView)>, finished: @escaping () -> Void) {
+    guard let scenario = scenarios.first else {
+        finished()
+        return
+    }
+    ScrollMeter(scenario.name, scenario.view).start { measureScrolling(scenarios.dropFirst(), finished: finished) }
+}
+
+final class ScrollMeter: NSObject {
+    private let name: String
+    private let probe: _Probe
+    private var scrolled: UIScrollView?
+    private var finished: () -> Void = {}
+    private var missed = 0
+    private var work: [Double] = []
+    private let frames = 300
+    private let step: CGFloat = 12
+    private let opened: Double
+
+    init(_ name: String, _ view: AnyView) {
+        self.name = name
+        let size = UIScreen.main.applicationFrame.size
+        let begun = CACurrentMediaTime()
+        probe = _Probe(view, width: size.width, height: size.height)
+        opened = CACurrentMediaTime() - begun
+    }
+
+    func start(_ finished: @escaping () -> Void) {
+        self.finished = finished
+        let root = UIViewController()
+        UIApplication.shared.keyWindow?.rootViewController = root
+        root.view.addSubview(probe.hostView)
+        scrolled = first(in: probe.hostView)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            CADisplayLink(target: self, selector: #selector(self.advance(_:))).add(to: .main, forMode: .common)
+        }
+    }
+
+    private func first(in view: UIView) -> UIScrollView? {
+        if let found = view as? UIScrollView { return found }
+        for child in view.subviews {
+            if let found = first(in: child) { return found }
+        }
+        return nil
+    }
+
+    @objc private func advance(_ link: CADisplayLink) {
+        guard let scrolled else {
+            link.invalidate()
+            logProbe("perf scroll \(name): no scroll view")
+            finished()
+            return
+        }
+        let begun = CACurrentMediaTime()
+        scrolled.contentOffset.y += step
+        scrolled.layoutIfNeeded()
+        CATransaction.flush()
+        let ended = CACurrentMediaTime()
+        work.append(ended - begun)
+        if ended - link.timestamp > link.duration { missed += 1 }
+        if work.count == frames {
+            link.invalidate()
+            report(scrolled)
+        }
+    }
+
+    private func report(_ scrolled: UIScrollView) {
+        let ordered = work.sorted()
+        logProbe(String(format: "perf scroll %@: opened in %.0f ms, %d of %d frames late, main thread %.1f ms median, %.1f ms 95th percentile, %.1f ms worst, %.0f points travelled of %.0f",
+                        name, opened * 1000, missed, frames, ordered[ordered.count / 2] * 1000,
+                        ordered[ordered.count * 95 / 100] * 1000, ordered[ordered.count - 1] * 1000,
+                        Double(scrolled.contentOffset.y), Double(scrolled.contentSize.height)))
+        finished()
     }
 }

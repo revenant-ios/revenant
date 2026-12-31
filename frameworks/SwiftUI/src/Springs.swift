@@ -421,7 +421,10 @@ final class FluidTrack {
     }
 
     private func index(at time: Double) -> Int {
-        time > 0 ? Int((time / FluidTrack.step).rounded(.up)) - 1 : 0
+        guard time > 0 else { return 0 }
+        let steps = time / FluidTrack.step
+        let nearest = steps.rounded()
+        return max(0, Int(abs(steps - nearest) < 1e-6 ? nearest : steps.rounded(.up)) - 1)
     }
 
     func progress(at time: Double) -> Double {

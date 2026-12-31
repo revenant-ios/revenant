@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -25,12 +26,7 @@ static void (^revenant_document_tracking(UIDocument *document, void (^completion
     };
 }
 
-@interface RevenantDocumentProgress9 : NSObject
-@end
-
-@implementation RevenantDocumentProgress9
-
-+ (void)load
+REVENANT_SETUP(load, revenant_document_progress9)
 {
     if ([UIDocument instancesRespondToSelector:@selector(progress)])
         return;
@@ -62,7 +58,6 @@ static void (^revenant_document_tracking(UIDocument *document, void (^completion
     }
 }
 
-@end
 
 @implementation UIDocument (RevenantProgress9)
 

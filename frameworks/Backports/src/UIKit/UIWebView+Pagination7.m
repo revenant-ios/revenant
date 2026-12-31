@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -75,12 +76,7 @@ static void revenant_install_pagination(UIWebView *web)
 
 @end
 
-@interface RevenantWebPagination7 : NSObject
-@end
-
-@implementation RevenantWebPagination7
-
-+ (void)load
+REVENANT_SETUP(load, revenant_web_pagination7)
 {
     if ([UIWebView instancesRespondToSelector:@selector(paginationMode)])
         return;
@@ -106,7 +102,6 @@ static void revenant_install_pagination(UIWebView *web)
     }));
 }
 
-@end
 
 @implementation UIWebView (RevenantPagination7)
 

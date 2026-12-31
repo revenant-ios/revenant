@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -17,12 +18,7 @@ static const NSInteger RevenantTablePrefetchDistance = 3;
 - (CGFloat)revenant_estimatedHeightForFooterInSection:(NSInteger)section;
 @end
 
-@interface RevenantTablePrefetchInstaller : NSObject
-@end
-
-@implementation RevenantTablePrefetchInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_table_prefetch_installer)
 {
     if ([UITableView instancesRespondToSelector:@selector(prefetchDataSource)])
         return;
@@ -36,7 +32,6 @@ static const NSInteger RevenantTablePrefetchDistance = 3;
     }), "crevenant_layoutSubviews");
 }
 
-@end
 
 @implementation UITableView (RevenantPrefetching10)
 

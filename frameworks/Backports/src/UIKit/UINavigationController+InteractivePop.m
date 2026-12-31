@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "RevenantCustomTransition.h"
@@ -141,12 +142,7 @@ static UIScreenEdgePanGestureRecognizer *revenant_install_recognizer(UINavigatio
     return recognizer;
 }
 
-@interface RevenantEdgePopInstaller : NSObject
-@end
-
-@implementation RevenantEdgePopInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_edge_pop_installer)
 {
     Class navigation = [UINavigationController class];
     Method method = class_getInstanceMethod(navigation, @selector(viewDidLoad));
@@ -157,7 +153,6 @@ static UIScreenEdgePanGestureRecognizer *revenant_install_recognizer(UINavigatio
     }), method_getTypeEncoding(method));
 }
 
-@end
 
 @implementation UINavigationController (RevenantInteractivePop)
 

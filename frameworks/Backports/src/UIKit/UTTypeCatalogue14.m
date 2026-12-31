@@ -1,3 +1,4 @@
+#include "../setup.h"
 #include "../revenant_impl.h"
 #import "RevenantUTType.h"
 
@@ -239,7 +240,7 @@ UTType *BACKPORT_IMPL(UTTypeEPUB);
 
 UTType *BACKPORT_IMPL(UTTypeLog);
 
-__attribute__((constructor)) static void revenant_uttype_catalog_14(void)
+REVENANT_SETUP(start, revenant_uttype_catalog_14)
 {
     BACKPORT_IMPL(UTTypeCompositeContent) = [UTType typeWithIdentifier:@"public.composite-content"];
     BACKPORT_IMPL(UTTypeDiskImage) = [UTType typeWithIdentifier:@"public.disk-image"];

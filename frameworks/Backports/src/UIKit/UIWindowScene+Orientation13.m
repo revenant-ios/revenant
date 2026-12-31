@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantScenes.h"
 
 @interface UITraitCollection (RevenantOrientation13)
@@ -9,10 +10,6 @@
 
 @implementation RevenantOrientationWatcher
 
-+ (void)load
-{
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(changed:) name:UIApplicationDidChangeStatusBarOrientationNotification object:nil];
-}
 
 + (void)changed:(NSNotification *)notification
 {
@@ -31,3 +28,9 @@
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_orientation13)
+{
+    [[NSNotificationCenter defaultCenter] addObserver:[RevenantOrientationWatcher class] selector:@selector(changed:) name:UIApplicationDidChangeStatusBarOrientationNotification object:nil];
+}
+

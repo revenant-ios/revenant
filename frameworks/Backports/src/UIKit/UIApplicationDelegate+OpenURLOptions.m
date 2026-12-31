@@ -1,3 +1,4 @@
+#include "../setup.h"
 #include "../revenant_impl.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
@@ -30,12 +31,7 @@ static void revenant_bridge_open_url(id delegate)
     }), "c@:@@@@");
 }
 
-@interface RevenantOpenURLBridgeInstaller : NSObject
-@end
-
-@implementation RevenantOpenURLBridgeInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_open_u_r_l_bridge_installer)
 {
     Method method = class_getInstanceMethod([UIApplication class], @selector(setDelegate:));
     void (*original)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(method);
@@ -45,4 +41,3 @@ static void revenant_bridge_open_url(id delegate)
     }), method_getTypeEncoding(method));
 }
 
-@end

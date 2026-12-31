@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -39,11 +40,7 @@ static void revenant_prepare_delegate(id delegate)
         class_addMethod(cls, fail, (IMP)revenant_required_to_fail_by, "c16@0:4@8@12");
 }
 
-@interface RevenantGestureFailure7 : NSObject
-@end
-
-@implementation RevenantGestureFailure7
-+ (void)load
+REVENANT_SETUP(load, revenant_install_gesture_failure7)
 {
     if ([UIGestureRecognizer instancesRespondToSelector:@selector(shouldRequireFailureOfGestureRecognizer:)])
         return;
@@ -59,7 +56,6 @@ static void revenant_prepare_delegate(id delegate)
         class_replaceMethod([UIGestureRecognizer class], sel_registerName("_shouldRequireFailureOfGestureRecognizer:"),
                             (IMP)revenant_recognizer_requires_failure, method_getTypeEncoding(hook));
 }
-@end
 
 @implementation UIGestureRecognizer (RevenantFailure7)
 - (BOOL)shouldRequireFailureOfGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer

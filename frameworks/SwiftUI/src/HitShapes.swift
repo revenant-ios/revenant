@@ -11,7 +11,7 @@ final class ContentShapeNode: Node {
     var path: (CGRect) -> Path = { Path(CGRect(x: 0, y: 0, width: $0.size.width, height: $0.size.height)) }
     var eoFill = false
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let m = view as! ModifiedViewLike

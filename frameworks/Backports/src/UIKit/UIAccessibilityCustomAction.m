@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #import <mach-o/dyld.h>
@@ -114,11 +115,9 @@ static void RevenantReassertCustomActions(void)
     class_replaceMethod([NSObject class], @selector(setAccessibilityCustomActions:), RevenantCustomActionsSetter, "v@:@");
 }
 
-static void RevenantQueueReassertCustomActions(const struct mach_header *header, intptr_t slide)
+static void RevenantQueueReassertCustomActions(const char *image)
 {
-    Dl_info info;
-    if (!RevenantCustomActionsArmed || dladdr(header, &info) == 0 || info.dli_fname == NULL
-        || strstr(info.dli_fname, "/UIAccessibility.framework/UIAccessibility") == NULL) {
+    if (image == NULL || strstr(image, "/UIAccessibility.framework/UIAccessibility") == NULL) {
         return;
     }
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -126,11 +125,28 @@ static void RevenantQueueReassertCustomActions(const struct mach_header *header,
     });
 }
 
-__attribute__((constructor)) static void RevenantArmCustomActions(void)
+static BOOL RevenantImagesListed;
+
+static void RevenantImageAdded(const struct mach_header *header, intptr_t slide)
+{
+    Dl_info info;
+    if (RevenantImagesListed && dladdr(header, &info) != 0) {
+        RevenantQueueReassertCustomActions(info.dli_fname);
+    }
+}
+
+REVENANT_SETUP(start, RevenantArmCustomActions)
 {
     RevenantCustomActionsGetter = class_getMethodImplementation([NSObject class], @selector(accessibilityCustomActions));
     RevenantCustomActionsSetter = class_getMethodImplementation([NSObject class], @selector(setAccessibilityCustomActions:));
     RevenantCustomActionsArmed = RevenantInThisImage((const void *)RevenantCustomActionsGetter)
         && RevenantInThisImage((const void *)RevenantCustomActionsSetter);
-    _dyld_register_func_for_add_image(RevenantQueueReassertCustomActions);
+    if (!RevenantCustomActionsArmed) {
+        return;
+    }
+    for (uint32_t index = 0; index < _dyld_image_count(); index++) {
+        RevenantQueueReassertCustomActions(_dyld_get_image_name(index));
+    }
+    _dyld_register_func_for_add_image(RevenantImageAdded);
+    RevenantImagesListed = YES;
 }

@@ -13,7 +13,7 @@ function run(case, expected, firmware)
     for _, line in ipairs(runs.lines(run)) do
         if line:startswith(case .. ":") then
             print(line)
-            local label, verdict = line:match("^%w+: (%S+) (%S+)")
+            local label, verdict = line:match("^%w+: (%S+)%s*(%S*)")
             if label == "done" then
                 finished = true
             elseif verdict == "OK" then

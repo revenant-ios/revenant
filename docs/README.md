@@ -29,6 +29,7 @@ The documents of revenant, by kind ([Diátaxis](https://diataxis.fr)): tutorials
 | [SwiftRuntime](reference/swift-runtime/README.md) | the Swift runtime's overlays for iOS 6 (the `swift-runtime` package) and their suites |
 | [EmulatorGuest](reference/emulator-guest/README.md) | the guest programs `revenant-runner`, `revenant-sblaunch` and `revenant-shot` (the `emulator-guest` package) |
 | [AppleCompat](reference/apple-compat/README.md) | the `apple-compat` shims: what a current library calls and iOS 6 lacks, and their suites |
+| [Gateway](reference/gateway/README.md) | the package that gives installed applications what their iOS lacks (`revenant-retarget`), `revenant-reexport` for a device's shared cache, and their checks |
 | [SwiftEmbedded](reference/swift-embedded/README.md) | Embedded Swift's `Swift` module and Unicode tables (the `swift-embedded` package) |
 
 ## Toolchain
@@ -201,7 +202,6 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [UIKit: gesture failure requirements](reference/backports/UIKit/GestureFailure.md) | the private names UIKit 6 uses for the iOS 7 delegate and recognizer hooks, the capability cache and the dynamic arbitration, and the bridge onto them |
 | [UIKit: popover background color](reference/backports/UIKit/PopoverBackgroundColor.md) | the iOS 7 color of a `UIPopoverController` drawn on iOS 6 by a popover background view, and what differs |
 | [UIKit: UILabel background](reference/backports/UIKit/UILabelBackground.md) | the opaque white default of a code-made label on iOS 6 and the later default the backports give it |
-| [UIKit: UISwitch appearance](reference/backports/UIKit/UISwitchAppearance.md) | the 79 by 27 switch of iOS 6, and the 51 by 31 switch of iOS 13 to 18 that the backports draw in its place |
 | [UIKit: UITextField alignment](reference/backports/UIKit/UITextFieldAlignment.md) | the top vertical alignment a code-made text field starts with on iOS 6 and the centered start the backports give it |
 | [UIKit: UITextView typingAttributes](reference/backports/UIKit/UITextViewTypingAttributes.md) | the WebCore fault of `typingAttributes` on a text view with no selection on iOS 6.1.3, what a later UIKit answers, and the answer the backports give |
 | [UIKit: UICornerConfiguration](reference/backports/UIKit/CornerConfiguration.md) | per-corner radii, concentric corners and how a view is clipped to them on iOS 6 |

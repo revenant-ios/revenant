@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -137,10 +138,6 @@ static CGRect revenant_convert_rect(id<UICoordinateSpace> from, CGRect rect, id<
 
 @implementation UIView (RevenantCoordinateSpace)
 
-+ (void)load
-{
-    class_addProtocol([UIView class], @protocol(UICoordinateSpace));
-}
 
 - (CGPoint)convertPoint:(CGPoint)point toCoordinateSpace:(id<UICoordinateSpace>)coordinateSpace
 {
@@ -171,3 +168,9 @@ static CGRect revenant_convert_rect(id<UICoordinateSpace> from, CGRect rect, id<
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_coordinate_space_conversions)
+{
+    class_addProtocol([UIView class], @protocol(UICoordinateSpace));
+}
+

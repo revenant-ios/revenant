@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -22,12 +23,7 @@ static void revenant_show_unavailable(UIViewController *controller)
     objc_setAssociatedObject(controller, &RevenantUnavailableViewKey, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-@interface RevenantContentUnavailable17 : NSObject
-@end
-
-@implementation RevenantContentUnavailable17
-
-+ (void)load
+REVENANT_SETUP(load, revenant_content_unavailable17)
 {
     if ([UIViewController instancesRespondToSelector:@selector(contentUnavailableConfiguration)])
         return;
@@ -40,7 +36,6 @@ static void revenant_show_unavailable(UIViewController *controller)
     }), "v@:");
 }
 
-@end
 
 @implementation UIViewController (RevenantContentUnavailable17)
 

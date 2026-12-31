@@ -1,6 +1,7 @@
 #include "../revenant_impl.h"
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#include "../setup.h"
 
 NSHTTPCookiePropertyKey const BACKPORT_IMPL(NSHTTPCookieSameSitePolicy) = @"SameSite";
 NSHTTPCookieStringPolicy const BACKPORT_IMPL(NSHTTPCookieSameSiteLax) = @"lax";
@@ -123,12 +124,7 @@ static NSHTTPCookie *revenant_cookie_mark(NSHTTPCookie *cookie, NSString *policy
 
 @end
 
-@interface RevenantSameSiteInstaller : NSObject
-@end
-
-@implementation RevenantSameSiteInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_install_same_site)
 {
 #ifdef REVENANT_HOST_DIFFERENTIAL
     return;
@@ -154,5 +150,3 @@ static NSHTTPCookie *revenant_cookie_mark(NSHTTPCookie *cookie, NSString *policy
         return [cookie revenant_properties:((id (*)(id, SEL))propertiesOriginal)(cookie, properties)];
     }), method_getTypeEncoding(class_getInstanceMethod([NSHTTPCookie class], properties)));
 }
-
-@end

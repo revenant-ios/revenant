@@ -84,7 +84,7 @@ public struct LazyVStack<Content: View>: View, PrimitiveView, VStackLike {
     var stackAlignment: Int { alignment.raw }
     var stackGuide: StackGuide { alignment.guide }
     var stackContent: any View { content }
-    func makeNode(_ env: EnvironmentValues) -> Node { let n = StackNode(); n.axis = .vertical; n.update(self, env); return n }
+    func makeNode(_ env: EnvironmentValues) -> Node { let n = LazyStackNode(axis: .vertical); n.update(self, env); return n }
 }
 
 public struct LazyHStack<Content: View>: View, PrimitiveView, VStackLike {
@@ -98,7 +98,7 @@ public struct LazyHStack<Content: View>: View, PrimitiveView, VStackLike {
     var stackAlignment: Int { alignment.raw }
     var stackGuide: StackGuide { alignment.guide }
     var stackContent: any View { content }
-    func makeNode(_ env: EnvironmentValues) -> Node { let n = StackNode(); n.axis = .horizontal; n.update(self, env); return n }
+    func makeNode(_ env: EnvironmentValues) -> Node { let n = LazyStackNode(axis: .horizontal); n.update(self, env); return n }
 }
 
 public struct PinnedScrollableViews: OptionSet {
@@ -212,7 +212,7 @@ final class TabItemNode: Node {
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
     var title: String?
     var imageName: String?
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let m = view as! ModifiedViewLike

@@ -5,6 +5,7 @@
 #include <math.h>
 #include <stdlib.h>
 #import "../revenant_alias.h"
+#include "../setup.h"
 
 NSData *revenant_sorted_keys_data(id object, NSUInteger options, NSError **error);
 
@@ -935,11 +936,6 @@ static NSInteger revenant_json_write_all(NSData *data, NSOutputStream *stream, N
 
 @end
 
-static BOOL revenant_json_slashes_native;
-static BOOL revenant_json_sorted_native;
-static BOOL revenant_json_json5_native;
-static BOOL revenant_json_top_level_native;
-
 static IMP revenant_json_original_data;
 static IMP revenant_json_original_write;
 static IMP revenant_json_original_object_data;
@@ -947,11 +943,9 @@ static IMP revenant_json_original_object_stream;
 
 static BOOL revenant_json_writes_natively(Class cls, NSJSONWritingOptions option, id object, NSString *expected)
 {
-    if (!class_getClassMethod(cls, @selector(dataWithJSONObject:options:error:)))
-        return YES;
     NSData *data = nil;
     @try {
-        data = [cls dataWithJSONObject:object options:option error:nil];
+        data = ((NSData * (*)(id, SEL, id, NSUInteger, NSError **))revenant_json_original_data)(cls, @selector(dataWithJSONObject:options:error:), object, option, nil);
     } @catch (NSException *exception) {
         return NO;
     }
@@ -973,21 +967,59 @@ static BOOL revenant_json_sorts_natively(Class cls)
 
 static BOOL revenant_json_reads_natively(Class cls, NSJSONReadingOptions option, NSString *text)
 {
-    if (!class_getClassMethod(cls, @selector(JSONObjectWithData:options:error:)))
-        return YES;
     id object = nil;
     @try {
-        object = [cls JSONObjectWithData:[text dataUsingEncoding:NSUTF8StringEncoding] options:option error:nil];
+        object = ((id (*)(id, SEL, id, NSUInteger, NSError **))revenant_json_original_object_data)(cls, @selector(JSONObjectWithData:options:error:), [text dataUsingEncoding:NSUTF8StringEncoding], option, nil);
     } @catch (NSException *exception) {
         return NO;
     }
     return [object isKindOfClass:[NSDictionary class]] && [[object objectForKey:@"a"] isEqual:@1];
 }
 
+static BOOL revenant_json_native_slashes(void)
+{
+    static BOOL native;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        native = revenant_json_writes_natively([NSJSONSerialization class], NSJSONWritingWithoutEscapingSlashes, @{@"a/b": @1}, @"{\"a/b\":1}");
+    });
+    return native;
+}
+
+static BOOL revenant_json_native_sorting(void)
+{
+    static BOOL native;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        native = revenant_json_sorts_natively([NSJSONSerialization class]);
+    });
+    return native;
+}
+
+static BOOL revenant_json_native_json5(void)
+{
+    static BOOL native;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        native = revenant_json_reads_natively([NSJSONSerialization class], RevenantJSONJSON5Allowed, @"{a:1}");
+    });
+    return native;
+}
+
+static BOOL revenant_json_native_top_level(void)
+{
+    static BOOL native;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        native = revenant_json_reads_natively([NSJSONSerialization class], RevenantJSONTopLevelDictionaryAssumed, @"\"a\":1");
+    });
+    return native;
+}
+
 static NSData *revenant_json_data_with_json_object(id self, SEL _cmd, id object, NSUInteger options, NSError **error)
 {
-    BOOL slashes = (options & NSJSONWritingWithoutEscapingSlashes) != 0 && !revenant_json_slashes_native;
-    BOOL sorted = (options & NSJSONWritingSortedKeys) != 0 && !revenant_json_sorted_native;
+    BOOL slashes = (options & NSJSONWritingWithoutEscapingSlashes) != 0 && !revenant_json_native_slashes();
+    BOOL sorted = (options & NSJSONWritingSortedKeys) != 0 && !revenant_json_native_sorting();
     if (!slashes && !sorted)
         return ((NSData * (*)(id, SEL, id, NSUInteger, NSError **))revenant_json_original_data)(self, _cmd, object, options, error);
     if (!slashes)
@@ -997,8 +1029,8 @@ static NSData *revenant_json_data_with_json_object(id self, SEL _cmd, id object,
 
 static NSInteger revenant_json_write_with_stream(id self, SEL _cmd, id object, NSOutputStream *stream, NSUInteger options, NSError **error)
 {
-    BOOL slashes = (options & NSJSONWritingWithoutEscapingSlashes) != 0 && !revenant_json_slashes_native;
-    BOOL sorted = (options & NSJSONWritingSortedKeys) != 0 && !revenant_json_sorted_native;
+    BOOL slashes = (options & NSJSONWritingWithoutEscapingSlashes) != 0 && !revenant_json_native_slashes();
+    BOOL sorted = (options & NSJSONWritingSortedKeys) != 0 && !revenant_json_native_sorting();
     if (!slashes && !sorted)
         return ((NSInteger (*)(id, SEL, id, id, NSUInteger, NSError **))revenant_json_original_write)(self, _cmd, object, stream, options, error);
     NSData *data = [self dataWithJSONObject:object options:options error:error];
@@ -1009,8 +1041,8 @@ static NSInteger revenant_json_write_with_stream(id self, SEL _cmd, id object, N
 
 static id revenant_json_object_with_data(id self, SEL _cmd, NSData *data, NSUInteger options, NSError **error)
 {
-    BOOL json5 = (options & RevenantJSONJSON5Allowed) != 0 && !revenant_json_json5_native;
-    BOOL topLevel = (options & RevenantJSONTopLevelDictionaryAssumed) != 0 && !revenant_json_top_level_native;
+    BOOL json5 = (options & RevenantJSONJSON5Allowed) != 0 && !revenant_json_native_json5();
+    BOOL topLevel = (options & RevenantJSONTopLevelDictionaryAssumed) != 0 && !revenant_json_native_top_level();
     if (!json5 && !topLevel)
         return ((id (*)(id, SEL, id, NSUInteger, NSError **))revenant_json_original_object_data)(self, _cmd, data, options, error);
     return revenant_json_decode(data, options, error);
@@ -1018,8 +1050,8 @@ static id revenant_json_object_with_data(id self, SEL _cmd, NSData *data, NSUInt
 
 static id revenant_json_object_with_stream(id self, SEL _cmd, NSInputStream *stream, NSUInteger options, NSError **error)
 {
-    BOOL json5 = (options & RevenantJSONJSON5Allowed) != 0 && !revenant_json_json5_native;
-    BOOL topLevel = (options & RevenantJSONTopLevelDictionaryAssumed) != 0 && !revenant_json_top_level_native;
+    BOOL json5 = (options & RevenantJSONJSON5Allowed) != 0 && !revenant_json_native_json5();
+    BOOL topLevel = (options & RevenantJSONTopLevelDictionaryAssumed) != 0 && !revenant_json_native_top_level();
     if (!json5 && !topLevel)
         return ((id (*)(id, SEL, id, NSUInteger, NSError **))revenant_json_original_object_stream)(self, _cmd, stream, options, error);
     return revenant_json_decode(revenant_json_read_all(stream), options, error);
@@ -1032,19 +1064,10 @@ static void revenant_json_wrap(SEL selector, IMP wrapper, IMP *original)
         *original = system;
 }
 
-__attribute__((constructor)) static void revenant_json_options_install(void)
+REVENANT_SETUP(start, revenant_json_options_install)
 {
-    Class cls = [NSJSONSerialization class];
-    revenant_json_slashes_native = revenant_json_writes_natively(cls, NSJSONWritingWithoutEscapingSlashes, @{@"a/b": @1}, @"{\"a/b\":1}");
-    revenant_json_sorted_native = revenant_json_sorts_natively(cls);
-    revenant_json_json5_native = revenant_json_reads_natively(cls, RevenantJSONJSON5Allowed, @"{a:1}");
-    revenant_json_top_level_native = revenant_json_reads_natively(cls, RevenantJSONTopLevelDictionaryAssumed, @"\"a\":1");
-    if (!revenant_json_slashes_native || !revenant_json_sorted_native) {
-        revenant_json_wrap(@selector(dataWithJSONObject:options:error:), (IMP)revenant_json_data_with_json_object, &revenant_json_original_data);
-        revenant_json_wrap(@selector(writeJSONObject:toStream:options:error:), (IMP)revenant_json_write_with_stream, &revenant_json_original_write);
-    }
-    if (!revenant_json_json5_native || !revenant_json_top_level_native) {
-        revenant_json_wrap(@selector(JSONObjectWithData:options:error:), (IMP)revenant_json_object_with_data, &revenant_json_original_object_data);
-        revenant_json_wrap(@selector(JSONObjectWithStream:options:error:), (IMP)revenant_json_object_with_stream, &revenant_json_original_object_stream);
-    }
+    revenant_json_wrap(@selector(dataWithJSONObject:options:error:), (IMP)revenant_json_data_with_json_object, &revenant_json_original_data);
+    revenant_json_wrap(@selector(writeJSONObject:toStream:options:error:), (IMP)revenant_json_write_with_stream, &revenant_json_original_write);
+    revenant_json_wrap(@selector(JSONObjectWithData:options:error:), (IMP)revenant_json_object_with_data, &revenant_json_original_object_data);
+    revenant_json_wrap(@selector(JSONObjectWithStream:options:error:), (IMP)revenant_json_object_with_stream, &revenant_json_original_object_stream);
 }

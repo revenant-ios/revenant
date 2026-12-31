@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -17,12 +18,6 @@ static const NSUInteger RevenantPrefetchDistance = 1;
 
 @implementation RevenantPrefetchInstaller
 
-+ (void)load
-{
-    if ([UICollectionView instancesRespondToSelector:@selector(isPrefetchingEnabled)])
-        return;
-    [RevenantPrefetchInstaller revenant_install];
-}
 
 + (void)revenant_install
 {
@@ -37,6 +32,14 @@ static const NSUInteger RevenantPrefetchDistance = 1;
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_prefetching10)
+{
+    if ([UICollectionView instancesRespondToSelector:@selector(isPrefetchingEnabled)])
+        return;
+    [RevenantPrefetchInstaller revenant_install];
+}
+
 
 @implementation UICollectionView (RevenantPrefetching10)
 

@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -35,12 +36,7 @@ static void revenant_deliver_safe_area(UIView *view)
         revenant_deliver_safe_area(subview);
 }
 
-@interface RevenantSafeAreaChanges11 : NSObject
-@end
-
-@implementation RevenantSafeAreaChanges11
-
-+ (void)load
+REVENANT_SETUP(load, revenant_safe_area_changes11)
 {
     if ([UIViewController instancesRespondToSelector:@selector(viewSafeAreaInsetsDidChange)])
         return;
@@ -69,7 +65,6 @@ static void revenant_deliver_safe_area(UIView *view)
     }), method_getTypeEncoding(setInsetMethod));
 }
 
-@end
 
 @implementation UIViewController (RevenantSafeAreaChanges11)
 

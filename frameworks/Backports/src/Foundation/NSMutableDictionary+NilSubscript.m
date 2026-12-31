@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#include "../setup.h"
 
 static void (*revenant_original_set_subscript)(id, SEL, id, id);
 
@@ -24,7 +25,7 @@ static BOOL revenant_dictionary_subscript_removes(void)
     return probe.count == 0;
 }
 
-__attribute__((constructor)) static void revenant_dictionary_subscript_install(void)
+REVENANT_SETUP(start, revenant_dictionary_subscript_install)
 {
     if (revenant_dictionary_subscript_removes())
         return;

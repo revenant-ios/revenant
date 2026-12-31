@@ -85,14 +85,10 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
     on_component(function (package, component)
         local ui = component:name() == "ui"
         local kind = ui and "swift-runtime-ui" or "swift-runtime"
-        if package:config("shared") then
-            local runtime = import("@addon.toolchain.revenant.apple.shared_runtime", {anonymous = true})
-            local layout = import("@addon.toolchain.revenant.apple.device_layout", {anonymous = true})
-            local staged = layout.within(path.join("share", "root"), layout.lib(runtime.package_name(kind, runtime.identity(package))))
-            component:add("linkdirs", path.join(package:installdir(), staged))
-        else
-            component:add("linkdirs", path.join(package:installdir(), "lib", "swift", "iphoneos"))
-        end
+        local runtime = import("@addon.toolchain.revenant.apple.shared_runtime", {anonymous = true})
+        local layout = import("@addon.toolchain.revenant.apple.device_layout", {anonymous = true})
+        local staged = layout.within(path.join("share", "root"), layout.lib(runtime.package_name(kind, runtime.identity(package))))
+        component:add("linkdirs", path.join(package:installdir(), staged))
         if not ui then
             component:add("links", "swiftCore")
         end
@@ -274,7 +270,7 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
                 system = "Darwin", builddir = path.absolute(path.join("build", name)),
                 cflags = includes, cxxflags = table.join(includes, extra.cxxflags or {}), ldflags = linked,
                 shflags = extra.shflags or {},
-                swift = {compiler = swiftc, flags = table.join(runtime_flags, extra.swiftflags or {})}})
+                swift = {compiler = swiftc, flags = table.join(runtime_flags, {"-availability-target-version", toolchain:config("sdk")}, extra.swiftflags or {})}})
         end
 
         local ninja = assert(import("lib.detect.find_tool")("ninja"), "ninja builds the Swift runtime").program
@@ -331,26 +327,62 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
         end
         offer(path.join(install, "*.swiftmodule"))
         offer(path.join(install, "*.dylib"))
+        local legacy_layouts = path.join(source, "stdlib", "toolchain", "legacy_layouts", "iphoneos", "layouts-" .. package:arch() .. ".yaml")
+        os.vcp(legacy_layouts, platform .. "/")
+        os.mkdir(path.join(install, "iphoneos"))
+        os.vcp(legacy_layouts, path.join(install, "iphoneos") .. "/")
 
-        local platform_source = path.join(platform_root, "stdlib", "public", "Platform")
+        for _, library in ipairs({"Synchronization", "Observation"}) do
+            local core_include = path.absolute(path.join("build", "core", "include"))
+            configure(library:lower(), path.join(source, "Runtimes", "Supplemental", library),
+                      {swiftflags = {"-resource-dir", resources, "-Xcc", "-I" .. core_include}, cxxflags = {"-I" .. core_include}}, {
+                "-DSwiftCore_DIR=" .. path.absolute(path.join("build", "core", "cmake", "SwiftCore")),
+                "-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=YES", no_interface})
+            offer(path.join(install, "*.swiftmodule"))
+            offer(path.join(install, "iphoneos", "*.swiftmodule"))
+            offer(path.join(install, "iphoneos", package:arch(), "*.dylib"))
+            timed("supplemental:" .. library)
+        end
+
+        local platform_source = path.join(overlays, "stdlib", "public", "Platform")
         local generated = path.absolute(path.join("build", "overlay"))
         local module_cache = path.join(generated, "module-cache")
         os.mkdir(module_cache)
         os.mkdir(generated)
         local overlay_sources = {}
-        local darwin_parts = package:is_arch("arm64") and {"Darwin"} or {"Darwin", "tgmath"}
-        for _, name in ipairs(darwin_parts) do
-            table.insert(overlay_sources, expand(path.join(platform_source, name .. ".swift.gyb"), path.join(generated, name .. ".swift")))
-        end
-        for _, name in ipairs({"Platform.swift", "TiocConstants.swift", "POSIXError.swift", "MachError.swift"}) do
+        table.insert(overlay_sources, expand(path.join(platform_source, "Darwin.swift.gyb"), path.join(generated, "Darwin.swift")))
+        local math_sources = package:is_arch("arm64") and {} or
+                             {expand(path.join(platform_source, "tgmath.swift.gyb"), path.join(generated, "tgmath.swift"))}
+        for _, name in ipairs({"Platform.swift", "TiocConstants.swift", "MachError.swift"}) do
             table.insert(overlay_sources, path.join(platform_source, name))
         end
-        local overlay_flags = table.join({"-target", triple, "-resource-dir", resources, "-module-name", "Darwin", "-module-cache-path", module_cache,
-                                          "-parse-as-library", "-swift-version", "5", "-O", "-wmo",
+        local darwin_overlay = path.join(package:scriptdir(), "..", "..", "..", "frameworks", "SwiftRuntime", "src", "swift-runtime", "overlay")
+        for _, name in ipairs({"Reexports.swift", "DurationTime.swift"}) do
+            table.insert(overlay_sources, path.join(darwin_overlay, "Darwin", name))
+        end
+        local overlay_flags = table.join({"-target", triple, "-resource-dir", resources, "-I", install, "-module-name", "Darwin", "-module-cache-path", module_cache,
+                                          "-D", "SWIFT_STDLIB_HAS_ENVIRON", "-Xcc", "-DSWIFT_STDLIB_HAS_ENVIRON",
+                                          "-parse-as-library", "-swift-version", "5", "-O", "-wmo", "-enable-library-evolution",
                                           "-Xfrontend", "-disable-implicit-concurrency-module-import",
                                           "-Xfrontend", "-disable-implicit-string-processing-module-import",
                                           "-Xfrontend", "-disable-objc-attr-requires-foundation-module"}, use_ld,
                                          runtime_flags, swift.availability(source))
+        for _, foundation in ipairs({{"_DarwinFoundation1", {"POSIXErrorCode.swift", "_DarwinFoundation1.swift"}, math_sources},
+                                     {"_DarwinFoundation2", {"_DarwinFoundation2.swift"}}}) do
+            local name = foundation[1]
+            local foundation_sources = table.join(foundation[3] or {})
+            for _, file in ipairs(foundation[2]) do
+                table.insert(foundation_sources, path.join(darwin_overlay, name, file))
+            end
+            local foundation_module = path.join(install, name .. ".swiftmodule")
+            os.mkdir(foundation_module)
+            local library = "lib" .. "swift" .. name .. ".dylib"
+            os.vrunv(swiftc, table.join(overlay_flags, {"-module-name", name, "-module-abi-name", "Darwin", "-module-link-name", "swift" .. name,
+                     "-emit-module", "-emit-module-path", path.join(foundation_module, package:arch() .. "-apple-ios.swiftmodule"),
+                     "-emit-library", "-o", path.join(install, library),
+                     "-Xlinker", "-install_name", "-Xlinker", "@rpath/" .. library, "-Xlinker", "-headerpad_max_install_names",
+                     "-L" .. install, "-lswiftCore"}, dylib_version_xlinker, foundation_sources))
+        end
         local darwin_module = path.join(install, "Darwin.swiftmodule")
         os.mkdir(darwin_module)
         os.vrunv(swiftc, table.join(overlay_flags, {"-emit-module", "-emit-module-path",
@@ -361,6 +393,31 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
                  "-L" .. install, "-lswiftCore"}))
         offer(path.join(install, "Darwin.swiftmodule"))
         offer(path.join(install, "libswiftDarwin.dylib"))
+        local foundation3_source = path.join(generated, "_DarwinFoundation3.swift")
+        io.writefile(foundation3_source, "")
+        os.vrunv(swiftc, table.join(overlay_flags, {"-module-name", "_DarwinFoundation3", "-emit-library",
+                 "-o", path.join(install, "libswift_DarwinFoundation3.dylib"), "-Xlinker", "-install_name", "-Xlinker", "@rpath/libswift_DarwinFoundation3.dylib",
+                 "-Xlinker", "-reexport-lswiftDarwin", "-L" .. install}, dylib_version_xlinker, {foundation3_source}))
+        offer(path.join(install, "libswift_DarwinFoundation*.dylib"))
+        offer(path.join(install, "_DarwinFoundation*.swiftmodule"))
+        local expected_abi = {}
+        for symbol in io.readfile(path.join(package:scriptdir(), "abi", "darwin-foundation.txt")):gmatch("[^\n]+") do
+            expected_abi[symbol] = true
+        end
+        local exported_abi = {}
+        for _, library in ipairs({"libswiftDarwin.dylib", "libswift_DarwinFoundation1.dylib", "libswift_DarwinFoundation2.dylib"}) do
+            for line in os.iorunv("xcrun", {"nm", "-gU", path.join(install, library)}):gmatch("[^\n]+") do
+                local symbol = line:match("(%S+)$"):gsub("^_", ""):gsub("^%$s6Darwin", "")
+                exported_abi[symbol] = true
+            end
+        end
+        local missing_abi = {}
+        for symbol in pairs(expected_abi) do
+            if not exported_abi[symbol] then
+                table.insert(missing_abi, symbol)
+            end
+        end
+        assert(#missing_abi == 0, "the Darwin dylibs miss " .. #missing_abi .. " symbols of the SDK interfaces: " .. table.concat(missing_abi, " "))
         timed("darwin")
 
         local foundation_links = {}
@@ -376,13 +433,14 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
         local function build_overlay(name, overlay_sources, links, objects, opt)
             local module = path.join(install, name .. ".swiftmodule")
             os.mkdir(module)
-            local flags = table.join({"-target", triple, "-resource-dir", resources, "-module-name", name, "-module-cache-path", opt and opt.module_cache or module_cache,
+            local flags = table.join({"-target", triple, "-resource-dir", resources, "-I", install, "-module-name", name, "-module-cache-path", opt and opt.module_cache or module_cache,
                                       "-parse-as-library", "-swift-version", "5", "-O", "-wmo",
                                       "-Xfrontend", "-disable-implicit-string-processing-module-import",
+                                      "-Xfrontend", "-module-load-mode", "-Xfrontend", "only-serialized",
                                       "-Xcc", "-Rmodule-build", "-Xcc", "-Rmodule-import"}, use_ld,
                                      opt and opt.extra_flags or {},
                                      (opt and opt.concurrency) and {} or {"-Xfrontend", "-disable-implicit-concurrency-module-import"},
-                                     package:is_arch("arm64") and {"-enable-library-evolution"} or {},
+                                     {"-enable-library-evolution"},
                                      runtime_flags, swift.availability(source))
             local object = path.join(generated, name .. ".o")
             local linked = {}
@@ -581,16 +639,6 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
                                             path.join(revenant_overlay, "CoreMedia", "CMSampleBuffer.swift")},
                               table.join(foundation_links, {"-framework", "CoreMedia"}), nil,
                               {module_cache = coremedia_cache, extra_flags = lowered_cc})
-                local photos_cache = path.join(generated, "module-cache-photos")
-                os.mkdir(photos_cache)
-                local photos = path.join(uikit, "stdlib", "public", "Darwin", "Photos")
-                local gated_phchange, gated = io.readfile(path.join(photos, "PHChange.swift")):gsub(
-                    "@available%(iOS [%d%.]+, [^%)]*%)\nextension PHChange {", "@available(iOS " .. minimum .. ", *)\nextension PHChange {")
-                assert(gated == 1, "PHChange.swift no longer declares its extension with an iOS availability the backport gate expects")
-                io.writefile(path.join(generated, "PHChange.swift"), gated_phchange)
-                build_overlay("Photos", {path.join(generated, "PHChange.swift"), path.join(photos, "PHProjectChangeRequest.swift")},
-                              table.join(foundation_links, {"-lswiftCoreMedia", "-Xlinker", "-weak_framework", "-Xlinker", "Photos"}), nil,
-                              {module_cache = photos_cache, extra_flags = lowered_cc})
                 local avfoundation_cache = path.join(generated, "module-cache-avfoundation")
                 os.mkdir(avfoundation_cache)
                 local avfoundation = path.join(uikit, "stdlib", "public", "Darwin", "AVFoundation")
@@ -609,12 +657,16 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
                                                avfoundation_notifications},
                               table.join(foundation_links, {"-lswiftCoreMedia", "-framework", "AVFoundation"}), nil,
                               {module_cache = avfoundation_cache, extra_flags = lowered_cc})
-                local mediaplayer_cache = path.join(generated, "module-cache-mediaplayer")
-                os.mkdir(mediaplayer_cache)
-                local mediaplayer = path.join(uikit, "stdlib", "public", "Darwin", "MediaPlayer")
-                build_overlay("MediaPlayer", {path.join(mediaplayer, "MPMusicPlayerPlayParameters.swift")},
-                              table.join(foundation_links, {"-framework", "MediaPlayer"}), nil,
-                              {module_cache = mediaplayer_cache, extra_flags = lowered_cc})
+                local photos_cache = path.join(generated, "module-cache-photos")
+                os.mkdir(photos_cache)
+                local photos = path.join(uikit, "stdlib", "public", "Darwin", "Photos")
+                local gated_phchange, gated = io.readfile(path.join(photos, "PHChange.swift")):gsub(
+                    "@available%(iOS [%d%.]+, [^%)]*%)\nextension PHChange {", "@available(iOS " .. minimum .. ", *)\nextension PHChange {")
+                assert(gated == 1, "PHChange.swift no longer declares its extension with an iOS availability the backport gate expects")
+                io.writefile(path.join(generated, "PHChange.swift"), gated_phchange)
+                build_overlay("Photos", {path.join(generated, "PHChange.swift"), path.join(photos, "PHProjectChangeRequest.swift")},
+                              table.join(foundation_links, {"-lswiftCoreMedia", "-Xlinker", "-weak_framework", "-Xlinker", "Photos"}), nil,
+                              {module_cache = photos_cache, extra_flags = lowered_cc})
                 local coreaudio_cache = path.join(generated, "module-cache-coreaudio")
                 os.mkdir(coreaudio_cache)
                 local coreaudio = path.join(uikit, "stdlib", "public", "Darwin", "CoreAudio")
@@ -645,6 +697,12 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
                                         path.join(revenant_overlay, "UIKit", "UIKitSymbolEffects.swift")},
                               table.join(foundation_links, {"-lswiftQuartzCore", "-lswiftSymbols", "-framework", "QuartzCore", "-framework", "UIKit"}), {initializers},
                               {module_cache = uikit_cache, extra_flags = {"-Xcc", "-ivfsoverlay", "-Xcc", lowered_headers, "-Xcc", "-I", "-Xcc", lowered_include}})
+                local mediaplayer_cache = path.join(generated, "module-cache-mediaplayer")
+                os.mkdir(mediaplayer_cache)
+                local mediaplayer = path.join(uikit, "stdlib", "public", "Darwin", "MediaPlayer")
+                build_overlay("MediaPlayer", {path.join(mediaplayer, "MPMusicPlayerPlayParameters.swift")},
+                              table.join(foundation_links, {"-framework", "MediaPlayer"}), nil,
+                              {module_cache = mediaplayer_cache, extra_flags = lowered_cc})
                 local photosui_cache = path.join(generated, "module-cache-photosui")
                 os.mkdir(photosui_cache)
                 build_overlay("PhotosUI", {path.join(revenant_overlay, "PhotosUI", "PhotosUI.swift")},
@@ -660,7 +718,7 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
             end
         end
 
-        for _, library in ipairs({"Synchronization", "Observation", "StringProcessing"}) do
+        for _, library in ipairs({"StringProcessing"}) do
             local core_include = path.absolute(path.join("build", "core", "include"))
             configure(library:lower(), path.join(source, "Runtimes", "Supplemental", library),
                       {swiftflags = {"-resource-dir", resources, "-Xcc", "-I" .. core_include}, cxxflags = {"-I" .. core_include}}, {

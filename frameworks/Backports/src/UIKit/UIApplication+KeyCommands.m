@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -92,12 +93,7 @@ static BOOL revenant_fire_key_command(NSString *input, NSInteger flags)
     return NO;
 }
 
-@interface RevenantKeyCommandInstaller : NSObject
-@end
-
-@implementation RevenantKeyCommandInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_key_command_installer)
 {
     void *graphics = dlopen("/System/Library/PrivateFrameworks/GraphicsServices.framework/GraphicsServices", RTLD_LAZY);
     gs_type = graphics ? dlsym(graphics, "GSEventGetType") : NULL;
@@ -119,4 +115,3 @@ static BOOL revenant_fire_key_command(NSString *input, NSInteger flags)
     }), method_getTypeEncoding(method));
 }
 
-@end

@@ -1,3 +1,4 @@
+#include "../setup.h"
 #include "../revenant_impl.h"
 #import "RevenantSplit.h"
 #import <objc/message.h>
@@ -245,12 +246,7 @@ static void revenant_notify_mode(UISplitViewController *split, UISplitViewContro
 
 @end
 
-@interface RevenantSplitInstaller : NSObject
-@end
-
-@implementation RevenantSplitInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_split_installer)
 {
     if ([UISplitViewController instancesRespondToSelector:@selector(preferredDisplayMode)])
         return;
@@ -270,7 +266,6 @@ static void revenant_notify_mode(UISplitViewController *split, UISplitViewContro
     }));
 }
 
-@end
 
 @implementation UISplitViewController (RevenantDisplayModes8)
 

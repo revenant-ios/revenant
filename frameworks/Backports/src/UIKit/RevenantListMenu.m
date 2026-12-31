@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantListMenu.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -106,15 +107,9 @@ static void revenant_hook_delegate(Class cls, SEL setter, NSArray *selectors)
     }), method_getTypeEncoding(method));
 }
 
-@interface RevenantListMenuHooks : NSObject
-@end
-
-@implementation RevenantListMenuHooks
-
-+ (void)load
+REVENANT_SETUP(load, revenant_list_menu_hooks)
 {
     revenant_hook_delegate([UITableView class], @selector(setDelegate:), @[@"tableView:contextMenuConfigurationForRowAtIndexPath:point:"]);
     revenant_hook_delegate([UICollectionView class], @selector(setDelegate:), @[@"collectionView:contextMenuConfigurationForItemAtIndexPath:point:"]);
 }
 
-@end

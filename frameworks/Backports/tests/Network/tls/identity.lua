@@ -11,3 +11,14 @@ function write(folder)
     os.vrunv("openssl", {"pkcs12", "-export", "-inkey", key, "-in", certificate, "-out", identity, "-passout", "pass:" .. PASSPHRASE})
     return identity
 end
+
+function write_source(folder)
+    local bytes = io.readfile(write(folder), {encoding = "binary"})
+    local values = {}
+    for index = 1, #bytes do
+        table.insert(values, tostring(bytes:byte(index)))
+    end
+    local source = path.join(folder, "identity.swift")
+    io.writefile(source, string.format("let identityBytes: [UInt8] = [%s]\n", table.concat(values, ",")))
+    return source
+end

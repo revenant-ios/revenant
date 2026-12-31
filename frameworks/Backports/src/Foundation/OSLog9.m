@@ -1,10 +1,11 @@
 #include "../revenant_impl.h"
 #import "RevenantOSLog.h"
 #include <errno.h>
+#include "../setup.h"
 
 struct os_log_s _os_log_default;
 
-__attribute__((constructor)) static void revenant_os_log_default(void)
+REVENANT_SETUP(start, revenant_os_log_default)
 {
     _os_log_default.isa = [RevenantOSLog class];
     _os_log_default.subsystem = "";

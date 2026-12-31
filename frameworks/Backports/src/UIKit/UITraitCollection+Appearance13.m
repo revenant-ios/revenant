@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantTraitStyle.h"
 #import "RevenantTraits17.h"
 #import "RevenantSymbols.h"
@@ -263,17 +264,11 @@ static UITraitCollection *revenant_current_base(void)
     return screen ? screen : [UITraitCollection traitCollectionWithTraitsFromCollections:@[]];
 }
 
-@interface RevenantTraitKinds13 : NSObject
-@end
-
-@implementation RevenantTraitKinds13
-
-+ (void)load
+REVENANT_SETUP(load, revenant_trait_kinds13)
 {
     revenant_register_thirteen();
 }
 
-@end
 
 @implementation UITraitCollection (RevenantAppearance13)
 

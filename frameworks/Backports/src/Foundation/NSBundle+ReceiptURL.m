@@ -1,17 +1,13 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#include "../setup.h"
 
 static NSURL *revenant_receipt(NSBundle *bundle)
 {
     return [bundle.bundleURL URLByAppendingPathComponent:@"StoreKit/receipt"];
 }
 
-@interface RevenantReceiptInstaller : NSObject
-@end
-
-@implementation RevenantReceiptInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_install_receipt_url)
 {
     SEL selector = @selector(appStoreReceiptURL);
     IMP replacement = imp_implementationWithBlock(^NSURL *(NSBundle *self_) {
@@ -23,8 +19,6 @@ static NSURL *revenant_receipt(NSBundle *bundle)
     else
         class_addMethod([NSBundle class], selector, replacement, "@@:");
 }
-
-@end
 
 @implementation NSBundle (RevenantReceiptURL)
 

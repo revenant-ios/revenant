@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 #import "RevenantMethodProem.h"
 #import <objc/runtime.h>
+#include "../setup.h"
 
 double const BACKPORT_IMPL(NSBundleResourceRequestLoadingPriorityUrgent) = 1.0;
 NSString *const BACKPORT_IMPL(NSBundleResourceRequestLowDiskSpaceNotification) = @"NSBundleResourceRequestLowDiskSpaceNotification";
@@ -204,7 +205,7 @@ void RevenantInstallNSBundleAdditions(Class bundle)
                         "d@:@@");
 }
 
-__attribute__((constructor)) static void RevenantInstallOnNSBundle(void)
+REVENANT_SETUP(start, RevenantInstallOnNSBundle)
 {
     Class bundle = objc_getClass("NSBundle");
     if (bundle == Nil) {

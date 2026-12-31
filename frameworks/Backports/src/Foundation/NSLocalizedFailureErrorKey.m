@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #import <dlfcn.h>
+#include "../setup.h"
 
 NSErrorUserInfoKey const BACKPORT_IMPL(NSLocalizedFailureErrorKey) = @"NSLocalizedFailure";
 
@@ -11,7 +12,7 @@ static NSString *revenant_failure_sentence(NSError *error, NSString *failure)
     return reason.length ? [NSString stringWithFormat:@"%@ %@", failure, reason] : failure;
 }
 
-__attribute__((constructor)) static void revenant_install_failure_description(void)
+REVENANT_SETUP(start, revenant_install_failure_description)
 {
     void *foundation = dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", RTLD_LAZY | RTLD_NOLOAD);
     BOOL released = foundation && dlsym(foundation, "NSLocalizedFailureErrorKey");

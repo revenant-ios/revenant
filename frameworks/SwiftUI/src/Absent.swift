@@ -6,25 +6,23 @@ public enum AccessibilityLabeledPairRole { case label, content }
 public enum AccessibilityTextContentType { case plain, console, fileSystem, messaging, narrative, sourceCode, spreadsheet, wordProcessing }
 public enum MoveCommandDirection { case up, down, left, right }
 public struct PresentationDetent: Hashable {
-    let name: String
-    let customType: Any.Type?
-    init(name: String, custom: Any.Type? = nil) { self.name = name; customType = custom }
-    var customHeight: CGFloat? {
-        guard let customType else { return nil }
-        return (customType as? any CustomPresentationDetent.Type)?.height(in: Context(maxDetentValue: maxDetentValue))
-    }
-    public static func == (a: PresentationDetent, b: PresentationDetent) -> Bool { a.name == b.name }
-    public func hash(into hasher: inout Hasher) { hasher.combine(name) }
+    enum Kind: Hashable { case medium, large, height(CGFloat), fraction(CGFloat), custom(ObjectIdentifier) }
+    let kind: Kind
+    let customType: (any CustomPresentationDetent.Type)?
+    init(_ kind: Kind, custom: (any CustomPresentationDetent.Type)? = nil) { self.kind = kind; customType = custom }
+    var customHeight: CGFloat? { customType?.height(in: Context(maxDetentValue: maxDetentValue)) }
+    public static func == (a: PresentationDetent, b: PresentationDetent) -> Bool { a.kind == b.kind }
+    public func hash(into hasher: inout Hasher) { hasher.combine(kind) }
     public var hashValue: Int { var h = Hasher(); hash(into: &h); return h.finalize() }
-    public static let medium = PresentationDetent(name: "medium")
-    public static let large = PresentationDetent(name: "large")
-    public static func height(_ height: CGFloat) -> PresentationDetent { PresentationDetent(name: "height") }
+    public static let medium = PresentationDetent(.medium)
+    public static let large = PresentationDetent(.large)
+    public static func height(_ height: CGFloat) -> PresentationDetent { PresentationDetent(.height(height)) }
     public static func custom<D: CustomPresentationDetent>(_ type: D.Type) -> PresentationDetent {
-        PresentationDetent(name: "custom-\(String(describing: type))", custom: type)
+        PresentationDetent(.custom(ObjectIdentifier(type)), custom: type)
     }
     public var maxDetentValue: CGFloat { Context.maximum }
 
-    public static func fraction(_ fraction: CGFloat) -> PresentationDetent { PresentationDetent(name: "fraction") }
+    public static func fraction(_ fraction: CGFloat) -> PresentationDetent { PresentationDetent(.fraction(fraction)) }
 }
 public enum PresentationAdaptation { case automatic, none, popover, sheet, fullScreenCover }
 public enum ToolbarRole { case automatic, navigationStack, browser, editor }

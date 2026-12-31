@@ -50,7 +50,7 @@ function backports_subset(rows, selected)
         if not keep[name] then
             local library = byname[name]
             if not library then
-                return {}, "REVENANT_BACKPORTS_LIBRARIES names " .. name .. ", which is no Backports library"
+                return {}, "the selection of Backports libraries names " .. name .. ", which is no Backports library"
             end
             keep[name] = true
             for _, dependency in ipairs(library.libraries) do

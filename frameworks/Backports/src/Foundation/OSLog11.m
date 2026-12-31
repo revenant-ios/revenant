@@ -1,10 +1,11 @@
 #include "../revenant_impl.h"
 #import "RevenantOSLog.h"
 #include <errno.h>
+#include "../setup.h"
 
 struct os_log_s _os_log_disabled;
 
-__attribute__((constructor)) static void revenant_os_log_disabled(void)
+REVENANT_SETUP(start, revenant_os_log_disabled)
 {
     _os_log_disabled.isa = [RevenantOSLog class];
     _os_log_disabled.subsystem = revenant_os_log_disabled_marker;

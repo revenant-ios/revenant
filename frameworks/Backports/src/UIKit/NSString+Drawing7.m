@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -8,12 +9,7 @@ static void revenant_draw_in_rect(NSString *self, SEL selector, CGRect rect, NSD
     [[[NSAttributedString alloc] initWithString:self attributes:attributes] drawWithRect:rect options:NSStringDrawingUsesLineFragmentOrigin context:nil];
 }
 
-@interface RevenantStringDrawing : NSObject
-@end
-
-@implementation RevenantStringDrawing
-
-+ (void)load
+REVENANT_SETUP(load, revenant_string_drawing)
 {
     if ([NSString instancesRespondToSelector:@selector(sizeWithAttributes:)])
         return;
@@ -22,7 +18,6 @@ static void revenant_draw_in_rect(NSString *self, SEL selector, CGRect rect, NSD
         method_setImplementation(native, (IMP)revenant_draw_in_rect);
 }
 
-@end
 
 @implementation NSString (RevenantDrawing7)
 

@@ -2,7 +2,11 @@ import UIKit
 import CoreData
 
 final class FetchBox<Result: NSFetchRequestResult>: NSObject, NSFetchedResultsControllerDelegate {
-    weak var node: CompositeNode?
+    var link: NodeLink?
+    var node: CompositeNode? {
+        get { link?.composite }
+        set { link = newValue?.link }
+    }
     var controller: NSFetchedResultsController<Result>?
     var context: NSManagedObjectContext?
     var request: NSFetchRequest<Result>

@@ -34,6 +34,10 @@ REVENANT_CASE(metal_buffer_texture)
     BOOL flip = (BOOL)negative;
     static const uint8_t red[4] = {255, 0, 0, 255}, written[4] = {10, 20, 30, 40}, replaced[4] = {50, 60, 70, 80};
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    if (!device) {
+        revenant_expect_true(@"the device draws with Metal", NO, @"no device");
+        return;
+    }
     id<MTLCommandQueue> queue = [device newCommandQueue];
     NSUInteger length = revenant_start + revenant_rows * revenant_row_bytes;
     id<MTLBuffer> buffer = [device newBufferWithLength:length options:MTLResourceStorageModeShared];

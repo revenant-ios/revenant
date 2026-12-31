@@ -51,12 +51,26 @@ local function wait_for(device, settings, text, tries, pause)
 end
 
 local function shot(device, settings, file)
-    if not on_device(device, settings, SHOT .. " /tmp/screenshot.png") then
-        raise("the phone took no screenshot")
-    end
-    if not device.fetch(settings, "/tmp/screenshot.png", file) then
+    local remote = device.staging() .. "/screenshot.png"
+    device.run(settings, "mkdir -p " .. device.staging() .. " && " .. SHOT .. " " .. remote)
+    if not device.fetch(settings, remote, file) then
         raise("the screenshot could not be fetched to %s", file)
     end
+end
+
+local function settle(device, settings)
+    local remote = device.staging() .. "/screenshot.png"
+    local command = "mkdir -p " .. device.staging() .. " && " .. SHOT .. " " .. remote .. " && sha256sum " .. remote
+    local before
+    for _ = 1, 20 do
+        local picture = device.run(settings, command, {capture = true}):match("%x+")
+        if picture == before then
+            return
+        end
+        before = picture
+        os.sleep(500)
+    end
+    print("the screen still changes after 20 pictures: the next one catches it in motion")
 end
 
 local function screen_height(device, settings)
@@ -192,17 +206,41 @@ local function unlock(device, settings)
     if state ~= "locked" then
         raise("the screen is %s: revenant-unlock slides only a lock screen without a passcode", state or "not readable")
     end
-    device.run(settings, UNLOCK .. " wake; sleep 1; " .. UNLOCK .. " drag " .. table.concat(slide(device, settings), " "))
-    os.sleep(3000)
-    if (on_device(device, settings, UNLOCK .. " status") or ""):match("%a+") ~= "unlocked" then
-        raise("the screen is still locked after the slide to unlock")
-    end
+    local drag = UNLOCK .. " wake && " .. UNLOCK .. " drag " .. table.concat(slide(device, settings), " ")
     slid = true
+    for _ = 1, 5 do
+        device.run(settings, drag)
+        for _ = 1, 4 do
+            if (on_device(device, settings, UNLOCK .. " status") or ""):match("%a+") == "unlocked" then
+                return
+            end
+            os.sleep(500)
+        end
+    end
+    raise("the screen is still locked after the slide to unlock")
+end
+
+local function running(device, settings)
+    return on_device(device, settings, "launchctl list | grep 'UIKitApplication:" .. BUNDLE .. "' && echo running")
+end
+
+local function stop(device, settings)
+    if not running(device, settings) then
+        return
+    end
+    device.run(settings, "killall SwiftUIDemo")
+    for _ = 1, 20 do
+        if not running(device, settings) then
+            return
+        end
+        os.sleep(500)
+    end
+    raise("the demo that already ran on the phone did not stop")
 end
 
 local function await_launch(device, settings)
     for _ = 1, 10 do
-        if on_device(device, settings, "launchctl list | grep 'UIKitApplication:" .. BUNDLE .. "' && echo running") then
+        if running(device, settings) then
             return
         end
         os.sleep(1000)
@@ -213,8 +251,8 @@ end
 
 local function start(device, settings, setup)
     unlock(device, settings)
-    on_device(device, settings, "killall SwiftUIDemo")
-    device.run(settings, "sleep 1; rm -rf /var/revenant/show /var/revenant/gesture /var/revenant/snapshots.on /var/revenant/snapshots.png "
+    stop(device, settings)
+    device.run(settings, "rm -rf /var/revenant/show /var/revenant/gesture /var/revenant/snapshots.on /var/revenant/snapshots.png "
                .. "/var/revenant/snapshots.only /var/revenant/swiftui-snapshots " .. LOG .. " " .. LAUNCH_OUT .. " " .. LAUNCH_ERR .. "; " .. setup
                .. "; " .. SBLAUNCH .. " --stdout " .. LAUNCH_OUT .. " --stderr " .. LAUNCH_ERR .. " " .. EMULATOR_CONDITIONS .. " " .. BUNDLE)
     await_launch(device, settings)
@@ -261,7 +299,7 @@ local function run_shots(arguments)
             local touches = EXTERNAL_TOUCHES[scenario] or {}
             if #touches > 0 then
                 wait_for(device, settings, "gesture: waiting", 60, 1000)
-                os.sleep(1000)
+                settle(device, settings)
                 local row = string.format("%.4f", ROW_CENTRE_POINTS / screen_height(device, settings))
                 for _, touch in ipairs(touches) do
                     device.run(settings, UNLOCK .. " " .. (touch:gsub("ROW", row)))
@@ -286,7 +324,7 @@ local function run_shots(arguments)
             for index = 1, math.max(calibrate, 1) do
                 start(device, settings, "printf %s " .. scenario .. " > /var/revenant/show; chmod 666 /var/revenant/show")
                 local ready = wait_for(device, settings, "live: " .. scenario .. " ready", 60, 1000)
-                os.sleep(8000)
+                settle(device, settings)
                 local passed, why = outcome.live_outcome(ready)
                 local file = path.join(out, "live-" .. scenario .. (calibrate > 0 and ("-" .. index) or "")
                                     .. (passed and "" or "-failed") .. ".png")
@@ -377,11 +415,15 @@ local function run_shots(arguments)
 end
 
 local function shots(arguments)
-    local ok, problem = pcall(run_shots, arguments)
+    local problem
+    try {
+        function () run_shots(arguments) end,
+        catch { function (errors) problem = errors end }
+    }
     local device, settings = phone()
     lock(device, settings)
-    if not ok then
-        error(problem, 0)
+    if problem then
+        raise(problem)
     end
 end
 

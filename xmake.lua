@@ -44,7 +44,7 @@ if is_plat("iphoneos") then
 end
 
 if toolchain_ready() then
-    includes("frameworks/Combine", "frameworks/SwiftUI", "frameworks/SwiftRuntime", "frameworks/AppleCompat", "frameworks/Backports", "frameworks/WebKit")
+    includes("frameworks/Combine", "frameworks/SwiftUI", "frameworks/SwiftRuntime", "frameworks/AppleCompat", "frameworks/Backports", "frameworks/Gateway", "frameworks/WebKit")
     includes(toolchain_path("neon"), toolchain_path("src", "render-png"), "tests/toolchain")
 end
 if toolchain_ready() then

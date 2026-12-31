@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#include "../setup.h"
 
 static const NSDirectoryEnumerationOptions revenant_post_order_option = 1UL << 3;
 
@@ -98,12 +99,7 @@ __attribute__((visibility("hidden")))
 
 @end
 
-@interface RevenantPostOrderInstaller : NSObject
-@end
-
-@implementation RevenantPostOrderInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_install_post_order)
 {
 #ifdef REVENANT_HOST_DIFFERENTIAL
     return;
@@ -125,5 +121,3 @@ __attribute__((visibility("hidden")))
         }), method_getTypeEncoding(method));
     }
 }
-
-@end

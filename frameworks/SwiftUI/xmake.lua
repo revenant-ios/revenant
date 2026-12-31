@@ -9,13 +9,18 @@ if component ~= "" and component ~= "SwiftUI" and component ~= "SwiftUIDemo" the
 end
 
 if is_plat("iphoneos") then
-    if component == "SwiftUI" or component == "SwiftUIDemo" then
+    local MODULE_BACKPORTS = {"MapKitBackports"}
+    local APPLICATION_BACKPORTS = {"UIKitBackports", "CoreDataBackports"}
+    if component ~= "" then
+        function backports_selection()
+            return table.concat(component == "SwiftUI" and MODULE_BACKPORTS or table.join(MODULE_BACKPORTS, APPLICATION_BACKPORTS), ",")
+        end
         add_requires("revenant@swift-runtime", {alias = "swift-runtime"})
         add_requires("revenant@libcxx", {alias = "libcxx"})
         add_requires("revenant@combine", {alias = "combine"})
     end
 
-    local foundation = (os.getenv("REVENANT_BACKPORTS_LIBRARIES") or "") == ""
+    local foundation = component == ""
     if foundation then
         add_requires("revenant@backports", {alias = "backports"})
     end
@@ -52,7 +57,7 @@ if is_plat("iphoneos") then
         add_packages("combine")
         foundation_packages()
         add_files("examples/showcase/*.swift")
-        add_deps("UIKitBackports", "CoreDataBackports")
+        add_deps(table.unpack(APPLICATION_BACKPORTS))
         relink_after_backports()
         add_frameworks("UIKit", "Foundation", "CoreGraphics", "QuartzCore", "CoreData")
         set_optimize("fastest")
@@ -69,7 +74,7 @@ if is_plat("iphoneos") then
         add_packages("combine")
         foundation_packages()
         add_files(...)
-        add_deps("UIKitBackports", "CoreDataBackports")
+        add_deps(table.unpack(APPLICATION_BACKPORTS))
         relink_after_backports()
         add_frameworks("UIKit", "Foundation", "CoreGraphics", "QuartzCore", "CoreData")
         set_optimize("fastest")
@@ -86,7 +91,8 @@ if is_plat("iphoneos") then
         set_optimize("fastest")
         add_files("src/*.swift")
         set_values("swift.cxx_interop", "off")
-        add_deps("MapKitBackports")
+        set_values("apple.platform_library", true)
+        add_deps(table.unpack(MODULE_BACKPORTS))
         add_values("swift.flags", "-enforce-exclusivity=unchecked", "-suppress-warnings", "-module-link-name", "SwiftUI")
         add_frameworks("UIKit", "QuartzCore", "CoreGraphics", "CoreData", "Foundation", "CoreFoundation", "MapKit", "CoreLocation")
 
@@ -108,6 +114,23 @@ if is_plat("iphoneos") then
         end
 
     includes("examples/showcase/device")
+
+    target("SwiftUIArmv7Link")
+        set_kind("phony")
+        set_default(false)
+        add_deps("SwiftUIDemo", "SwiftUISnapshots")
+        add_tests("link")
+        on_test(function (target, opt)
+            local ok = true
+            for _, name in ipairs({"SwiftUIDemo", "SwiftUISnapshots"}) do
+                local app = target:dep(name)
+                if not os.isfile(app:targetfile()) then
+                    print("SwiftUIArmv7Link: %s did not link: %s is missing", name, app:targetfile())
+                    ok = false
+                end
+            end
+            return ok
+        end)
 
     if component == "SwiftUIDemo" then
         return
@@ -181,5 +204,85 @@ if is_plat("iphoneos") then
             end
             print("%s: a rejection naming %s was expected, and %s", opt.name, opt.rejected, first or (status == 0 and "it compiled" or "the compiler said nothing"))
             return false
+        end)
+
+    target("SwiftUIABI")
+        set_kind("phony")
+        set_default(false)
+        add_deps("SwiftUI")
+        add_tests("apple-interface")
+        on_test(function (target, opt)
+            import("core.base.json")
+            local abi = import("check", {rootdir = path.join(os.scriptdir(), "tests", "abi"), anonymous = true})
+            local module = target:dep("SwiftUI")
+            local toolchain = module:toolchain("apple-ios")
+            toolchain:load()
+            local runtime = assert(module:pkg("swift-runtime"), "SwiftUI is compiled against revenant@swift-runtime")
+            local swiftc = assert(table.wrap((runtime:envs() or {}).SWIFT_EXEC)[1], "swift-runtime names no compiler; reinstall it")
+            local sdk = toolchain:config("sdkdir")
+            local version = json.loadfile(path.join(sdk, "SDKSettings.json")).Version
+            local providers = {module:targetfile()}
+            for _, pattern in ipairs({path.join(runtime:installdir(), "**.a"), path.join(runtime:installdir(), "**.dylib")}) do
+                table.join2(providers, os.files(pattern))
+            end
+            for _, dependency in ipairs(module:orderdeps()) do
+                if dependency:kind() == "shared" then
+                    table.insert(providers, dependency:targetfile())
+                end
+            end
+            abi.main(swiftc, "arm64e-apple-ios" .. version, sdk, table.unpack(providers))
+            return true
+        end)
+end
+
+if is_plat("macosx") then
+    add_requires("toolchain@swift 6.4.0", {alias = "swiftui-abi-swift", host = true})
+    target("SwiftUIABIHost")
+        set_kind("phony")
+        set_default(false)
+        add_packages("iphoneos-sdk", "swiftui-abi-swift")
+        add_tests("host-interface")
+        on_test(function (target, opt)
+            local abi = import("check", {rootdir = path.join(os.scriptdir(), "tests", "abi"), anonymous = true})
+            local workspace = import("revenant.workspace", {anonymous = true})
+            local swiftc = path.join(target:pkg("swiftui-abi-swift"):installdir(), "bin", "swiftc")
+            local sdk = path.join(target:pkg("iphoneos-sdk"):installdir(), "Developer.app", "Contents", "Developer", "Platforms", "iPhoneOS.platform", "Developer", "SDKs", "iPhoneOS26.2.sdk")
+            local triple = "arm64e-apple-ios26.2"
+            local output = workspace.run("swiftui", "abi", "module")
+            os.mkdir(output)
+            local object = path.join(output, "SwiftUI.o")
+            os.vrunv(swiftc, table.join({"-c", "-wmo", "-target", triple, "-sdk", sdk, "-parse-as-library", "-enable-library-evolution", "-module-name", "SwiftUI", "-suppress-warnings", "-o", object}, os.files(path.join(os.scriptdir(), "src", "*.swift"))))
+            local providers = {object, path.join(sdk, "System", "Library", "Frameworks", "SwiftUI.framework", "SwiftUI.tbd"),
+                                path.join(sdk, "System", "Library", "Frameworks", "SwiftUICore.framework", "SwiftUICore.tbd"),
+                                path.join(sdk, "System", "Library", "Frameworks", "Foundation.framework", "Foundation.tbd")}
+            table.join2(providers, os.files(path.join(sdk, "usr", "lib", "swift", "*.tbd")))
+            table.join2(providers, os.files(path.join(sdk, "usr", "lib", "libobjc.tbd")))
+            table.join2(providers, os.files(path.join(sdk, "usr", "lib", "libSystem.tbd")))
+            abi.main(swiftc, triple, sdk, table.unpack(providers))
+            return true
+        end)
+
+    target("SwiftUIReferenceSnapshots")
+        set_kind("phony")
+        set_default(false)
+        add_tests("apple-simulator")
+        on_test(function (target, opt)
+            local workspace = import("revenant.workspace", {anonymous = true})
+            local capture = import("capture", {rootdir = path.join(os.scriptdir(), "tests", "abi", "snapshots"), anonymous = true})
+            local sdk = try { function () return os.iorunv("xcrun", {"--sdk", "iphonesimulator", "--show-sdk-path"}):trim() end }
+            if not sdk or #sdk == 0 then
+                raise("%s: no iphonesimulator SDK; install the iOS Simulator platform in Xcode", opt.name)
+            end
+            local out = workspace.run("swiftui", "reference-snapshots")
+            capture.main(out)
+            local manifest = io.readfile(path.join(out, "manifest.txt")):trim():split("\n")
+            local names = {"buttonStyle", "primitiveButtonStyle", "toggleStyle", "textFieldStyle", "labelStyle",
+                           "progressViewStyle", "toolbar", "listRow", "image", "scrollView"}
+            assert(#manifest == #names, "%s: expected %d screens in the manifest, got %d", opt.name, #names, #manifest)
+            for _, name in ipairs(names) do
+                local png = path.join(out, name .. ".png")
+                assert(os.isfile(png) and os.filesize(png) > 0, "%s: no screenshot for %s", opt.name, name)
+            end
+            return true
         end)
 end

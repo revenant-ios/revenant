@@ -1,7 +1,7 @@
 #import <Foundation/Foundation.h>
 #import "../revenant_alias.h"
 
-REVENANT_ALIAS_STATE(NSUnitConverterLinear, NSUnitConverter,
+REVENANT_ALIAS_DECLARED_STATE(NSUnitConverterLinear, NSUnitConverter,
     double _coefficient;
     double _constant;
 )

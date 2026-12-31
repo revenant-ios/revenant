@@ -2,7 +2,7 @@
 #import "RevenantDimension.h"
 #import "../revenant_alias.h"
 
-REVENANT_ALIAS_STATE(NSDimension, NSUnit,
+REVENANT_ALIAS_DECLARED_STATE(NSDimension, NSUnit,
     NSUInteger _reserved;
     NSUnitConverter *_converter;
 )

@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import "RevenantScenes.h"
@@ -266,12 +267,7 @@ static void revenant_connect(NSDictionary *launchOptions)
         revenant_hook_open_url(appDelegate);
 }
 
-@interface RevenantSceneObserver : NSObject
-@end
-
-@implementation RevenantSceneObserver
-
-+ (void)load
+REVENANT_SETUP(load, revenant_scene_observer)
 {
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     [center addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil queue:nil usingBlock:^(NSNotification *launched) {
@@ -301,4 +297,3 @@ static void revenant_connect(NSDictionary *launchOptions)
     }];
 }
 
-@end

@@ -11,8 +11,8 @@ A field without a border that is taller than its text (48 or 57 points high with
 After the original initialiser, a top alignment becomes center (`RevenantTextFieldAlignment.m`); any other value stays. A field loaded
 from a nib keeps what the nib says (`initWithCoder:` is not touched), and an alignment an application sets after the initialiser is its own.
 
-An application written for iOS 6 that relied on the top start in a field taller than its text sees the text centered. A field of the
-standard height shows no difference.
+The later default belongs to programs linked against the SDK of iOS 7 or later, which is how Apple keeps the look of older programs. A
+program linked against an earlier SDK, the release's own applications included, keeps the default of iOS 6.
 
 ## Tests
 

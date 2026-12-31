@@ -1,3 +1,4 @@
+#include "../setup.h"
 #include "../revenant_impl.h"
 #import <MobileCoreServices/MobileCoreServices.h>
 #import "RevenantUTType.h"
@@ -176,7 +177,7 @@ UTType *BACKPORT_IMPL(UTTypeUTF8PlainText);
 UTType *BACKPORT_IMPL(UTTypeImage);
 UTType *BACKPORT_IMPL(UTTypePDF);
 
-__attribute__((constructor)) static void revenant_uttype_constants(void)
+REVENANT_SETUP(start, revenant_uttype_constants)
 {
     BACKPORT_IMPL(UTTypeItem) = [UTType typeWithIdentifier:@"public.item"];
     BACKPORT_IMPL(UTTypeContent) = [UTType typeWithIdentifier:@"public.content"];

@@ -1,0 +1,107 @@
+# Gateway
+
+The component is [frameworks/Gateway](../../../frameworks/Gateway/README.md). Why it exists and what a reexported
+framework looks like: [the gateway](../../explanation/target-architecture.md#the-gateway).
+
+    revenant-reexport CACHE NEW_CACHE IMAGE=DYLIB... PROGRAM_BEFORE_JAILBREAK...
+
+| Argument | What it is |
+| --- | --- |
+| `CACHE` | the armv7 shared cache of the device; it is only read |
+| `NEW_CACHE` | the cache to write; the file must not exist |
+| `IMAGE=DYLIB` | the install name of a framework in the cache, and the install name of the on-disk library it should reexport; one for each framework |
+| `PROGRAM_BEFORE_JAILBREAK` | the full path, inside the cache's own root, of a program that `launchd` runs before the jailbreak turns off code-signing enforcement; at least one is required |
+
+For each `PROGRAM_BEFORE_JAILBREAK`, the program walks its `LC_LOAD_DYLIB`/`LC_LOAD_WEAK_DYLIB`/`LC_REEXPORT_DYLIB`/
+`LC_LOAD_UPWARD_DYLIB` load commands into the cache and back out again, marking every image this reaches as an early
+image. `IMAGE=DYLIB` for an early image is refused: a changed page of an image `launchd` loads before the jailbreak
+can stop the boot, since the kernel enforces that page's signature before anything can turn enforcement off.
+
+For an image that is not early, the program finds its Mach-O header inside the cache, requires enough zero bytes
+right after its existing load commands, and writes one `LC_REEXPORT_DYLIB` command there naming `DYLIB`. Nothing
+else in the cache moves: no segment grows, no image's link-edit data shifts, and every other image keeps its exact
+bytes — the program itself verifies this for every early image's header page before it exits, and the whole copy is
+otherwise identical to `CACHE` outside the headers it was asked to change.
+
+    revenant-retarget [--watch] SYSTEM_VERSION_PLIST LIBRARY=REPLACEMENT... FILE_OR_FOLDER...
+
+| Argument | What it is |
+| --- | --- |
+| `--watch` | go over the folders inside one folder, then wait: a folder that is added, or whose own entries change, is gone over again; the program does not end |
+| `SYSTEM_VERSION_PLIST` | `/System/Library/CoreServices/SystemVersion.plist` of the running system; a program whose load commands name an SDK no newer than its `ProductVersion` is left alone |
+| `LIBRARY=REPLACEMENT` | the library name to replace in a program's load commands, and the name to write; the new name must fit in the place of the old one |
+| `FILE_OR_FOLDER` | the programs to change; a folder is searched, links are not followed, files that are no Mach-O are skipped |
+
+It prints the path of each program it changed. A program it cannot read or change is named on standard error and left as it
+was, the others are still changed, and the exit status is 1. Swapping both sides of every `LIBRARY=REPLACEMENT` undoes the change.
+
+| Target | What it is |
+| --- | --- |
+| `revenant-reexport`, `revenant-retarget` | the programs for the device |
+| `reexport-host`, `retarget-host` | the same programs for the Mac |
+| `<Name>Gateway` | revenant's additions to one of Apple's libraries: System, objc, CoreFoundation, Foundation, UIKit (`frameworks/Backports/gateway.lua`) |
+| `<Name>Umbrella` | the library that reexports Apple's library and then the additions; its file is `/usr/lib/revenant/<Name>` |
+
+`xmake deb revenant-retarget` writes the package `org.revenant.gateway`:
+
+| Path | What is there |
+| --- | --- |
+| `/private/var/revenant/libexec/revenant-retarget` | the program |
+| `/private/var/revenant/lib/org.revenant.gateway/` | the additions |
+| `/usr/lib/revenant/` | the umbrella libraries; a name here must be no longer than Apple's |
+| `/Library/LaunchDaemons/org.revenant.gateway.plist` | the job that keeps the program on `/private/var/mobile/Applications` |
+
+`launchctl` of iOS 6 loads a job that is not Apple's only when `kern.bootargs` holds `cs_enforcement_disable=1`, which the
+jailbreak leaves there. The test boots the emulator with that argument; without it `launchctl` answers `no plist was returned`.
+
+Installing it starts the job. Removing it stops the job and gives every changed program its first library names back.
+
+## The release an application sees
+
+An application built with an SDK newer than the running iOS sees the release of the SDK the backports were built with:
+`UIDevice.systemVersion`, `NSProcessInfo.operatingSystemVersion`, and `@available` and `#available`, which ask libSystem.
+An application of iOS 6's own time sees iOS 6. The choice is made in each process from the application's own SDK version, so
+no list of applications exists; its details are in [the libSystem backports](../backports/libSystem/README.md). An
+application whose libraries come from an edited cache sees the newer release in UIKit and Foundation, but its `@available`
+still answers for iOS 6: libSystem cannot be reached from the cache.
+
+## What a start costs
+
+An empty UIKit program on an iPhone 4S with iOS 6.1.3, best of a series:
+
+| | Start | Resident |
+| --- | --- | --- |
+| without the gateway | 27 ms | 1384 KB |
+| through the gateway, every method added at start | 126 ms | 4400 KB |
+| through the gateway, a category's methods added when first asked for | 93 ms | 4168 KB |
+| the same, and the URL resource keys and accessibility actions set up when first needed | 90 ms | 4100 KB |
+
+Where dyld spends the start, from its `DYLD_PRINT_STATISTICS`:
+
+| Part | Without | Through the gateway |
+| --- | --- | --- |
+| loading the images (106 and 119) | 9.1 ms | 14.3 ms |
+| rebasing (49 and 71,310 places) | 0.2 ms | 6.0 ms |
+| binding (7 and 7,119 places) | 0.5 ms | 4.0 ms |
+| libSystem's initializer, in which the Objective-C runtime registers the classes of all images | 10.4 ms | 22.2 ms |
+| the initializer of `libUIKitGateway` | | 28.1 ms |
+| the initializer of `libFoundationGateway` | | 6.7 ms |
+| the initializer of `libCoreFoundationGateway` | | 0.6 ms |
+| the initializers of Apple's other libraries | 2.4 ms | 2.4 ms |
+
+The two large initializers are revenant's own work; bringing them down is
+[#380](https://github.com/revenant-ios/revenant/issues/380).
+
+## Tests
+
+| Test | Where | What it checks |
+| --- | --- | --- |
+| `gateway_reexport/6.0`, `gateway_reexport/6.1.3` | host | on the firmware's cache: the written copy is the same size as the original; reexporting `CoreFoundation`, an early image, is refused |
+| `gateway_boot/edited` | emulator (`--tests=device`) | iOS 6.1.3 boots on a cache whose Foundation and UIKit reexport the gateway libraries; a program linked only to Apple's frameworks gets the added classes from them and the old ones from the system; its class with a resolver of its own has the added methods, and every resolver of the system reaches them; no process leaves a crash report |
+| `gateway_boot/untouched` | emulator (`--tests=device`) | the same program does not start on the firmware's own cache |
+| `gateway_boot/installed` | emulator (`--tests=device`) | with the package installed, the same program is moved into the applications folder as `installd` does it; its file is replaced and it then passes every check, on the firmware's own cache |
+| `gateway_retarget/system_apps` | host | on the applications of iOS 6.1.3: nothing changes on their own release; on an older one only the library names and the digest of their page change; the change is undone byte for byte; `--watch` sees applications that are present, added, added again and replaced, and goes on after a damaged one |
+
+`CoreFoundation` and `libSystem` cannot be reexported from the cache: `launchd` loads them before the jailbreak can act, so
+any change to their header pages risks the boot. An application's own file can name them, which is what `revenant-retarget` does.
+A cache that reexports the additions also needs `/private/var` mounted before the first program that uses Foundation starts.

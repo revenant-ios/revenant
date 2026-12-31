@@ -6,7 +6,11 @@ final class DefaultsStorage<Value> {
     let key: String
     let defaults: UserDefaults
     let fallback: Value
-    weak var node: CompositeNode?
+    var link: NodeLink?
+    var node: CompositeNode? {
+        get { link?.composite }
+        set { link = newValue?.link }
+    }
     init(key: String, defaults: UserDefaults, fallback: Value) {
         self.key = key; self.defaults = defaults; self.fallback = fallback
     }
@@ -83,7 +87,7 @@ final class ChangeNode: Node {
     var child: Node?
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
     let watcher = ChangeWatcher()
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let m = view as! ModifiedViewLike
@@ -114,7 +118,7 @@ final class ReceiveNode: Node {
     var child: Node?
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
     var cancellable: AnyCancellable?
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let m = view as! ModifiedViewLike
@@ -136,7 +140,7 @@ final class IdentityNode: Node {
     var child: Node?
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
     var id: AnyHashable?
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let m = view as! ModifiedViewLike

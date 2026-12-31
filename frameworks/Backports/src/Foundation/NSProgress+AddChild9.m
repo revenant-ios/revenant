@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#include "../setup.h"
 
 static const int64_t RevenantProgressScale = 1000000;
 static const char revenant_link_key;
@@ -95,12 +96,7 @@ static void revenant_pass_on(NSProgress *parent, SEL selector)
     }
 }
 
-@interface RevenantProgressPatch : NSObject
-@end
-
-@implementation RevenantProgressPatch
-
-+ (void)load
+REVENANT_SETUP(load, revenant_install_progress_children)
 {
     Class progress = [NSProgress class];
     if ([NSProgress instancesRespondToSelector:@selector(addChild:withPendingUnitCount:)])
@@ -114,5 +110,3 @@ static void revenant_pass_on(NSProgress *parent, SEL selector)
         }), method_getTypeEncoding(class_getInstanceMethod(progress, selector)));
     }
 }
-
-@end

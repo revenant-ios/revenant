@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantLists.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -321,12 +322,7 @@ static void revenant_wrap(Class cls, SEL selector, id (^make)(IMP original))
     class_replaceMethod(cls, selector, imp_implementationWithBlock(make(original)), method_getTypeEncoding(method));
 }
 
-@interface RevenantConfigurationHooks : NSObject
-@end
-
-@implementation RevenantConfigurationHooks
-
-+ (void)load
+REVENANT_SETUP(load, revenant_configuration_hooks)
 {
     Class collection = [UICollectionViewCell class], table = [UITableViewCell class], header = [UITableViewHeaderFooterView class];
     revenant_wrap(collection, @selector(setSelected:), ^id(IMP original) {
@@ -389,4 +385,3 @@ static void revenant_wrap(Class cls, SEL selector, id (^make)(IMP original))
     }
 }
 
-@end

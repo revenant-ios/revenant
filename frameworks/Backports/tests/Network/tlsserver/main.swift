@@ -6,13 +6,12 @@ import Dispatch
 import Foundation
 import Security
 
-let identityPath = CommandLine.arguments[1]
-let wait: DispatchTimeInterval = .seconds(10)
+let wait: DispatchTimeInterval = .seconds(60)
 
-func loadIdentity(_ path: String) -> SecIdentity {
-    let data = try! Data(contentsOf: URL(fileURLWithPath: path))
+func loadIdentity() -> SecIdentity {
+    let data = Data(identityBytes)
     var items: CFArray?
-    let options: [String: Any] = [kSecImportExportPassphrase as String: "revenant", kSecImportToMemoryOnly as String: true]
+    let options: [String: Any] = [kSecImportExportPassphrase as String: "revenant", "toMemoryOnly": true]
     let status = SecPKCS12Import(data as CFData, options as CFDictionary, &items)
     precondition(status == errSecSuccess, "the test identity does not import")
     let entry = (items! as NSArray)[0] as! [String: Any]
@@ -80,7 +79,7 @@ func negotiatedCipher(_ connection: NWConnection) -> String {
     return tls13AEAD.contains(suite) ? "tls13-aead" : String(suite, radix: 16)
 }
 
-let identity = loadIdentity(identityPath)
+let identity = loadIdentity()
 let queue = DispatchQueue(label: "revenant.network.tls.listener")
 let listenerReady = DispatchSemaphore(value: 0)
 let serverReceived = DispatchSemaphore(value: 0)

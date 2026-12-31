@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantTimingParameters.h"
 #import <objc/runtime.h>
 
@@ -68,7 +69,7 @@
 
 static Class revenant_registered;
 
-__attribute__((constructor)) static void revenant_register_uiviewcubict(void)
+REVENANT_SETUP(start, revenant_register_uiviewcubict)
 {
     revenant_registered = objc_getClass("_UIViewCubicTimingFunction");
     if (revenant_registered)

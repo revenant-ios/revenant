@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -44,12 +45,7 @@ static NSArray *revenant_unique(NSArray *types)
 
 @end
 
-@interface RevenantTouchTypeInstaller : NSObject
-@end
-
-@implementation RevenantTouchTypeInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_touch_type_installer)
 {
     SEL selector = NSSelectorFromString(@"_delegateShouldReceiveTouch:");
     Method method = class_getInstanceMethod([UIGestureRecognizer class], selector);
@@ -64,4 +60,3 @@ static NSArray *revenant_unique(NSArray *types)
     }), method_getTypeEncoding(method));
 }
 
-@end

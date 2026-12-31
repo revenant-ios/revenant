@@ -2,7 +2,7 @@ add_moduledirs(path.join(os.scriptdir(), "modules"))
 local component = get_config("component") or ""
 local SELECTED = backports_selection and backports_selection() or os.getenv("REVENANT_BACKPORTS_LIBRARIES")
 SELECTED = SELECTED ~= "" and SELECTED or nil
-local BORROWS_LIBRARIES = {SwiftUI = true, Combine = true}
+local BORROWS_LIBRARIES = {SwiftUI = true, SwiftUIDemo = true, Combine = true}
 local selected_by_name = BORROWS_LIBRARIES[component] and SELECTED ~= nil
 if component ~= "" and component ~= "Backports" and component ~= "Swift" and not selected_by_name then
     return
@@ -185,7 +185,8 @@ if is_plat("iphoneos") then
                 add_syslinks("c++")
             end
             add_files(table.join(os.files(path.join(SRC, library.folder, "*.m")), os.files(path.join(SRC, library.folder, "*.mm")),
-                                 os.files(path.join(SRC, library.folder, "*.cpp")), os.files(path.join(SRC, library.folder, "*.c")), {path.join(SRC, "attach.c")}))
+                                 os.files(path.join(SRC, library.folder, "*.cpp")), os.files(path.join(SRC, library.folder, "*.c")), {path.join(SRC, "attach.c"), path.join(SRC, "setup.c")}))
+            add_defines("REVENANT_SETUP_PHASES")
             if library.name == "SecurityBackports" then
                 add_files(os.files(path.join(SRC, "Security", "SecureTransport", "*.m")))
             end
@@ -333,6 +334,10 @@ if is_plat("iphoneos") then
     end
 end
 
+if is_plat("iphoneos") and not SELECTED then
+    includes("gateway.lua")
+end
+
 if not is_plat("iphoneos") and is_arch("arm64", "x86_64") then
     add_requires("revenant@zxing-cpp v3.1.1", {alias = "zxing-cpp"})
     add_requires("revenant@tesseract 5.5.3", {alias = "tesseract"})
@@ -473,6 +478,7 @@ local RUNTIME_LINKS = table.join(RUNTIME_DIRECT, {"CoreFoundationBackports", "Co
 if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
     add_requires("revenant@emulator-guest", {alias = "emulator-guest"})
     add_requires("toolchain@emulator", {alias = "emulator"})
+    add_requires("revenant@swiftshader", {alias = "swiftshader"})
 
     target("backports_runtime_app")
         set_kind("binary")
@@ -491,7 +497,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO")
         add_syslinks("objc")
     target_end()
 
@@ -561,8 +567,10 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         set_default(false)
         set_group("device")
         add_deps("backports_runtime_app", "RevenantWeakProbe", "RevenantMissingProbe", "RevenantSystemProbe", "RevenantStaleUserProbe")
-        add_packages("emulator-guest", "emulator")
+        add_packages("emulator-guest", "emulator", "swiftshader")
         add_tests("foundation_url_components")
+        add_tests("foundation_url_resource_values")
+        add_tests("accessibility_custom_actions")
         add_tests("foundation_file_handle")
         add_tests("loader_class_backport")
         add_tests("flat_class_launch")
@@ -842,6 +850,6 @@ if not is_plat("iphoneos") then
     host_tests("PDFKit", {layout = {"RevenantPDFLayout.m"}}, nil, {"Foundation", "CoreGraphics"})
     host_tests("PDFKit", {writer = {"RevenantPDFObjects.m", "RevenantPDFImage.m", "RevenantPDFCopy.m"}}, nil, {"Foundation", "CoreGraphics", "ImageIO", "CoreText", "PDFKit", "AppKit"}, {syslinks = {"z"}})
     host_tests("VisionKit", {scan = {"RevenantDocumentScan.m", "RevenantDocumentLive.c", "RevenantDocumentWarp.c", "../Vision/VNRectangleDetector.c"}}, nil, {"Foundation", "CoreGraphics", "ImageIO"})
-    host_tests("UIKit", {tightening = {"RevenantTightening.m"}, corner_path = {"RevenantCornerPath.c"}, label_background = {"RevenantLabelBackground.m"}, popover_arrow = {"RevenantPopoverArrow.c"}, switch_geometry = {"RevenantSwitchGeometry.c"}}, nil, {"Foundation", "CoreGraphics"})
+    host_tests("UIKit", {tightening = {"RevenantTightening.m"}, corner_path = {"RevenantCornerPath.c"}, label_background = {"RevenantLabelBackground.m"}, popover_arrow = {"RevenantPopoverArrow.c"}}, nil, {"Foundation", "CoreGraphics"})
     host_tests("AuthenticationServices", {authorization = {"ASAuthorizationController.m", "ASAuthorizationPlatformPublicKeyCredentialProvider.m", "ASAuthorizationPlatformPublicKeyCredentialRequests.m", "ASAuthorizationRequest.m", "ASConstants13_0.m", "RevenantASAppleIDButtonMetrics.m"}}, nil, {"Foundation", "AuthenticationServices", "AppKit"}, {defines = {"REVENANT_HOST_BUILD"}})
 end

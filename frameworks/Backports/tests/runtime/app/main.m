@@ -1,5 +1,8 @@
 #import "revenant_check.h"
+#include <pwd.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 
 #define REVENANT_CASE_CAPACITY 128
@@ -86,6 +89,12 @@ static int revenant_selected(const char *selection, const char *name)
 
 int main(int argc, char **argv)
 {
+    const struct passwd *mobile = getpwnam("mobile");
+    if (!mobile || setenv("HOME", mobile->pw_dir, 1) != 0 || setenv("CFFIXED_USER_HOME", mobile->pw_dir, 1) != 0
+        || setgid(mobile->pw_gid) != 0 || setuid(mobile->pw_uid) != 0) {
+        perror("the cases run as the user of every application, mobile");
+        return 1;
+    }
     @autoreleasepool {
         revenant_failed_checks = [NSMutableArray array];
         const char *selection = NULL;

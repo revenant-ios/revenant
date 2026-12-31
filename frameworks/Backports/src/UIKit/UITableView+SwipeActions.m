@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantSwipe.h"
 #import "RevenantSwipeViews.h"
 #import <objc/message.h>
@@ -443,7 +444,19 @@ static RevenantSwipeController *revenant_controller(UITableView *table, BOOL cre
 
 @implementation RevenantSwipeInstaller
 
-+ (void)load
+
++ (void)closeBefore:(SEL)selector block:(IMP (^)(IMP original, SEL selector))make
+{
+    Method method = class_getInstanceMethod([UITableView class], selector);
+    if (!method)
+        return;
+    IMP original = class_getMethodImplementation([UITableView class], selector);
+    class_replaceMethod([UITableView class], selector, make(original, selector), method_getTypeEncoding(method));
+}
+
+@end
+
+REVENANT_SETUP(load, revenant_install_swipe_actions)
 {
     if (![UITableViewRowAction class] || ![UISwipeActionsConfiguration class])
         return;
@@ -459,58 +472,58 @@ static RevenantSwipeController *revenant_controller(UITableView *table, BOOL cre
             [table revenant_installSwipeActions];
     }), method_getTypeEncoding(class_getInstanceMethod([UITableView class], selector)));
 
-    [self closeBefore:@selector(reloadData) block:^IMP(IMP original, SEL selector) {
+    [[RevenantSwipeInstaller class] closeBefore:@selector(reloadData) block:^IMP(IMP original, SEL selector) {
         return imp_implementationWithBlock(^(UITableView *table) {
             [revenant_controller(table, NO) closeAnimated:NO];
             ((void (*)(id, SEL))original)(table, selector);
         });
     }];
-    [self closeBefore:@selector(deleteRowsAtIndexPaths:withRowAnimation:) block:^IMP(IMP original, SEL selector) {
+    [[RevenantSwipeInstaller class] closeBefore:@selector(deleteRowsAtIndexPaths:withRowAnimation:) block:^IMP(IMP original, SEL selector) {
         return imp_implementationWithBlock(^(UITableView *table, NSArray *paths, NSInteger animation) {
             [revenant_controller(table, NO) closeAnimated:NO];
             ((void (*)(id, SEL, NSArray *, NSInteger))original)(table, selector, paths, animation);
         });
     }];
-    [self closeBefore:@selector(insertRowsAtIndexPaths:withRowAnimation:) block:^IMP(IMP original, SEL selector) {
+    [[RevenantSwipeInstaller class] closeBefore:@selector(insertRowsAtIndexPaths:withRowAnimation:) block:^IMP(IMP original, SEL selector) {
         return imp_implementationWithBlock(^(UITableView *table, NSArray *paths, NSInteger animation) {
             [revenant_controller(table, NO) closeAnimated:NO];
             ((void (*)(id, SEL, NSArray *, NSInteger))original)(table, selector, paths, animation);
         });
     }];
-    [self closeBefore:@selector(reloadRowsAtIndexPaths:withRowAnimation:) block:^IMP(IMP original, SEL selector) {
+    [[RevenantSwipeInstaller class] closeBefore:@selector(reloadRowsAtIndexPaths:withRowAnimation:) block:^IMP(IMP original, SEL selector) {
         return imp_implementationWithBlock(^(UITableView *table, NSArray *paths, NSInteger animation) {
             [revenant_controller(table, NO) closeAnimated:NO];
             ((void (*)(id, SEL, NSArray *, NSInteger))original)(table, selector, paths, animation);
         });
     }];
-    [self closeBefore:@selector(moveRowAtIndexPath:toIndexPath:) block:^IMP(IMP original, SEL selector) {
+    [[RevenantSwipeInstaller class] closeBefore:@selector(moveRowAtIndexPath:toIndexPath:) block:^IMP(IMP original, SEL selector) {
         return imp_implementationWithBlock(^(UITableView *table, NSIndexPath *from, NSIndexPath *to) {
             [revenant_controller(table, NO) closeAnimated:NO];
             ((void (*)(id, SEL, NSIndexPath *, NSIndexPath *))original)(table, selector, from, to);
         });
     }];
     for (NSValue *value in @[[NSValue valueWithPointer:@selector(deleteSections:withRowAnimation:)], [NSValue valueWithPointer:@selector(insertSections:withRowAnimation:)], [NSValue valueWithPointer:@selector(reloadSections:withRowAnimation:)]]) {
-        [self closeBefore:[value pointerValue] block:^IMP(IMP original, SEL selector) {
+        [[RevenantSwipeInstaller class] closeBefore:[value pointerValue] block:^IMP(IMP original, SEL selector) {
             return imp_implementationWithBlock(^(UITableView *table, NSIndexSet *sections, NSInteger animation) {
                 [revenant_controller(table, NO) closeAnimated:NO];
                 ((void (*)(id, SEL, NSIndexSet *, NSInteger))original)(table, selector, sections, animation);
             });
         }];
     }
-    [self closeBefore:@selector(moveSection:toSection:) block:^IMP(IMP original, SEL selector) {
+    [[RevenantSwipeInstaller class] closeBefore:@selector(moveSection:toSection:) block:^IMP(IMP original, SEL selector) {
         return imp_implementationWithBlock(^(UITableView *table, NSInteger from, NSInteger to) {
             [revenant_controller(table, NO) closeAnimated:NO];
             ((void (*)(id, SEL, NSInteger, NSInteger))original)(table, selector, from, to);
         });
     }];
-    [self closeBefore:@selector(setEditing:animated:) block:^IMP(IMP original, SEL selector) {
+    [[RevenantSwipeInstaller class] closeBefore:@selector(setEditing:animated:) block:^IMP(IMP original, SEL selector) {
         return imp_implementationWithBlock(^(UITableView *table, BOOL editing, BOOL animated) {
             if (editing)
                 [revenant_controller(table, NO) closeAnimated:NO];
             ((void (*)(id, SEL, BOOL, BOOL))original)(table, selector, editing, animated);
         });
     }];
-    [self closeBefore:@selector(layoutSubviews) block:^IMP(IMP original, SEL selector) {
+    [[RevenantSwipeInstaller class] closeBefore:@selector(layoutSubviews) block:^IMP(IMP original, SEL selector) {
         return imp_implementationWithBlock(^(UITableView *table) {
             ((void (*)(id, SEL))original)(table, selector);
             [revenant_controller(table, NO) validate];
@@ -518,13 +531,3 @@ static RevenantSwipeController *revenant_controller(UITableView *table, BOOL cre
     }];
 }
 
-+ (void)closeBefore:(SEL)selector block:(IMP (^)(IMP original, SEL selector))make
-{
-    Method method = class_getInstanceMethod([UITableView class], selector);
-    if (!method)
-        return;
-    IMP original = class_getMethodImplementation([UITableView class], selector);
-    class_replaceMethod([UITableView class], selector, make(original, selector), method_getTypeEncoding(method));
-}
-
-@end

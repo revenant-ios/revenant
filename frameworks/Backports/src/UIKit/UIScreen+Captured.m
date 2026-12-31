@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -22,7 +23,7 @@ static void revenant_screens_changed(void)
     }
 }
 
-__attribute__((constructor)) static void revenant_install_captured(void)
+REVENANT_SETUP(start, revenant_install_captured)
 {
     NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     for (NSNotificationName name in @[UIScreenDidConnectNotification, UIScreenDidDisconnectNotification, UIScreenModeDidChangeNotification])

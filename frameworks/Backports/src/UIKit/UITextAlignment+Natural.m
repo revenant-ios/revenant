@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -53,12 +54,7 @@ static void revenant_hook_alignment(Class cls, BOOL byText)
     }), method_getTypeEncoding(textMethod));
 }
 
-@interface RevenantNaturalAlignmentInstaller : NSObject
-@end
-
-@implementation RevenantNaturalAlignmentInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_natural_alignment_installer)
 {
     revenant_hook_alignment([UILabel class], NO);
     revenant_hook_alignment([UITextField class], YES);
@@ -77,4 +73,3 @@ static void revenant_hook_alignment(Class cls, BOOL byText)
     }
 }
 
-@end

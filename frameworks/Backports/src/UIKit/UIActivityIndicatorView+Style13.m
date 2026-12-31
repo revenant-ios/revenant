@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -17,12 +18,7 @@ static void revenant_remember_activity_style(id view, UIActivityIndicatorViewSty
     objc_setAssociatedObject(view, &RevenantRequestedActivityStyleKey, @(style), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-@interface RevenantActivityIndicatorStyle13 : NSObject
-@end
-
-@implementation RevenantActivityIndicatorStyle13
-
-+ (void)load
+REVENANT_SETUP(load, revenant_activity_indicator_style13)
 {
     if ([UIView instancesRespondToSelector:@selector(overrideUserInterfaceStyle)])
         return;
@@ -50,4 +46,3 @@ static void revenant_remember_activity_style(id view, UIActivityIndicatorViewSty
     }), method_getTypeEncoding(getMethod));
 }
 
-@end
