@@ -11,6 +11,7 @@ package("spirv-cross")
     add_urls("https://github.com/KhronosGroup/SPIRV-Cross/archive/2de1265fca722929785d9acdec4ab728c47a0254.tar.gz")
     add_versions("1.3.268+0", "3dcd276a804ad4f32543ddd45a88f28ccdaab59c05b51b6a2965f7390ef2d673")
 
+    add_deps("cmake", "ninja", {kind = "binary"})
     add_links("spirv-cross-glsl", "spirv-cross-core")
 
     on_install("iphoneos", function (package)

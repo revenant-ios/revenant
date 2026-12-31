@@ -16,6 +16,7 @@ package("swift-runtime")
     add_resources("6.4.0", "uikit", "https://github.com/revenant-ios/swift/archive/2747f783c253cafd3ceec914a4e91c809f093e36.tar.gz",
                   "fa740dc578ff9bbcec7b592b57f0e573fb3e07a051ca5155e649be9b2e7e2952")
 
+    add_deps("cmake", "ninja", {kind = "binary"})
     add_deps("toolchain@swift 6.4.0", {alias = "swift", host = true, private = true, system = false})
 
     local renamed = {"clock_gettime", "clock_getres", "dispatch_get_global_queue", "memset_s", "os_system_version_get_current_version"}
