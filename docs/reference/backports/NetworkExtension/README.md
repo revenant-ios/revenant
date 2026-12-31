@@ -27,17 +27,17 @@ its values, its copies and its secure coding as the macOS framework does. The VP
 
 ## Services not built
 
-Each of these needs a service that iOS 6 does not provide, and none is built in this round. For each: what the service
-does, what iOS 6 already has to build on, what we would write, and whether an Apple server or hardware is needed. The
-iOS 6.1.3 image inventory was not checked for these names in this round.
+Each of these needs a service that iOS 6 does not provide, and none is built in this round. The iOS 6.1.3 firmware image
+(checked in this round) has no NetworkExtension framework, so none of these classes exists there, public or private.
+For each: what the service does, what we would write, and whether an Apple server or hardware is needed. What iOS 6
+offers beneath them was not checked beyond that.
 
-- `NEVPNManager` and `NEVPNConnection`: they load, save and start a VPN configuration through the system's VPN service
-  (the configuration is stored by the system and the tunnel runs in the kernel). iOS 6 has the SystemConfiguration
-  and CFNetwork layers, not a VPN service of this kind. We would write a configuration store and a tunnel client
-  (IPSec or IKEv2 negotiation over the kernel's sockets). It needs a VPN server to test against, but no Apple server.
-- `NEFilterManager`, `NETunnelProvider*`, `NEAppProxy*`, `NEPacketTunnel*`, `NEDNSProxy*`: these are extensions that the
-  system runs in a separate process. They need the extension host and the packet path of iOS 9 and later. We would
-  have to write the host and a packet path; no Apple server is involved.
+- `NEVPNManager` and `NEVPNConnection`: they load, save and start a VPN configuration through the system's VPN service;
+  the tunnel is run by the system. We would write a configuration store and a tunnel client (IPSec or IKEv2 negotiation
+  over the kernel's sockets). Testing needs a VPN server, but no Apple server is involved.
+- `NEFilterManager`, `NETunnelProvider*`, `NEAppProxy*`, `NEPacketTunnel*`, `NEDNSProxy*`: extensions that the system runs
+  in a separate process, with a packet path. We would write the extension host and that packet path; no Apple server is
+  involved.
 - `NEHotspotHelper` and the `NEHotspot*` classes already in the library are outside this round.
 
 ## Tests

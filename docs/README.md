@@ -186,7 +186,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [NaturalLanguage](reference/backports/NaturalLanguage/README.md) | the Swift forms of the recognizer, tokenizer, tagger, model and embedding members, and their refined Objective-C names |
 | [Network: nw_connection](reference/backports/Network/connection.md) | what a connection reports when it is refused, restarted, cancelled or closed by its peer, compared with Apple's library |
 | [NetworkExtension on iOS 6](reference/backports/NetworkExtension/README.md) | the on-demand rules and VPN protocol value classes compared with the macOS framework, and the VPN services not built |
-| [SpriteKit value classes on iOS 6](reference/backports/SpriteKit/README.md) | SKRange, SKConstraint, SKReachConstraints and SKRegion: what is computed, what is stored only, and where Apple's region algebra differs |
+| [SpriteKit on iOS 6](reference/backports/SpriteKit/README.md) | the SKNode constraints applied each frame and checked against the framework, the value classes, Apple's region algebra where it differs, and the reach actions not built |
 | [MultipeerConnectivity on iOS 6](reference/backports/MultipeerConnectivity/README.md) | MCPeerID's name rules and identity compared with the macOS framework, and the session, browser and advertiser services not built |
 | [PassKit](reference/backports/PassKit/README.md) | the `capability3DS`, `capabilityEMV`, `capabilityCredit` and `capabilityDebit` aliases of `PKMerchantCapability` |
 | [RealityFoundation: SceneKit](reference/backports/RealityFoundation/SceneKit.md) | RealityFoundation and RealityKit below iOS 8.0 |

@@ -19,16 +19,15 @@ and spaces, the nil and plain-init raises, the identity rules, the copy, and the
 
 ## Not implemented
 
-The remaining classes need a peer-to-peer service that iOS 6 does not provide under this name. For each: what it does,
-what iOS 6 already has to build on, what we would write, and whether an Apple server or hardware is needed. The iOS 6.1.3
-image inventory was not checked for these names in this round.
+The MultipeerConnectivity framework is absent from the iOS 6.1.3 image (checked), so each remaining class is ours to write.
+For each: what it does, what the 6.1.3 image holds that we could build on (checked by export name), what we would write,
+and whether an Apple server or hardware is needed.
 
-- `MCSession`: sends data, resources and streams among connected peers, and reports their state. iOS 6 has GameKit's
-  `GKSession`, which joins peers over Bluetooth and Wi-Fi and sends data, and it was not checked in the image. We would
-  write an `MCSession` over `GKSession`, with the peer identity and the state callbacks. It needs two devices with a radio;
-  no Apple server is involved.
-- `MCNearbyServiceAdvertiser` and `MCNearbyServiceBrowser`: advertise a service type and find peers offering one. iOS 6 has
-  Bonjour (NSNetService), which covers the discovery part over Wi-Fi only. We would write them over NSNetService, with
-  the service type and discovery info. They need a local network; no Apple server is involved.
+- `MCSession`: sends data, resources and streams among connected peers, and reports their state. The 6.1.3 image exports
+  GameKit's `GKSession` (checked). Whether `GKSession` joins two devices reliably on iOS 6 was not tested. We would write
+  `MCSession` over it, with the peer identity and the state callbacks. It needs two devices with a radio; no Apple server.
+- `MCNearbyServiceAdvertiser` and `MCNearbyServiceBrowser`: advertise a service type and find peers offering one. The 6.1.3
+  image exports `NSNetService` and `NSNetServiceBrowser` from Foundation (checked), which covers discovery over the local
+  network. We would write them over those, with the service type and the discovery info. No Apple server is involved.
 - `MCAdvertiserAssistant` and `MCBrowserViewController`: user-interface wrappers around the advertiser, browser and
   session. They need the view controllers and the session above, and are written after those.
