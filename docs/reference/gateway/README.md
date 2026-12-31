@@ -100,8 +100,14 @@ An empty UIKit program on an iPhone 4S with iOS 6.1.3, best of a series:
 | through the gateway, every method added at start | 126 ms | 4400 KB |
 | through the gateway, a category's methods added when first asked for | 93 ms | 4168 KB |
 | the same, and the URL resource keys and accessibility actions set up when first needed | 90 ms | 4100 KB |
+| the same, with every Apple name reached through its umbrella | 97 ms | 4300 KB |
+| the same, in a program that also links QuartzCore | 106 ms | 4600 KB |
 
-Where dyld spends the start, from its `DYLD_PRINT_STATISTICS`:
+The umbrella of UIKit loads `libFileProviderGateway` and that of QuartzCore loads `libMetalGateway`, because Apple's own
+libraries of those names held `NSFileProviderManager` and hold `CAMetalLayer`: a program that asks for either there would
+not start without them. QuartzCore costs the same 27 ms as UIKit alone without the gateway.
+
+Where dyld spends the 90 ms start, from its `DYLD_PRINT_STATISTICS`:
 
 | Part | Without | Through the gateway |
 | --- | --- | --- |
