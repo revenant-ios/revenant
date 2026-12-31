@@ -3,7 +3,11 @@
 
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
-#import <SpriteKit/SpriteKit.h>
+
+@class SKNode;
+@class SKScene;
+@class SKPhysicsBody;
+@class SKPhysicsWorld;
 
 #define REVENANT_SK_POINTS_PER_METRE 150.0
 
@@ -16,6 +20,8 @@ void RevenantSKSetPhysicsBody(SKNode *node, SKPhysicsBody *body);
 SKPhysicsBody *RevenantSKPhysicsBodyOf(SKNode *node);
 void RevenantSKStepPhysics(SKScene *scene);
 void RevenantSKPhysicsNodeLeft(SKNode *node);
+SKScene *RevenantSKNodeScene(SKNode *node);
+double RevenantSKPhysicsBenchmark(NSUInteger bodies, NSUInteger frames);
 
 #ifdef __cplusplus
 }

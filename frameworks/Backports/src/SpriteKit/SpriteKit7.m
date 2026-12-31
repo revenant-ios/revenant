@@ -1,5 +1,6 @@
 #import "RevenantSpriteKit.h"
 #import "RevenantSKActions.h"
+#import "RevenantSKPhysics.h"
 #include <fnmatch.h>
 
 static NSString *const RevenantSKInvalidArgument = @"NSInvalidArgumentException";
@@ -284,10 +285,19 @@ BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained S
     [self insertChild:node atIndex:_children.count];
 }
 
+- (void)revenant_physicsLeaving
+{
+    RevenantSKPhysicsNodeLeft(self);
+    for (SKNode *child in _children) {
+        [child revenant_physicsLeaving];
+    }
+}
+
 - (void)removeChildrenInArray:(NSArray *)nodes
 {
     for (SKNode *node in nodes) {
         if (node->_parent == self) {
+            [node revenant_physicsLeaving];
             [_children removeObjectIdenticalTo:node];
             node->_parent = nil;
         }
@@ -297,6 +307,7 @@ BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained S
 - (void)removeAllChildren
 {
     for (SKNode *node in _children) {
+        [node revenant_physicsLeaving];
         node->_parent = nil;
     }
     [_children removeAllObjects];

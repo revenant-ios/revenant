@@ -7,6 +7,7 @@ local SOURCES = {
     path.join(SPRITEKIT, "SKAction8.m"),
     path.join(SPRITEKIT, "SKActionEngine8.m"),
     path.join(SPRITEKIT, "SKPhysicsActions8.m"),
+    path.join(SPRITEKIT, "SKPhysicsScene8.m"),
 }
 local MAIN = path.join(TESTS, "SpriteKit", "physics_oracle_main.m")
 

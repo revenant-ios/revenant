@@ -422,6 +422,32 @@ static void bodyActions(void)
     bodyAction("action change mass by 0.01 duration 0.5", [SKAction changeMassBy:0.01 duration:0.5], YES, 10);
 }
 
+static void coding(void)
+{
+    SKPhysicsBody *body = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    body.friction = 0.7;
+    body.restitution = 0.3;
+    body.density = 2;
+    body.categoryBitMask = 3;
+    body.collisionBitMask = 5;
+    body.contactTestBitMask = 7;
+    body.allowsRotation = NO;
+    body.linearDamping = 0.4;
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:body requiringSecureCoding:YES error:NULL];
+    SKPhysicsBody *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[SKPhysicsBody class] fromData:data error:NULL];
+    SKPhysicsBody *copy = [body copy];
+    printf("coded body: friction %.4f restitution %.4f density %.4f mass %.6f categories %u %u %u allowsRotation %d linearDamping %.4f\n", decoded.friction, decoded.restitution, decoded.density, decoded.mass, decoded.categoryBitMask, decoded.collisionBitMask, decoded.contactTestBitMask, decoded.allowsRotation, decoded.linearDamping);
+    printf("copied body: friction %.4f restitution %.4f density %.4f mass %.6f categories %u %u %u allowsRotation %d linearDamping %.4f\n", copy.friction, copy.restitution, copy.density, copy.mass, copy.categoryBitMask, copy.collisionBitMask, copy.contactTestBitMask, copy.allowsRotation, copy.linearDamping);
+    SKPhysicsBody *anchor = [SKPhysicsBody bodyWithCircleOfRadius:1];
+    SKPhysicsJointPin *pin = [SKPhysicsJointPin jointWithBodyA:anchor bodyB:body anchor:CGPointMake(3, 4)];
+    pin.lowerAngleLimit = -1;
+    pin.upperAngleLimit = 2;
+    pin.rotationSpeed = 0.5;
+    NSData *jointData = [NSKeyedArchiver archivedDataWithRootObject:pin requiringSecureCoding:YES error:NULL];
+    SKPhysicsJointPin *decodedPin = [NSKeyedUnarchiver unarchivedObjectOfClass:[SKPhysicsJointPin class] fromData:jointData error:NULL];
+    printf("coded pin joint: lower %.4f upper %.4f rotationSpeed %.4f bodyA mass %.6f bodyB mass %.6f\n", decodedPin.lowerAngleLimit, decodedPin.upperAngleLimit, decodedPin.rotationSpeed, decodedPin.bodyA.mass, decodedPin.bodyB.mass);
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -447,6 +473,7 @@ int main(void)
         slidingJoint();
         limitJoint();
         bodyActions();
+        coding();
     }
     return 0;
 }

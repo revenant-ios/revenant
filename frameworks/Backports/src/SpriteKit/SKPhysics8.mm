@@ -13,12 +13,43 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <objc/runtime.h>
+#if defined(REVENANT_HOST_BUILD)
 #import <SpriteKit/SpriteKit.h>
+#else
+#import <SpriteKit/SKNode.h>
+#import <SpriteKit/SKPhysicsBody.h>
+#import <SpriteKit/SKPhysicsJoint.h>
+#import <SpriteKit/SKPhysicsContact.h>
+#endif
 #import <Box2D/Box2D.h>
+#import <QuartzCore/QuartzCore.h>
 #import <algorithm>
 #import <deque>
 #import <vector>
 #import "RevenantSKPhysics.h"
+
+#if !defined(REVENANT_HOST_BUILD)
+@protocol SKPhysicsContactDelegate <NSObject>
+@optional
+- (void)didBeginContact:(SKPhysicsContact *)contact;
+- (void)didEndContact:(SKPhysicsContact *)contact;
+@end
+
+@interface SKPhysicsWorld : NSObject
+@property (nonatomic) CGVector gravity;
+@property (nonatomic) CGFloat speed;
+@property (nonatomic, weak) id<SKPhysicsContactDelegate> contactDelegate;
+- (void)addJoint:(SKPhysicsJoint *)joint;
+- (void)removeJoint:(SKPhysicsJoint *)joint;
+- (void)removeAllJoints;
+- (SKPhysicsBody *)bodyAtPoint:(CGPoint)point;
+- (SKPhysicsBody *)bodyInRect:(CGRect)rect;
+- (SKPhysicsBody *)bodyAlongRayStart:(CGPoint)start end:(CGPoint)end;
+- (void)enumerateBodiesAtPoint:(CGPoint)point usingBlock:(void (^)(SKPhysicsBody *body, BOOL *stop))block;
+- (void)enumerateBodiesInRect:(CGRect)rect usingBlock:(void (^)(SKPhysicsBody *body, BOOL *stop))block;
+- (void)enumerateBodiesAlongRayStart:(CGPoint)start end:(CGPoint)end usingBlock:(void (^)(SKPhysicsBody *body, CGPoint point, CGVector normal, BOOL *stop))block;
+@end
+#endif
 
 static const float32 REVENANT_SK_SUBSTEP = 1.0f / 120.0f;
 static const double REVENANT_SK_SUBSTEPS_PER_FRAME = 2.0;
@@ -218,7 +249,6 @@ public:
 - (void)revenantSetNode:(SKNode *)node;
 - (void)revenantBuildFixtures:(b2Body *)b2body record:(RevenantRecord *)record;
 - (void)revenantRefreshFixtures;
-- (void)revenantRebuildFixtures;
 - (CGFloat)revenantNaturalMass;
 - (BOOL)revenantHasMassOverride;
 - (void)revenantPushVelocityToBody;
@@ -480,7 +510,7 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
         SKNode *node = [body revenantNode];
         if (!node) {
             [pending removeObjectAtIndex:index];
-        } else if (node.scene == scene) {
+        } else if (RevenantSKNodeScene(node) == scene) {
             if (![body revenantRecordInWorld:self]) {
                 [self revenantAttach:body node:node];
             }
@@ -777,6 +807,111 @@ enum {
     if (_world) {
         [_world revenantDetach:self];
     }
+}
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    SKPhysicsBody *copy = [[[self class] allocWithZone:zone] init];
+    copy->_shapeKind = _shapeKind;
+    copy->_radius = _radius;
+    copy->_size = _size;
+    copy->_center = _center;
+    copy->_points = [_points copy];
+    if (_children) {
+        NSMutableArray *children = [[NSMutableArray alloc] init];
+        for (SKPhysicsBody *child in _children) {
+            [children addObject:[child copy]];
+        }
+        copy->_children = children;
+    }
+    copy->_dynamic = _dynamic;
+    copy->_allowsRotation = _allowsRotation;
+    copy->_affectedByGravity = _affectedByGravity;
+    copy->_pinned = _pinned;
+    copy->_precise = _precise;
+    copy->_massOverridden = _massOverridden;
+    copy->_friction = _friction;
+    copy->_restitution = _restitution;
+    copy->_linearDamping = _linearDamping;
+    copy->_angularDamping = _angularDamping;
+    copy->_density = _density;
+    copy->_mass = _mass;
+    copy->_charge = _charge;
+    copy->_categoryBitMask = _categoryBitMask;
+    copy->_collisionBitMask = _collisionBitMask;
+    copy->_contactTestBitMask = _contactTestBitMask;
+    copy->_fieldBitMask = _fieldBitMask;
+    copy->_velocity = _velocity;
+    copy->_angularVelocity = _angularVelocity;
+    return copy;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [coder encodeInteger:(NSInteger)_shapeKind forKey:@"shapeKind"];
+    [coder encodeDouble:_radius forKey:@"radius"];
+    [coder encodeObject:[NSValue valueWithBytes:&_size objCType:@encode(CGSize)] forKey:@"size"];
+    [coder encodeObject:RevenantPointValue(_center) forKey:@"center"];
+    [coder encodeObject:_points forKey:@"points"];
+    [coder encodeObject:_children forKey:@"children"];
+    [coder encodeBool:_dynamic forKey:@"dynamic"];
+    [coder encodeBool:_allowsRotation forKey:@"allowsRotation"];
+    [coder encodeBool:_affectedByGravity forKey:@"affectedByGravity"];
+    [coder encodeBool:_pinned forKey:@"pinned"];
+    [coder encodeBool:_precise forKey:@"usesPreciseCollisionDetection"];
+    [coder encodeBool:_massOverridden forKey:@"massOverridden"];
+    [coder encodeDouble:_friction forKey:@"friction"];
+    [coder encodeDouble:_restitution forKey:@"restitution"];
+    [coder encodeDouble:_linearDamping forKey:@"linearDamping"];
+    [coder encodeDouble:_angularDamping forKey:@"angularDamping"];
+    [coder encodeDouble:_density forKey:@"density"];
+    [coder encodeDouble:_mass forKey:@"mass"];
+    [coder encodeDouble:_charge forKey:@"charge"];
+    [coder encodeInt64:(int64_t)_categoryBitMask forKey:@"categoryBitMask"];
+    [coder encodeInt64:(int64_t)_collisionBitMask forKey:@"collisionBitMask"];
+    [coder encodeInt64:(int64_t)_contactTestBitMask forKey:@"contactTestBitMask"];
+    [coder encodeInt64:(int64_t)_fieldBitMask forKey:@"fieldBitMask"];
+    [coder encodeObject:[NSValue valueWithBytes:&_velocity objCType:@encode(CGVector)] forKey:@"velocity"];
+    [coder encodeDouble:_angularVelocity forKey:@"angularVelocity"];
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    if ((self = [super init])) {
+        _shapeKind = (NSUInteger)[coder decodeIntegerForKey:@"shapeKind"];
+        _radius = [coder decodeDoubleForKey:@"radius"];
+        NSValue *size = [coder decodeObjectOfClasses:[NSSet setWithObject:[NSValue class]] forKey:@"size"];
+        [size getValue:&_size];
+        _center = RevenantPointOfValue([coder decodeObjectOfClasses:[NSSet setWithObject:[NSValue class]] forKey:@"center"]);
+        _points = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSValue class], nil] forKey:@"points"];
+        _children = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [SKPhysicsBody class], nil] forKey:@"children"];
+        _dynamic = [coder decodeBoolForKey:@"dynamic"];
+        _allowsRotation = [coder decodeBoolForKey:@"allowsRotation"];
+        _affectedByGravity = [coder decodeBoolForKey:@"affectedByGravity"];
+        _pinned = [coder decodeBoolForKey:@"pinned"];
+        _precise = [coder decodeBoolForKey:@"usesPreciseCollisionDetection"];
+        _massOverridden = [coder decodeBoolForKey:@"massOverridden"];
+        _friction = [coder decodeDoubleForKey:@"friction"];
+        _restitution = [coder decodeDoubleForKey:@"restitution"];
+        _linearDamping = [coder decodeDoubleForKey:@"linearDamping"];
+        _angularDamping = [coder decodeDoubleForKey:@"angularDamping"];
+        _density = [coder decodeDoubleForKey:@"density"];
+        _mass = [coder decodeDoubleForKey:@"mass"];
+        _charge = [coder decodeDoubleForKey:@"charge"];
+        _categoryBitMask = (uint32_t)[coder decodeInt64ForKey:@"categoryBitMask"];
+        _collisionBitMask = (uint32_t)[coder decodeInt64ForKey:@"collisionBitMask"];
+        _contactTestBitMask = (uint32_t)[coder decodeInt64ForKey:@"contactTestBitMask"];
+        _fieldBitMask = (uint32_t)[coder decodeInt64ForKey:@"fieldBitMask"];
+        NSValue *velocity = [coder decodeObjectOfClasses:[NSSet setWithObject:[NSValue class]] forKey:@"velocity"];
+        [velocity getValue:&_velocity];
+        _angularVelocity = [coder decodeDoubleForKey:@"angularVelocity"];
+    }
+    return self;
 }
 
 + (instancetype)bodyWithCircleOfRadius:(CGFloat)r
@@ -1343,6 +1478,26 @@ enum {
     b2Joint *_joint;
 }
 
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    if ((self = [super init])) {
+        _bodyA = [coder decodeObjectOfClasses:[NSSet setWithObject:[SKPhysicsBody class]] forKey:@"bodyA"];
+        _bodyB = [coder decodeObjectOfClasses:[NSSet setWithObject:[SKPhysicsBody class]] forKey:@"bodyB"];
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [coder encodeObject:_bodyA forKey:@"bodyA"];
+    [coder encodeObject:_bodyB forKey:@"bodyB"];
+}
+
 - (SKPhysicsBody *)bodyA { return _bodyA; }
 
 - (void)setBodyA:(SKPhysicsBody *)body
@@ -1420,6 +1575,30 @@ enum {
 - (CGFloat)rotationSpeed { return _rotationSpeed; }
 - (void)setRotationSpeed:(CGFloat)speed { _rotationSpeed = speed; [self revenantChanged]; }
 
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    if ((self = [super initWithCoder:coder])) {
+        _anchor = RevenantPointOfValue([coder decodeObjectOfClasses:[NSSet setWithObject:[NSValue class]] forKey:@"anchor"]);
+        _shouldEnableLimits = [coder decodeBoolForKey:@"shouldEnableLimits"];
+        _lowerAngleLimit = [coder decodeDoubleForKey:@"lowerAngleLimit"];
+        _upperAngleLimit = [coder decodeDoubleForKey:@"upperAngleLimit"];
+        _frictionTorque = [coder decodeDoubleForKey:@"frictionTorque"];
+        _rotationSpeed = [coder decodeDoubleForKey:@"rotationSpeed"];
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    [coder encodeObject:RevenantPointValue(_anchor) forKey:@"anchor"];
+    [coder encodeBool:_shouldEnableLimits forKey:@"shouldEnableLimits"];
+    [coder encodeDouble:_lowerAngleLimit forKey:@"lowerAngleLimit"];
+    [coder encodeDouble:_upperAngleLimit forKey:@"upperAngleLimit"];
+    [coder encodeDouble:_frictionTorque forKey:@"frictionTorque"];
+    [coder encodeDouble:_rotationSpeed forKey:@"rotationSpeed"];
+}
+
 - (b2Joint *)revenantCreateWithBodyA:(b2Body *)bodyA bodyB:(b2Body *)bodyB
 {
     b2RevoluteJointDef def;
@@ -1457,6 +1636,26 @@ enum {
 - (CGFloat)frequency { return _frequency; }
 - (void)setFrequency:(CGFloat)frequency { _frequency = frequency; [self revenantChanged]; }
 
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    if ((self = [super initWithCoder:coder])) {
+        _anchorA = RevenantPointOfValue([coder decodeObjectOfClasses:[NSSet setWithObject:[NSValue class]] forKey:@"anchorA"]);
+        _anchorB = RevenantPointOfValue([coder decodeObjectOfClasses:[NSSet setWithObject:[NSValue class]] forKey:@"anchorB"]);
+        _damping = [coder decodeDoubleForKey:@"damping"];
+        _frequency = [coder decodeDoubleForKey:@"frequency"];
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    [coder encodeObject:RevenantPointValue(_anchorA) forKey:@"anchorA"];
+    [coder encodeObject:RevenantPointValue(_anchorB) forKey:@"anchorB"];
+    [coder encodeDouble:_damping forKey:@"damping"];
+    [coder encodeDouble:_frequency forKey:@"frequency"];
+}
+
 - (b2Joint *)revenantCreateWithBodyA:(b2Body *)bodyA bodyB:(b2Body *)bodyB
 {
     b2DistanceJointDef def;
@@ -1479,6 +1678,20 @@ enum {
     joint.bodyB = bodyB;
     joint->_anchor = anchor;
     return joint;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    if ((self = [super initWithCoder:coder])) {
+        _anchor = RevenantPointOfValue([coder decodeObjectOfClasses:[NSSet setWithObject:[NSValue class]] forKey:@"anchor"]);
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    [coder encodeObject:RevenantPointValue(_anchor) forKey:@"anchor"];
 }
 
 - (b2Joint *)revenantCreateWithBodyA:(b2Body *)bodyA bodyB:(b2Body *)bodyB
@@ -1515,6 +1728,29 @@ enum {
 - (CGFloat)upperDistanceLimit { return _upperDistanceLimit; }
 - (void)setUpperDistanceLimit:(CGFloat)limit { _upperDistanceLimit = limit; [self revenantChanged]; }
 
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    if ((self = [super initWithCoder:coder])) {
+        _anchor = RevenantPointOfValue([coder decodeObjectOfClasses:[NSSet setWithObject:[NSValue class]] forKey:@"anchor"]);
+        NSValue *axis = [coder decodeObjectOfClasses:[NSSet setWithObject:[NSValue class]] forKey:@"axis"];
+        [axis getValue:&_axis];
+        _shouldEnableLimits = [coder decodeBoolForKey:@"shouldEnableLimits"];
+        _lowerDistanceLimit = [coder decodeDoubleForKey:@"lowerDistanceLimit"];
+        _upperDistanceLimit = [coder decodeDoubleForKey:@"upperDistanceLimit"];
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    [coder encodeObject:RevenantPointValue(_anchor) forKey:@"anchor"];
+    [coder encodeObject:[NSValue valueWithBytes:&_axis objCType:@encode(CGVector)] forKey:@"axis"];
+    [coder encodeBool:_shouldEnableLimits forKey:@"shouldEnableLimits"];
+    [coder encodeDouble:_lowerDistanceLimit forKey:@"lowerDistanceLimit"];
+    [coder encodeDouble:_upperDistanceLimit forKey:@"upperDistanceLimit"];
+}
+
 - (b2Joint *)revenantCreateWithBodyA:(b2Body *)bodyA bodyB:(b2Body *)bodyB
 {
     b2PrismaticJointDef def;
@@ -1547,6 +1783,24 @@ enum {
 
 - (CGFloat)maxLength { return _maxLength; }
 - (void)setMaxLength:(CGFloat)length { _maxLength = length; [self revenantChanged]; }
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    if ((self = [super initWithCoder:coder])) {
+        _anchorA = RevenantPointOfValue([coder decodeObjectOfClasses:[NSSet setWithObject:[NSValue class]] forKey:@"anchorA"]);
+        _anchorB = RevenantPointOfValue([coder decodeObjectOfClasses:[NSSet setWithObject:[NSValue class]] forKey:@"anchorB"]);
+        _maxLength = [coder decodeDoubleForKey:@"maxLength"];
+    }
+    return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [super encodeWithCoder:coder];
+    [coder encodeObject:RevenantPointValue(_anchorA) forKey:@"anchorA"];
+    [coder encodeObject:RevenantPointValue(_anchorB) forKey:@"anchorB"];
+    [coder encodeDouble:_maxLength forKey:@"maxLength"];
+}
 
 - (b2Joint *)revenantCreateWithBodyA:(b2Body *)bodyA bodyB:(b2Body *)bodyB
 {
@@ -1609,3 +1863,20 @@ void RevenantSKPhysicsNodeLeft(SKNode *node)
     }
     [body revenantReattachAfterLeaving];
 }
+
+#if !defined(REVENANT_HOST_BUILD)
+@implementation SKNode (RevenantPhysics)
+
+- (SKPhysicsBody *)physicsBody
+{
+    return RevenantSKPhysicsBodyOf(self);
+}
+
+- (void)setPhysicsBody:(SKPhysicsBody *)body
+{
+    RevenantSKSetPhysicsBody(self, body);
+}
+
+@end
+
+#endif
