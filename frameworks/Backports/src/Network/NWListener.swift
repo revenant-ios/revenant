@@ -1,6 +1,18 @@
 import Darwin
 import Foundation
 
+final class NWSocket: @unchecked Sendable {
+    let descriptor: Int32
+
+    init(_ descriptor: Int32) {
+        self.descriptor = descriptor
+    }
+
+    deinit {
+        Darwin.close(descriptor)
+    }
+}
+
 public final class NWListener: @unchecked Sendable {
     public enum State: Equatable, CustomDebugStringConvertible {
         case setup
@@ -32,7 +44,8 @@ public final class NWListener: @unchecked Sendable {
     public var stateUpdateHandler: ((State) -> Void)?
 
     private var queue: DispatchQueue?
-    private var descriptor: Int32 = -1
+    private var socket: NWSocket?
+    private var running: NWListener?
     private var readSource: DispatchSourceRead?
 
     public init(using parameters: NWParameters, on port: NWEndpoint.Port) throws {
@@ -40,10 +53,11 @@ public final class NWListener: @unchecked Sendable {
             throw NWError.posix(errno: ENOTSUP)
         }
         self.parameters = parameters
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else {
             throw NWError.posix(errno: errno)
         }
+        let socket = NWSocket(fd)
         var reuse: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
         var address = sockaddr_in()
@@ -57,9 +71,7 @@ public final class NWListener: @unchecked Sendable {
             }
         }
         guard bound == 0, listen(fd, 128) == 0 else {
-            let error = errno
-            Darwin.close(fd)
-            throw NWError.posix(errno: error)
+            throw NWError.posix(errno: errno)
         }
         _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK)
         var assigned = sockaddr_in()
@@ -69,25 +81,26 @@ public final class NWListener: @unchecked Sendable {
                 _ = getsockname(fd, socketAddress, &length)
             }
         }
-        self.descriptor = fd
+        self.socket = socket
         self.port = NWEndpoint.Port(rawValue: UInt16(bigEndian: assigned.sin_port))
     }
 
     deinit {
         readSource?.cancel()
-        if descriptor >= 0 {
-            Darwin.close(descriptor)
-        }
     }
 
     public func start(queue: DispatchQueue) {
-        guard state == .setup, self.queue == nil else {
+        guard state == .setup, self.queue == nil, let socket else {
             return
         }
         self.queue = queue
-        let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
+        running = self
+        let source = DispatchSource.makeReadSource(fileDescriptor: socket.descriptor, queue: queue)
         source.setEventHandler { [weak self] in
             self?.acceptPending()
+        }
+        source.setCancelHandler {
+            withExtendedLifetime(socket) {}
         }
         readSource = source
         source.resume()
@@ -107,12 +120,12 @@ public final class NWListener: @unchecked Sendable {
     }
 
     private func acceptPending() {
-        while descriptor >= 0 {
+        while let socket {
             var storage = sockaddr_storage()
             var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
             let client = withUnsafeMutablePointer(to: &storage) { pointer in
                 pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { socketAddress in
-                    accept(descriptor, socketAddress, &length)
+                    accept(socket.descriptor, socketAddress, &length)
                 }
             }
             if client < 0 {
@@ -125,7 +138,7 @@ public final class NWListener: @unchecked Sendable {
                 return
             }
             _ = fcntl(client, F_SETFL, fcntl(client, F_GETFL, 0) | O_NONBLOCK)
-            let connection = NWConnection(accepted: client, endpoint: peerEndpoint(storage), using: parameters)
+            let connection = NWConnection(accepted: NWSocket(client), endpoint: peerEndpoint(storage), using: parameters)
             newConnectionHandler?(connection)
         }
     }
@@ -153,10 +166,8 @@ public final class NWListener: @unchecked Sendable {
         }
         readSource?.cancel()
         readSource = nil
-        if descriptor >= 0 {
-            Darwin.close(descriptor)
-            descriptor = -1
-        }
+        socket = nil
+        running = nil
         setState(next)
     }
 }

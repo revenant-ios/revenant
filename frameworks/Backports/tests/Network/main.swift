@@ -522,6 +522,140 @@ func contextAndViability() {
     }
 }
 
+func sendBeforeReady() {
+    let port = serve(SOCK_STREAM, echoTCP)
+    let options = NWProtocolTCP.Options()
+    options.connectionTimeout = 5
+    let connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: NWParameters(tls: nil, tcp: options))
+    let received = DispatchSemaphore(value: 0)
+    connection.start(queue: queue)
+    connection.receive(minimumIncompleteLength: 11, maximumLength: 11) { data, _, _, _ in
+        print("early send echoed \(String(data: data ?? Data(), encoding: .utf8) ?? "nil")")
+        received.signal()
+    }
+    connection.send(content: Data("early bytes".utf8), completion: .contentProcessed { error in
+        print("early send error \(error != nil)")
+    })
+    _ = received.wait(timeout: .now() + wait)
+    connection.cancel()
+}
+
+func sendToClosedPeer() {
+    let port = serve(SOCK_STREAM) { descriptor in
+        let client = accept(descriptor, nil, nil)
+        close(client)
+    }
+    let connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+    let ready = DispatchSemaphore(value: 0)
+    connection.stateUpdateHandler = { state in
+        if case .ready = state {
+            ready.signal()
+        }
+    }
+    connection.start(queue: queue)
+    _ = ready.wait(timeout: .now() + wait)
+    Thread.sleep(forTimeInterval: 0.2)
+    for _ in 0..<3 {
+        let sent = DispatchSemaphore(value: 0)
+        connection.send(content: Data("late bytes".utf8), completion: .contentProcessed { _ in
+            sent.signal()
+        })
+        _ = sent.wait(timeout: .now() + wait)
+        Thread.sleep(forTimeInterval: 0.1)
+    }
+    connection.cancel()
+    print("sending to a closed peer returned")
+}
+
+func startedObjectsOutliveReferences() {
+    let ready = DispatchSemaphore(value: 0)
+    let received = DispatchSemaphore(value: 0)
+    weak var heldListener: NWListener?
+    weak var heldServer: NWConnection?
+    weak var heldClient: NWConnection?
+    do {
+        let listener = try! NWListener(using: .tcp, on: 0)
+        heldListener = listener
+        listener.stateUpdateHandler = { state in
+            if case .ready = state {
+                ready.signal()
+            }
+        }
+        listener.newConnectionHandler = { connection in
+            heldServer = connection
+            connection.start(queue: queue)
+        }
+        listener.start(queue: queue)
+    }
+    print(ready.wait(timeout: .now() + wait) == .success ? "unreferenced listener ready" : "unreferenced listener never ready")
+    guard let port = heldListener?.port else {
+        print("unreferenced listener gone")
+        return
+    }
+    do {
+        let client = NWConnection(host: "127.0.0.1", port: port, using: .tcp)
+        heldClient = client
+        client.stateUpdateHandler = { state in
+            if case .ready = state {
+                ready.signal()
+            }
+        }
+        client.receive(minimumIncompleteLength: 4, maximumLength: 4) { data, _, _, _ in
+            print("unreferenced client received \(String(data: data ?? Data(), encoding: .utf8) ?? "nil")")
+            received.signal()
+        }
+        client.start(queue: queue)
+    }
+    _ = ready.wait(timeout: .now() + wait)
+    Thread.sleep(forTimeInterval: 0.3)
+    print("unreferenced alive \(heldListener != nil) \(heldServer != nil) \(heldClient != nil)")
+    heldServer?.send(content: Data("late".utf8), completion: .contentProcessed { _ in })
+    _ = received.wait(timeout: .now() + wait)
+    heldServer?.cancel()
+    heldClient?.cancel()
+    heldListener?.cancel()
+    Thread.sleep(forTimeInterval: 0.3)
+    print("cancelled alive \(heldListener != nil) \(heldServer != nil) \(heldClient != nil)")
+}
+
+func connectionsInTurn() {
+    let ready = DispatchSemaphore(value: 0)
+    let listener = try! NWListener(using: .tcp, on: 0)
+    listener.stateUpdateHandler = { state in
+        if case .ready = state {
+            ready.signal()
+        }
+    }
+    listener.newConnectionHandler = { connection in
+        connection.start(queue: queue)
+        connection.send(content: Data("turn".utf8), completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+    listener.start(queue: queue)
+    _ = ready.wait(timeout: .now() + wait)
+    var answered = 0
+    for _ in 0..<200 {
+        let received = DispatchSemaphore(value: 0)
+        let client = NWConnection(host: "127.0.0.1", port: listener.port!, using: .tcp)
+        client.receive(minimumIncompleteLength: 4, maximumLength: 4) { data, _, _, _ in
+            if data == Data("turn".utf8) {
+                answered += 1
+            }
+            received.signal()
+        }
+        client.start(queue: queue)
+        let result = received.wait(timeout: .now() + wait)
+        client.cancel()
+        if result == .timedOut {
+            break
+        }
+    }
+    listener.cancel()
+    print("connections in turn answered \(answered)")
+}
+
+signal(SIGPIPE, SIG_DFL)
 tcpExchange()
 udpExchange()
 refusedConnection()
@@ -532,3 +666,7 @@ listenerExchange()
 framedExchange()
 contextAndViability()
 framedMessageExchange()
+startedObjectsOutliveReferences()
+connectionsInTurn()
+sendBeforeReady()
+sendToClosedPeer()
