@@ -186,31 +186,77 @@ in area (the lowest threshold and the default) and 1.7 points sideways for the d
   category. A contact exists when either body responds. A body that does not respond keeps its velocity; the other body
   responds as if the first had infinite mass.
 
-These settings and the one-sided response are Box2D features that the released 2.2.1 does not have. They are in the local
-fork patch series on `patched/2.2.1` (four commits: the per-contact response, the world's slop, the world's restitution
-threshold, the chain clone's radius), which is not pushed yet. The physics code does not build against the released
-package until the recipe pins that fork commit.
+These settings and the one-sided response are Box2D features that the released 2.2.1 does not have. They are the patch
+series on `revenant-ios/box2d`, branch `patched/2.2.1` (four commits on the released sources: the per-contact response,
+the world's slop, the world's restitution threshold, the chain clone's radius). The package `box2d 2.2.1-patched` is
+pinned to commit `6a032e9d` with its archive's sha256. UIKit Dynamics uses the same package; it has no test in the
+repository, so its check is that the armv7 UIKit library still builds and links.
 
 ### Not matched or not built
 
 - Restitution in a one-sided impact: the framework gives an effective restitution of 0.195 for equal masses and 0.167
-  when the body that responds is four times heavier, where Box2D gives 0.2 in both. The three lines are listed in the test
-  as not matched (differences 0.47, 0.43 and 3.46 points per second).
+  when the body that responds is four times heavier, where Box2D gives 0.2 in both. The three cases are the one-sided
+  impacts: equal masses with body A not responding (the framework's B goes to 119.5313 and the backport's to 120.0000),
+  equal masses with B not responding (the framework's A goes to 92.0969 and −19.5313, the backport's to 91.6670 and −20),
+  and B four times heavier with A not responding (the framework's B goes to 248.5373 and 116.7327, the backport's to
+  251.9999 and 120). The test checks each framework line against its recorded value and each backport line against the
+  model value (Box2D with restitution 0.2), so a change on either side fails the test. The differences are 0.47, 0.43 and
+  3.46 points per second.
+- Of the eight two-dynamic-body lines, five agree within the tolerance: both bodies responding (equal and different masses),
+  neither responding (equal and different masses), and the heavier body with A responding and B not; the three above are
+  the mismatches.
 - Texture bodies: the outline is the backport's own: a contour through the centres of the opaque boundary pixels,
   simplified to one pixel, convex decomposition with holes bridged. Area is within 2.7% at the lowest threshold and at the
   default threshold 0.05; the framework's default area for the disk is 0.0781, the backport's 0.0802. The framework's area
   is not monotonic in the threshold, so no single threshold reproduces it exactly. The landing position differs by up to
   1.7 points sideways for the disk (the decomposition is not symmetric) and 0.3 points vertically.
-- `SKFieldNode` and the field actions (charge, falloff, strength): not built. Measured on macOS so far, for
-  `sampleFieldsAt:` with strength 1 and falloff 0: linear gravity returns strength times its direction, independent of
-  distance. The radial, spring, electric and vortex fields are centred on the scene origin, not on the field node (the
-  node's position has no effect on the sample or on a body): radial gravity is 22500 / d² (d in points), spring is
-  −strength·p/150, electric is 150·strength / d along the radius, vortex is a unit tangent times strength. Magnetic, drag
-  and velocity fields give zero at rest (they depend on the body's velocity). Noise and turbulence are random and are not
-  measured. Custom returns the block's value.
+- Fields, built: radial and linear gravity, spring, electric, vortex and custom, with their falloff, minimum radius,
+  strength, direction, region, enabled, exclusive, category and body field masks, and charge. The formulas and the
+  checks are in the Fields section below.
+- Fields, not built (reported once, no effect): drag, magnetic, velocity (vector and texture), noise and turbulence. Their
+  measurements are in the Fields section; none of them matches the framework within the tolerance yet.
 - Mass changes: the inertia scales with the mass in the backport; the framework's inertia change is not measured.
 - Bodies that are not in a scene: forces, torques and impulses on them are not queued; an impulse changes the stored
   velocity. The framework's behaviour there is not measured.
+
+## Fields
+
+The oracle is `tests/SpriteKit/physics_oracle_main.m` (field samples and body runs), compared within the same tolerance as
+the rest of the physics lines.
+
+Centre. The framework's radial, linear, spring, electric and vortex fields are centred on the origin of the scene, not on
+the field node. This is checked, not assumed: the field was in the scene and had run updates; it had run rendered frames;
+its position was changed after stepping; it was a child of a node moved to (200, 200); and a body near it accelerated
+towards the origin. The sample at a point depends only on the point.
+
+Sample (the value `sampleFieldsAt:` returns, in points; the default falloff is shown in brackets):
+- radial gravity (2): strength times (150 / d)^falloff, directed towards the origin.
+- spring (−1): the same form, directed towards the origin.
+- electric (1): the same form, directed away from the origin.
+- vortex (0): the same magnitude, perpendicular to the radius.
+- linear (0): strength times (150 / d)^falloff times the direction vector, unnormalised; the direction is (0, −2) in the test.
+- custom: the block's value (not scaled).
+- The distance d is at least minimumRadius (default 0.005). A region is a limit: outside it the sample is zero. A disabled
+  field gives zero. An exclusive field in range replaces the other fields in range; identical fields add.
+
+Body. A body is pulled by 150 times its sample times its mass for gravity-type fields (radial, linear, spring, vortex),
+so the acceleration is 150 times the sample, independent of mass. Electric acts with the body's charge: force 150 times
+charge times sample. Custom gives a force of 150 times the block's output, so a body's acceleration is that divided by its
+mass. A field acts on a body when the field's categoryBitMask and the body's fieldBitMask share a bit. The force is
+evaluated at each substep at the body's current position. Checked: a body at (250, 200) with a radial field of strength 1
+moves like the sample predicts; the electric body agrees within the tolerance; the region test passes for inside and outside.
+
+Not built, and what is measured. Each is reported once and has no effect.
+- Drag: the speed loss per tick grows with the speed and is smaller for the heavier body (at 100 points per second, a
+  10-point circle goes to 45.8, 31.9, 24.7, 20.3, 17.3 and 15.1 after one to six ticks; the 20-point body (four times the
+  mass) goes to 82.0, 69.7, 60.7, 53.8, 48.3 and 43.9). A quadratic law a = −K·v·|v|/m with exponent 1.98 to 2.00 fits both
+  masses to 0.2 points per second over six ticks. That is outside the tolerance, so the law is not built.
+- Magnetic: needs a charged body. The velocity turns and its magnitude grows by about 10% per tick (charge 1, speed 100:
+  120.9, 133.2, 146.7, 161.8 points per second over four ticks). The discretisation is not yet modelled.
+- Velocity (vector and texture): a body at rest reaches the field velocity (50 metres per second, 7500 points per second) in
+  one tick, for strength 0.5 and 1 alike; the strength dependence at small values is not yet measured.
+- Noise and turbulence: random. The turbulence sample is zero at animation speed 0; the noise values depend on position and
+  are not reproducible between fields yet.
 
 ### Timing on the iPhone 4S (iOS 6.1.3)
 
