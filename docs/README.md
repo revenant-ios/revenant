@@ -181,6 +181,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [Intents](reference/backports/Intents/README.md) | the responses, message and call intents and resolution results a Siri or notification extension names, the Swift module for the key path forms, and what is checked on a device |
 | [Metal: dispatchThreads](reference/backports/Metal/DispatchThreads.md) | compute dispatch by threads per grid, the edge group, and the pipeline limits |
 | [Metal: linear texture alignment](reference/backports/Metal/LinearTextureAlignment.md) | the row alignment a device reports per pixel format, the padded-row readback fix, and the slice forms of getBytes and replaceRegion |
+| [Metal: textures the driver does not draw into](reference/backports/Metal/NarrowTextures.md) | the power-of-two sizes the SGX driver refuses as a framebuffer attachment, and the renderbuffer that takes their place |
 | [Metal: the background lifecycle](reference/backports/Metal/Lifecycle.md) | why an OpenGL ES context kills the app in the background, the variant table of the device probe, what is restored across the background, and the pixel check on a jailbroken iOS 6 device |
 | [MusicKit](reference/backports/MusicKit/README.md) | MusicKit for a legacy Apple platform |
 | [NaturalLanguage](reference/backports/NaturalLanguage/README.md) | the Swift forms of the recognizer, tokenizer, tagger, model and embedding members, and their refined Objective-C names |

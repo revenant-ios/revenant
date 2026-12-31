@@ -566,10 +566,12 @@ static const GLfloat *rampOf(NSUInteger count)
             }
             glUniform1i(plan->textures[k].location, (GLint)unit);
         }
+        BOOL fetchesStandIn = NO;
         for (unsigned k = 0; k < plan->fetchCount; k++) {
             RevenantMetalTexture *attachment = plan->fetches[k].attachment < _targetCount ? _targets[plan->fetches[k].attachment] : nil;
             if (!attachment)
                 continue;
+            fetchesStandIn |= [attachment revenantMarkDrawn];
             unsigned unit = plan->fetches[k].unit;
             glActiveTexture(GL_TEXTURE0 + unit);
             glBindTexture(GL_TEXTURE_2D, attachment.name);
@@ -590,7 +592,7 @@ static const GLfloat *rampOf(NSUInteger count)
             if (unit < 16 && _fragmentTextures[unit])
                 glUniform2f(plan->sizes[k].location, (GLfloat)_fragmentTextures[unit].width, (GLfloat)_fragmentTextures[unit].height);
         }
-        _texturesDirty = NO;
+        _texturesDirty = fetchesStandIn;
     }
     return YES;
 }
@@ -767,6 +769,8 @@ static BOOL RevenantMetalIsTriangles(MTLPrimitiveType type)
     if (_ended)
         return;
     _ended = YES;
+    for (NSUInteger i = 0; i < _targetCount; i++)
+        [_targets[i] revenantMarkDrawn];
     [_device relinquish];
 }
 
