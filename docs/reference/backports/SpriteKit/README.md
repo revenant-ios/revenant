@@ -210,11 +210,11 @@ repository, so its check is that the armv7 UIKit library still builds and links.
   default threshold 0.05; the framework's default area for the disk is 0.0781, the backport's 0.0802. The framework's area
   is not monotonic in the threshold, so no single threshold reproduces it exactly. The landing position differs by up to
   1.7 points sideways for the disk (the decomposition is not symmetric) and 0.3 points vertically.
-- Fields, built: radial and linear gravity, spring, electric, vortex and custom, with their falloff, minimum radius,
-  strength, direction, region, enabled, exclusive, category and body field masks, and charge. The formulas and the
-  checks are in the Fields section below.
-- Fields, not built (reported once, no effect): drag, magnetic, velocity by texture, noise and turbulence. Their
-  measurements are in the Fields section; none of them matches the framework within the tolerance yet.
+- Fields, built: radial and linear gravity, spring, electric, vortex, custom, magnetic and velocity (vector), with their
+  falloff, minimum radius, strength, direction, region, enabled, exclusive, category and body field masks, charge, and
+  the node's position, scale and rotation. The formulas and the checks are in the Fields section below.
+- Fields, not built (reported once, no effect): drag, velocity by texture, noise and turbulence. Their measurements are
+  in the Fields section; none of them matches the framework within the tolerance yet.
 - Mass changes: the inertia scales with the mass in the backport; the framework's inertia change is not measured.
 - Bodies that are not in a scene: forces, torques and impulses on them are not queued; an impulse changes the stored
   velocity. The framework's behaviour there is not measured.
@@ -224,37 +224,80 @@ repository, so its check is that the armv7 UIKit library still builds and links.
 The oracle is `tests/SpriteKit/physics_oracle_main.m` (field samples and body runs), compared within the same tolerance as
 the rest of the physics lines.
 
-Centre. The framework's radial, linear, spring, electric and vortex fields are centred on the origin of the scene, not on
-the field node. This is checked, not assumed: the field was in the scene and had run updates; it had run rendered frames;
-its position was changed after stepping; it was a child of a node moved to (200, 200); and a body near it accelerated
-towards the origin. The sample at a point depends only on the point.
+Centre. A field's centre is its node's position in the scene, through every parent's position, scale and rotation. It is
+not the scene origin; the checks that ran with fields at the origin agree with both. The framework's state is latched at
+the physics step:
+- Until the scene's physics world has stepped with a body in it, the centre is the scene origin, whatever the node's
+  position. A scene with no body keeps the origin forever. A field added to a running world is at the origin until the
+  next update.
+- From the first such step on, the centre is the node's position as of the last update. A move is seen by a sample only
+  after the next update. The state stays after the bodies are removed.
+- The backport does the same: each physics step takes a snapshot of every field's transform, after the actions have run,
+  and samples and forces use the snapshot.
+Checked on the framework: a field at (300, 200) with a body at (200, 200) pulls the body to the right (252.49 after 30
+updates), and the sample at (310, 200) is −225, which is (150 / 10)². Moving the field to (100, 100) after a step changes
+the sample to the value for that centre, and a field moved by an action follows its node (103.33, 101.67 after one
+second of the move, with the sample for that position). A field with no body stays at the origin after moves and
+parent changes.
 
-Sample (the value `sampleFieldsAt:` returns, in points; the default falloff is shown in brackets):
-- radial gravity (2): strength times (150 / d)^falloff, directed towards the origin.
-- spring (−1): the same form, directed towards the origin.
-- electric (1): the same form, directed away from the origin.
+Transforms, measured on the framework (the field under a parent at (100, 50)):
+- Scale. The distance is measured in the field's own coordinates, and the sample is multiplied by the scale. Scale 2 with
+  a scene distance of 50 gives −72 (36 times 2); scale 0.5 with a scene distance of 125 gives −0.18. A region's radius is
+  in the field's coordinates too: radius 50 under scale 2 covers 100 points. A body's force follows the sample: the
+  ratio of the observed velocity change to 150 times the sample over 60 is 1.00 to 1.06 for scales 0.5, 1, 2 and 3 (the
+  spread is the body moving within the tick).
+- Rotation. The centre moves with the rotation (pi/2 puts a field at (50, 0) at (100, 150) for a parent at (100, 50)),
+  and the radial direction does not turn. The linear direction does turn: (0, −2) becomes (2, 0) at pi/2, and it is
+  multiplied by the scale (0, −4 at scale 2). The velocity direction turns neither way: (1, 0) stays (150, 0) at scale 2
+  and pi/2, and the velocity is not scaled.
+- The custom block receives the field's relative position in metres: the vector from the centre, through the inverse
+  transpose of the node's linear transform, divided by 150. Measured at rotations pi/2, pi/4 and −pi/4 and scales 1 and
+  2. For non-uniform scale this is not measured.
+- Vortex, electric and spring follow the same rules. Under scale 2 and rotation pi/2, at a point 50 points from the
+  centre (in scene units): the vortex gives (−2, 0) and the electric gives (0, 12). The spring under rotation pi/2 at a
+  point 100 points from the centre gives (0, −0.667).
+
+Sample (the value `sampleFieldsAt:` returns, in points; the default falloff is shown in brackets). Here d is the distance
+from the centre in the field's coordinates, at least minimumRadius (default 0.005), and s is the scale of the node:
+- radial gravity (2): strength times (150 / d)^falloff times s, directed towards the centre.
+- spring (−1): the same form, directed towards the centre.
+- electric (1): the same form, directed away from the centre.
 - vortex (0): the same magnitude, perpendicular to the radius.
-- linear (0): strength times (150 / d)^falloff times the direction vector, unnormalised; the direction is (0, −2) in the test.
-- custom: the block's value (not scaled).
+- linear (0): strength times (150 / d)^falloff times the direction vector turned and scaled by the node's transform.
+- custom: the block's value (not scaled), with the input given above.
 - velocity (vector): the sample is zero; the body rule is below.
-- The distance d is at least minimumRadius (default 0.005). A region is a limit: outside it the sample is zero. A disabled
-  field gives zero. An exclusive field in range replaces the other fields in range; identical fields add.
+- magnetic (1): the sample is zero, measured with the field at (300, 200).
+- A region is a limit in the field's coordinates: outside it the sample is zero. A disabled field gives zero. An exclusive
+  field in range replaces the other fields in range; identical fields add.
 
 Body. A body is pulled by 150 times its sample times its mass for gravity-type fields (radial, linear, spring, vortex),
 so the acceleration is 150 times the sample, independent of mass. Electric acts with the body's charge: force 150 times
 charge times sample. Custom gives a force of 150 times the block's output, so a body's acceleration is that divided by its
 mass. A field acts on a body when the field's categoryBitMask and the body's fieldBitMask share a bit. The force is
-evaluated at each substep at the body's current position. Checked: a body at (250, 200) with a radial field of strength 1
+evaluated at each substep at the body's current position, with the field's centre from the last physics step. Checked: a body at (250, 200) with a radial field of strength 1
 moves like the sample predicts; the electric body agrees within the tolerance; the region test passes for inside and outside.
 
 Velocity (vector), built. Inside its region, at each substep, a body's velocity is set to 150 times the direction vector
 (points per second); outside the region the velocity is left alone, so the body keeps its speed and Box2D damping still
 applies. Measured on the framework: strength (0, −1, 10⁻⁶, 0.01, 0.5, 1, 2), falloff (0, 1, 2), the body's mass (0.0140 and
-0.0559 kg) and its position near the origin make no difference. A body in a region of radius 100 with linear damping 0.1
+0.0559 kg) make no difference; the field's parent at scale 2 and rotation pi/2 changes neither the velocity nor its
+direction (see Transforms). The region is centred on the field's node, like the other kinds. A body in a region of radius 100 with linear damping 0.1
 and a (50, 0) field reaches 7450.18 points per second after the test's ticks (the backport agrees within the tolerance,
 and so does the outside body). A (0, 2) velocity field without a region gives 300 points per second in the y direction
 for a body of mass 4. Two velocity fields acting on one body are summed; that combination is not measured. The
 velocity field's category mask is treated like the other kinds'; that is not measured either.
+
+Magnetic, built. A body with a charge other than zero gets a force at each substep, perpendicular to its velocity:
+strength times S times (v_y, −v_x), in metres per second, where S is (150 / d)^falloff times the node's scale, with d
+measured from the centre (falloff 1 by default). This is an explicit Euler step of a rotation at rate ω = S · strength /
+mass, so the speed grows per tick by 1 + (ωh)², with h = 1/120 and two substeps a tick, and the growth does not depend on
+the speed. Measured with the field at (300, 200) and a body at (200, 200): falloff 0 gives 1.3562 per tick, and
+1 + (1 / (0.013963 · 120))² = 1.3562; the same body with four times the mass gives 1.053 per tick against 1.050; and
+strength 2 raises the rate by a factor of two in ω. The charge only switches the force on: charges −1, 0.5, 1, 2 and 10
+give identical motion, and charge 0 gives none. Measured with the field at the origin earlier, the growth at (200, 200)
+(distance 283) was 1.10 per tick and at (250, 200) (distance 320) 1.078, which is the same rule with the distance
+changed. The oracle runs a charged and an uncharged body, and a body under a scale 2 parent, and the backport agrees
+within the tolerance. The sample is zero.
 
 Not built, and what is measured. Each is reported once and has no effect.
 - Drag: the speed loss per tick grows with the speed and is smaller for the heavier body (at 100 points per second, a
@@ -263,16 +306,13 @@ Not built, and what is measured. Each is reported once and has no effect.
   masses to 0.2 points per second over six ticks. That is outside the tolerance, so the law is not built. The first tick
   drops more than the later ticks, and the order of damping and gravity changes the sequence; the drop is not from the
   attach, since a warm-up gives the same sequence. Area does not matter: density 4 at radius 10 equals density 1 at radius
-  20. The fitted constant has no stated origin, so none is used.
-- Magnetic: charge has no effect in the measurements. Charge 0 gives no force; charges −1, 0.5, 1, 2 and 10 give the same
-  speeds. The growth per tick is about 1.10 at speed 50, 100 and 200 alike, and with strength 2 about 1.40. A four-times
-  mass gives 1.006 per tick, and the growth depends on the position: at (200, 200) it is 1.100 per tick, at (250, 200)
-  1.078, and at (50, 50) it is irregular (2.6, 2.8, 2.8, 1.9). Falloff 0 gives 1.356 per tick, falloff 1 gives 1.10 and
-  falloff 2 gives 1.028. The hypothesis of a force perpendicular to the velocity, integrated explicitly, gives a per-tick
-  growth that depends on the charge through ω = qB/m; the measured growth does not change with the charge, so that
-  hypothesis is not the rule, and the rule is not built.
+  20. The fitted constant has no stated origin, so none is used. These runs had the field at the origin and were not
+  repeated with the field elsewhere.
 - Velocity by texture: the texture-to-velocity mapping is not measured.
-- Noise and turbulence. Measured on the framework with 400 sample points over the scene, at smoothness 0.5 and strength 1:
+- Noise and turbulence. The values depend on the node's position as well: with the field at (300, 200) the sample at
+  (250, 200) is (−0.280, 0.395), against (0.610, 0.745) with the field at the origin. The statistics below were taken
+  with the field at the origin, and have not been repeated elsewhere. Measured on the
+  framework with 400 sample points over the scene, at smoothness 0.5 and strength 1:
   the mean is near zero (0.024 and 0.006 per component), the per-component rms is about 0.5, and the largest component is
   about 2; the magnitude scales exactly with the strength (rms 0.266, 0.532 and 1.064 at strength 0.5, 1 and 2).
   Smoothness controls roughness: the rms difference between points 1 point apart is 0.21 at smoothness 0.1, 0.046 at 0.5
