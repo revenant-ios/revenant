@@ -299,6 +299,16 @@ if is_plat("iphoneos") and not SELECTED then
         set_values("app.plist-file", "tests/SpriteKit/actions-benchmark-Info.plist")
     target_end()
 
+    target("SpriteKitPhysicsBenchmark")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/physics_benchmark.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/SpriteKit/physics-benchmark-Info.plist")
+    target_end()
+
     target("SpriteKitConstraintsDisplayLink")
         add_rules("revenant::app")
         set_default(false)
