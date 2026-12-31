@@ -29,3 +29,22 @@ package("box2d")
         end
         os.vcp("License.txt", package:installdir("licenses"))
     end)
+
+    on_install("macosx", function (package)
+        local sdk = os.iorunv("xcrun", {"--sdk", "macosx", "--show-sdk-path"}):trim()
+        local compiler = os.iorunv("xcrun", {"--sdk", "macosx", "--find", "clang++"}):trim()
+        local target = {"-arch", package:arch(), "-mmacosx-version-min=11.0", "-isysroot", sdk, "-I" .. os.curdir()}
+        local objects = {}
+        for _, source in ipairs(os.files(path.join("Box2D", "**.cpp"))) do
+            local object = path.absolute(path.join("objects", (path.relative(source, "Box2D"):gsub("[/\\]", "_")) .. ".o"))
+            os.mkdir(path.directory(object))
+            os.vrunv(compiler, table.join(target, FLAGS, {"-c", source, "-o", object}))
+            table.insert(objects, object)
+        end
+        table.sort(objects)
+        os.vrunv("xcrun", table.join({"libtool", "-static", "-o", path.join(package:installdir("lib"), "libBox2D.a")}, objects))
+        for _, header in ipairs(os.files(path.join("Box2D", "**.h"))) do
+            os.vcp(header, path.join(package:installdir("include"), path.directory(header)) .. "/")
+        end
+        os.vcp("License.txt", package:installdir("licenses"))
+    end)
