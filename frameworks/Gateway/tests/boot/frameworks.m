@@ -28,9 +28,9 @@ int main(void)
         BOOL waits = [layer nextDrawable] == nil;
         layer.device = MTLCreateSystemDefaultDevice();
         id<CAMetalDrawable> drawable = [layer nextDrawable];
-        BOOL draws = waits && drawable.layer == layer && drawable.texture.width == 32;
+        BOOL draws = waits && (layer.device ? drawable.layer == layer && drawable.texture.width == 32 : drawable == nil);
         failures += !draws;
-        printf("%s QuartzCore nextDrawable\n", draws ? "ok" : "FAIL");
+        printf("%s QuartzCore nextDrawable, Metal device %d\n", draws ? "ok" : "FAIL", layer.device != nil);
         printf("GATEWAY-DONE %d\n", failures);
     }
     return failures != 0;
