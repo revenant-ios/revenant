@@ -1,3 +1,4 @@
+import CoreSpotlight
 import Foundation
 
 @attached(memberAttribute)
@@ -32,34 +33,45 @@ public macro AssistantIntent<T>(schema: T) = #externalMacro(module: "AppIntentsM
 public macro AssistantEnum<T>(schema: T) = #externalMacro(module: "AppIntentsMacros", type: "AssistantEnumMacros")
     where T: AssistantSchemas.Enum
 
-@attached(peer)
-public macro ComputedProperty(title: String) = #externalMacro(module: "AppIntentsMacros", type: "ComputedPropertyMacro")
+@attached(peer, names: prefixed(`$`), prefixed(`_`))
+@attached(accessor, names: named(get), named(set))
+public macro ComputedProperty() = #externalMacro(module: "AppIntentsMacros", type: "EntityPropertyMacro")
 
-@attached(peer)
-public macro ComputedProperty(title: String, indexingKey: String)
-    = #externalMacro(module: "AppIntentsMacros", type: "ComputedPropertyMacro")
+@attached(peer, names: prefixed(`$`), prefixed(`_`))
+@attached(accessor, names: named(get), named(set))
+public macro ComputedProperty(title: LocalizedStringResource) = #externalMacro(module: "AppIntentsMacros", type: "EntityPropertyMacro")
 
-@attached(peer)
-public macro ComputedProperty(title: String, customIndexingKey: String)
-    = #externalMacro(module: "AppIntentsMacros", type: "ComputedPropertyMacro")
+@attached(peer, names: prefixed(`$`), prefixed(`_`))
+@attached(accessor, names: named(get), named(set))
+public macro ComputedProperty(indexingKey: PartialKeyPath<CSSearchableItemAttributeSet>) = #externalMacro(module: "AppIntentsMacros", type: "EntityPropertyMacro")
 
-@attached(peer)
-public macro ComputedProperty(indexingKey: String)
-    = #externalMacro(module: "AppIntentsMacros", type: "ComputedPropertyMacro")
+@attached(peer, names: prefixed(`$`), prefixed(`_`))
+@attached(accessor, names: named(get), named(set))
+public macro ComputedProperty(title: LocalizedStringResource, indexingKey: PartialKeyPath<CSSearchableItemAttributeSet>) = #externalMacro(module: "AppIntentsMacros", type: "EntityPropertyMacro")
 
-@attached(peer)
-public macro ComputedProperty(customIndexingKey: String)
-    = #externalMacro(module: "AppIntentsMacros", type: "ComputedPropertyMacro")
+@attached(peer, names: prefixed(`$`), prefixed(`_`))
+@attached(accessor, names: named(get), named(set))
+public macro ComputedProperty(customIndexingKey: CSCustomAttributeKey) = #externalMacro(module: "AppIntentsMacros", type: "EntityPropertyMacro")
 
-@attached(peer)
-public macro ComputedProperty()
-    = #externalMacro(module: "AppIntentsMacros", type: "ComputedPropertyMacro")
+@attached(peer, names: prefixed(`$`), prefixed(`_`))
+@attached(accessor, names: named(get), named(set))
+public macro ComputedProperty(title: LocalizedStringResource, customIndexingKey: CSCustomAttributeKey) = #externalMacro(module: "AppIntentsMacros", type: "EntityPropertyMacro")
 
-@attached(peer)
-public macro DeferredProperty(title: String) = #externalMacro(module: "AppIntentsMacros", type: "DeferredPropertyMacro")
+@attached(peer, names: prefixed(`$`), prefixed(`_`))
+@attached(accessor, names: named(get), named(set))
+public macro DeferredProperty() = #externalMacro(module: "AppIntentsMacros", type: "EntityPropertyMacro")
 
-@attached(peer)
-public macro DeferredProperty() = #externalMacro(module: "AppIntentsMacros", type: "DeferredPropertyMacro")
+@attached(peer, names: prefixed(`$`), prefixed(`_`))
+@attached(accessor, names: named(get), named(set))
+public macro DeferredProperty(title: LocalizedStringResource) = #externalMacro(module: "AppIntentsMacros", type: "EntityPropertyMacro")
+
+@attached(peer, names: prefixed(`$`), prefixed(`_`))
+@attached(accessor, names: named(get), named(set))
+public macro DeferredProperty(indexingKey: PartialKeyPath<CSSearchableItemAttributeSet>) = #externalMacro(module: "AppIntentsMacros", type: "EntityPropertyMacro")
+
+@attached(peer, names: prefixed(`$`), prefixed(`_`))
+@attached(accessor, names: named(get), named(set))
+public macro DeferredProperty(title: LocalizedStringResource, indexingKey: PartialKeyPath<CSSearchableItemAttributeSet>) = #externalMacro(module: "AppIntentsMacros", type: "EntityPropertyMacro")
 
 @attached(extension, conformances: AppIntents._IntentValueRepresentable, names: arbitrary)
 public macro UnionValue() = #externalMacro(module: "AppIntentsMacros", type: "_UnionValueMacro")

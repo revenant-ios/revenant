@@ -8,6 +8,7 @@ package("appintents")
 
     on_load("iphoneos", function (package)
         package:add("deps", "revenant@swift-runtime", {alias = "swift-runtime"})
+        package:add("deps", "revenant@appintents-macros", {alias = "appintents-macros", host = true, private = true})
         package:add("links", "AppIntents")
         package:add("frameworks", "Foundation", "CoreFoundation")
     end)
