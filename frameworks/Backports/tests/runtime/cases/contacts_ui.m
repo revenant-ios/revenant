@@ -104,6 +104,7 @@ static id revenant_child(UIViewController *controller, Class kind)
 
 REVENANT_CASE(contacts_ui)
 {
+    revenant_text_host();
     Class pickerClass = NSClassFromString(@"CNContactPickerViewController");
     Class cardClass = NSClassFromString(@"CNContactViewController");
     revenant_flag(@"the ContactsUI classes resolve to the backport", pickerClass != nil && cardClass != nil, @"a class is missing", negative);

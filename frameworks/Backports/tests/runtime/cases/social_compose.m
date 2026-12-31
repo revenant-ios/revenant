@@ -31,6 +31,7 @@ static void revenant_flag(NSString *check, BOOL ok, NSString *detail, int negati
 
 REVENANT_CASE(social_compose)
 {
+    revenant_text_host();
     UIWindow *window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
     UIViewController *root = [[UIViewController alloc] init];
     window.rootViewController = root;

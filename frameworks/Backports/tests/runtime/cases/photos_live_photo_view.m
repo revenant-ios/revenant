@@ -6,6 +6,7 @@
 
 REVENANT_CASE(photos_live_photo_view)
 {
+    revenant_text_host();
     Class viewClass = NSClassFromString(@"PHLivePhotoView");
     revenant_expect_true(@"PHLivePhotoView resolves to the backport", viewClass != nil && [viewClass isSubclassOfClass:[UIView class]] != (BOOL)negative,
                          NSStringFromClass(viewClass) ?: @"no class");
