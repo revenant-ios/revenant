@@ -69,8 +69,6 @@ dismissal), with the contact as it stands then. As Apple documents, the applicat
 The runtime case does not tap a screen, so the gestures that trigger these calls (a row tap, a card tap, Done) are
 exercised by calling the same handlers; the device check of the real gestures is still open.
 
-Status: the case is not passing yet. On the emulator its first check (the classes resolve) passes, and so does the window
-and the picker object. The process then faults at 0x311150d6 when the picker's view loads its address book. The firmware
-copy the emulator boots has an empty `AddressBook` folder; opening the book runs the framework's schema check, which fails
-with `Could not compile statement ... FROM ABStore`. Address book paths need an emulator whose address book the harness
-seeds, and the fault at that address is the one the Social and PhotosUI runs also stop at (see those documents).
+Status: the case passes on iOS 6.1.3 in the emulator. Its program has no `UIApplicationMain`, so it calls `revenant_text_host`
+(`frameworks/Backports/tests/runtime/app/revenant_text_host.m`) first: UIKit's text needs GraphicsServices and WebKit started, and
+drawing it without them faults in the font code.

@@ -20,7 +20,7 @@ Where iOS 6 has no feature, each screen gives the answer that Apple's screen giv
   without a context, the switcher and transport keep their properties and report no host, the central screen is titled and
   has no rows, and the peripheral screen loads. Run with `REVENANT_RUNTIME_CASES=coreaudiokit_screens xmake test -P . backports_runtime/coreaudiokit_screens`
   in a `--tests=device` configuration, when no other emulator runs.
-Result on the emulator: the positive run passes every check and the negative control fails.
-
 - No host test for the inter-app and Bluetooth MIDI screens, since macOS has neither. `AUViewController` exists on macOS,
   but its macOS base is `NSViewController`, so the iOS class has no macOS oracle beyond its name.
+
+Result on the emulator: the positive run passes every check and the negative control fails.
