@@ -1,10 +1,14 @@
 local layout = import("revenant.apple.device_layout", {anonymous = true})
+local macho = import("revenant.apple.macho", {anonymous = true})
+local platform = import("revenant.apple.platform", {anonymous = true})
 
 local LABEL = "org.revenant.gateway"
 local APPLICATIONS = "/private/var/mobile/Applications"
 local SWIFT = "/usr/lib/swift"
+local RUNTIME = layout.lib(LABEL) .. "/swift"
 local UMBRELLAS = layout.lib(LABEL) .. "/umbrellas"
 local TRIGGERED = "interest " .. layout.system_applications() .. "\n"
+local RELEASE_TELLER = "/usr/lib/libSystem.B.dylib"
 local SYSTEM_VERSION = "/System/Library/CoreServices/SystemVersion.plist"
 
 local function libraries(target)
@@ -12,8 +16,10 @@ local function libraries(target)
     for _, dependency in ipairs(target:orderdeps()) do
         local installed = dependency:values("gateway.install")
         if installed then
-            table.insert(found, {target = dependency, installed = installed, replaces = dependency:values("gateway.in_ios_6") and dependency:values("gateway.stands_for"),
-                                 linked = dependency:values("gateway.stands_for") ~= nil})
+            local linked = dependency:values("gateway.stands_for") ~= nil
+            table.insert(found, {target = dependency, installed = installed, linked = linked,
+                                 kept = linked and UMBRELLAS .. "/" .. dependency:filename() or installed,
+                                 replaces = dependency:values("gateway.in_ios_6") and dependency:values("gateway.stands_for")})
         end
     end
     table.sort(found, function (a, b) return a.installed < b.installed end)
@@ -21,7 +27,6 @@ local function libraries(target)
 end
 
 function shared_libraries(target, alias)
-    local platform = import("revenant.apple.platform", {anonymous = true})
     local found = {}
     for _, package in ipairs((platform.shared_packages(target, {alias}))) do
         for _, installed in ipairs(table.orderkeys(package.held)) do
@@ -39,6 +44,19 @@ function shared_library(target, alias, name)
         end
     end
     raise("target(%s) finds no %s among the libraries of %s", target:name(), name, alias)
+end
+
+local function rename(target, file, names, identity)
+    local arguments = identity and {"-id", identity} or {}
+    for _, library in ipairs(macho.images(macho.read(file))[1].libraries) do
+        if names[library] then
+            table.join2(arguments, {"-change", library, names[library]})
+        end
+    end
+    if #arguments > 0 then
+        os.vrunv("xcrun", table.join("install_name_tool", arguments, file))
+        platform.sign(target, file)
+    end
 end
 
 function changes(target, undo)
@@ -92,18 +110,32 @@ end
 function install(target)
     local root = target:installdir()
     for _, library in ipairs(libraries(target)) do
-        local kept = library.linked and UMBRELLAS .. "/" .. library.target:filename() or library.installed
-        os.mkdir(path.directory(layout.within(root, kept)))
-        os.vcp(library.target:targetfile(), layout.within(root, kept))
+        os.mkdir(path.directory(layout.within(root, library.kept)))
+        os.vcp(library.target:targetfile(), layout.within(root, library.kept))
         if library.linked then
             os.mkdir(path.directory(layout.within(root, library.installed)))
-            os.ln(kept, layout.within(root, library.installed))
+            os.ln(library.kept, layout.within(root, library.installed))
         end
     end
-    local swift = layout.within(root, SWIFT)
-    os.mkdir(swift)
-    for _, library in ipairs(shared_libraries(target, "swift-runtime")) do
-        os.ln(library.installed, path.join(swift, path.filename(library.installed)))
+    local runtime, own, all = shared_libraries(target, "swift-runtime"), {}, {}
+    for _, library in ipairs(runtime) do
+        own[library.installed] = SWIFT .. "/" .. path.filename(library.installed)
+    end
+    for _, library in ipairs(libraries(target)) do
+        rename(target, layout.within(root, library.kept), own)
+        if library.replaces and library.replaces ~= RELEASE_TELLER then
+            all[library.replaces] = library.installed
+        end
+    end
+    table.join2(all, own)
+    os.mkdir(layout.within(root, SWIFT))
+    os.mkdir(layout.within(root, RUNTIME))
+    for _, library in ipairs(runtime) do
+        local name = path.filename(library.installed)
+        local file = layout.within(root, RUNTIME .. "/" .. name)
+        os.vcp(library.source, file)
+        rename(target, file, all, own[library.installed])
+        os.ln(RUNTIME .. "/" .. name, layout.within(root, own[library.installed]))
     end
     local plist = layout.within(root, job())
     io.writefile(plist, job_text(target))
