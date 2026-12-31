@@ -39,21 +39,38 @@ was, the others are still changed, and the exit status is 1. Swapping both sides
 | --- | --- |
 | `revenant-reexport`, `revenant-retarget` | the programs for the device |
 | `reexport-host`, `retarget-host` | the same programs for the Mac |
-| `<Name>Gateway` | revenant's additions to one of Apple's libraries: System, objc, CoreFoundation, Foundation, UIKit (`frameworks/Backports/gateway.lua`) |
-| `<Name>Umbrella` | the library that reexports Apple's library and then the additions; its file is `/usr/lib/revenant/<Name>` |
+| `<Name>Gateway` | one Backports library built for the gateway: what it defines carries Apple's names (`frameworks/Backports/gateway.lua`) |
+| `<Name>Umbrella` | the library an application reaches under the name of one of Apple's: it reexports Apple's library, when iOS 6 has it, and then the additions |
 | `c++Umbrella` | the library that stands for `/usr/lib/libc++.1.dylib`: it reexports revenant's libc++ and then the system's, which has names the newer one dropped |
 
-An umbrella is a target with the rule `gateway.umbrella`. Its values: `gateway.replaces`, the library it stands for, whose stub
-in the SDK gives its versions; `gateway.library`, the file with the additions; `gateway.precedes`, true when the additions
-come before Apple's library.
+One Backports library may give names of several of Apple's libraries, and one of Apple's libraries may get names from several
+Backports libraries. `frameworks/Backports/tools/gateway_list.lua` holds which gives what (`PROVIDES`), which libraries iOS 6 has
+(`IN_IOS_6`) and which have names that iOS 6 keeps elsewhere (`MOVED_FROM`). The SDK decides which library a name belongs to:
+linking a gateway library stops when it defines a name of an Apple library that is not in its row.
+
+| Apple's library | Where the umbrella answers | How an application reaches it |
+| --- | --- | --- |
+| in iOS 6 (UIKit, CoreData) | `/usr/lib/revenant/<Name>` | `revenant-retarget` writes that name into the application |
+| not in iOS 6 (CloudKit, Vision) | Apple's own path | the application's own load command finds it |
+
+An umbrella is a target with the rule `gateway.umbrella`. Its values:
+
+| Value | What it is |
+| --- | --- |
+| `gateway.stands_for` | the install name of Apple's library; its stub in the SDK gives the versions |
+| `gateway.in_ios_6` | true when iOS 6 has the library, which is then reexported |
+| `gateway.moved_from` | the libraries where iOS 6 keeps names that later releases moved here; they are reexported as well |
+| `gateway.library` | the files with the additions; the libraries among the target's dependencies are added to it |
+| `gateway.precedes` | true when the additions come before Apple's library |
 
 `xmake deb revenant-retarget` writes the package `org.revenant.gateway`:
 
 | Path | What is there |
 | --- | --- |
 | `/private/var/revenant/libexec/revenant-retarget` | the program |
-| `/private/var/revenant/lib/org.revenant.gateway/` | the additions |
-| `/usr/lib/revenant/` | the umbrella libraries; a name here must be no longer than Apple's |
+| `/private/var/revenant/lib/org.revenant.gateway/` | the additions, and in `umbrellas/` the umbrella libraries |
+| `/usr/lib/revenant/` | a link to the umbrella of each library iOS 6 has; a name here must be no longer than Apple's |
+| `/System/Library/Frameworks/<Name>.framework/`, `/usr/lib/` | a link to the umbrella of each library iOS 6 lacks, under Apple's name |
 | `/usr/lib/swift/` | a link to each library of the Swift runtime, under the name an application built for iOS 12.2 or later asks for |
 | `/Library/LaunchDaemons/org.revenant.gateway.plist` | the job that keeps the program on `/private/var/mobile/Applications` |
 
@@ -109,6 +126,7 @@ The two large initializers are revenant's own work; bringing them down is
 | `gateway_boot/untouched` | emulator (`--tests=device`) | the same program does not start on the firmware's own cache |
 | `gateway_boot/installed` | emulator (`--tests=device`) | with the package installed, the same program is moved into the applications folder as `installd` does it; its file is replaced and it then passes every check, on the firmware's own cache |
 | `gateway_boot/swift` | emulator (`--tests=device`) | with the package and those it depends on installed, a program in Swift and C++ that names its libraries as Xcode writes them starts, uses Codable, Dispatch, `UIAlertController` and `std::to_chars` for `double`, and has one Swift runtime loaded |
+| `gateway_owners/6.0`, `gateway_owners/6.1.3` | host | on the firmware: the libraries the list says iOS 6 has are there, the others are not, and the libraries names moved from are there |
 | `gateway_retarget/system_apps` | host | on the applications of iOS 6.1.3: nothing changes on their own release; on an older one only the library names and the digest of their page change; the change is undone byte for byte; `--watch` sees applications that are present, added, added again and replaced, and goes on after a damaged one |
 
 `CoreFoundation` and `libSystem` cannot be reexported from the cache: `launchd` loads them before the jailbreak can act, so
