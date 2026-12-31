@@ -91,6 +91,7 @@ local LIBRARIES = {
     {name = "GameplayKitBackports", folder = "GameplayKit", frameworks = {"Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "PDFKitBackports", folder = "PDFKit", frameworks = {"PDFKit", "UIKit", "CoreGraphics", "ImageIO", "QuartzCore", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {"z"}},
     {name = "NetworkExtensionBackports", folder = "NetworkExtension", frameworks = {"NetworkExtension", "Foundation", "SystemConfiguration"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
+    {name = "WatchConnectivityBackports", folder = "WatchConnectivity", frameworks = {"WatchConnectivity", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "MultipeerConnectivityBackports", folder = "MultipeerConnectivity", frameworks = {"UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
 }
 
