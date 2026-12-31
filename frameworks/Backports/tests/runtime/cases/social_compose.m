@@ -48,8 +48,10 @@ REVENANT_CASE(social_compose)
 
     NSArray *missing = @[SLServiceTypeTencentWeibo ?: @"", SLServiceTypeLinkedIn ?: @""];
     revenant_flag(@"the Tencent Weibo and LinkedIn constants exist", [missing[0] length] > 0 && [missing[1] length] > 0, @"a constant is nil", negative);
-    revenant_flag(@"Tencent Weibo and LinkedIn are not available as compose services",
-                  ![SLComposeViewController isAvailableForServiceType:SLServiceTypeTencentWeibo] && ![SLComposeViewController isAvailableForServiceType:SLServiceTypeLinkedIn],
+    Class composeClass = NSClassFromString(@"SLComposeViewController");
+    BOOL tencent = [(id)composeClass isAvailableForServiceType:(NSString *)SLServiceTypeTencentWeibo];
+    BOOL linkedIn = [(id)composeClass isAvailableForServiceType:(NSString *)SLServiceTypeLinkedIn];
+    revenant_flag(@"Tencent Weibo and LinkedIn are not available as compose services", !tencent && !linkedIn,
                   @"a missing service reports available", negative);
 
     RevenantSocialCompose *compose = [[RevenantSocialCompose alloc] init];
