@@ -10,7 +10,7 @@ void BACKPORT_IMPL(_os_log_impl)(void *dso, os_log_t log, os_log_type_t type, co
     revenant_os_log_buffer(log, type, format, buffer, size, error);
 }
 
-os_log_t BACKPORT_IMPL(os_log_create)(const char *subsystem, const char *category)
+BACKPORT_RETAINED os_log_t BACKPORT_IMPL(os_log_create)(const char *subsystem, const char *category)
 {
     return revenant_os_log_named(subsystem, category);
 }

@@ -59,7 +59,7 @@ CFErrorRef BACKPORT_IMPL(nw_error_copy_cf_error)(nw_error_t error)
 
 #pragma mark - nw_endpoint
 
-nw_endpoint_t BACKPORT_IMPL(nw_endpoint_create_host)(const char *hostname, const char *port)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_endpoint_create_host)(const char *hostname, const char *port)
 {
     if (!hostname)
         return NULL;
@@ -79,7 +79,7 @@ nw_endpoint_t BACKPORT_IMPL(nw_endpoint_create_host)(const char *hostname, const
     return endpoint;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_endpoint_create_address)(const struct sockaddr *address)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_endpoint_create_address)(const struct sockaddr *address)
 {
     if (!address)
         return NULL;
@@ -97,7 +97,7 @@ nw_endpoint_t BACKPORT_IMPL(nw_endpoint_create_address)(const struct sockaddr *a
     return endpoint;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_endpoint_create_bonjour_service)(const char *name, const char *type, const char *domain)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_endpoint_create_bonjour_service)(const char *name, const char *type, const char *domain)
 {
     if (!name || !*name || !type || !*type || !domain || !*domain)
         return NULL;
@@ -230,32 +230,32 @@ bool BACKPORT_IMPL(nw_protocol_definition_is_equal)(nw_protocol_definition_t fir
            [a->_identifier isEqualToString:b->_identifier];
 }
 
-nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_options_copy_definition)(nw_protocol_options_t options)
+BACKPORT_RETAINED nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_options_copy_definition)(nw_protocol_options_t options)
 {
     return options ? ((RevenantNWProtocolOptions *)options)->_definition : NULL;
 }
 
-nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_metadata_copy_definition)(nw_protocol_metadata_t metadata)
+BACKPORT_RETAINED nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_metadata_copy_definition)(nw_protocol_metadata_t metadata)
 {
     return metadata ? ((RevenantNWProtocolMetadata *)metadata)->_definition : NULL;
 }
 
-nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_tcp_definition)(void)
+BACKPORT_RETAINED nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_tcp_definition)(void)
 {
     return revenant_builtin_definition(@"nw_tcp");
 }
 
-nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_udp_definition)(void)
+BACKPORT_RETAINED nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_udp_definition)(void)
 {
     return revenant_builtin_definition(@"nw_udp");
 }
 
-nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_ip_definition)(void)
+BACKPORT_RETAINED nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_ip_definition)(void)
 {
     return revenant_builtin_definition(@"nw_ip");
 }
 
-nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_tls_definition)(void)
+BACKPORT_RETAINED nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_tls_definition)(void)
 {
     return revenant_builtin_definition(@"nw_tls");
 }
@@ -269,17 +269,17 @@ static RevenantNWProtocolOptions *revenant_options(nw_protocol_definition_t defi
     return options;
 }
 
-nw_protocol_options_t BACKPORT_IMPL(nw_tcp_create_options)(void)
+BACKPORT_RETAINED nw_protocol_options_t BACKPORT_IMPL(nw_tcp_create_options)(void)
 {
     return revenant_options(revenant_builtin_definition(@"nw_tcp"));
 }
 
-nw_protocol_options_t BACKPORT_IMPL(nw_udp_create_options)(void)
+BACKPORT_RETAINED nw_protocol_options_t BACKPORT_IMPL(nw_udp_create_options)(void)
 {
     return revenant_options(revenant_builtin_definition(@"nw_udp"));
 }
 
-nw_protocol_options_t BACKPORT_IMPL(nw_tls_create_options)(void)
+BACKPORT_RETAINED nw_protocol_options_t BACKPORT_IMPL(nw_tls_create_options)(void)
 {
     return revenant_options(revenant_builtin_definition(@"nw_tls"));
 }
@@ -312,7 +312,7 @@ bool BACKPORT_IMPL(nw_protocol_metadata_is_tls)(nw_protocol_metadata_t metadata)
     return revenant_metadata_is(metadata, @"nw_tls");
 }
 
-nw_protocol_metadata_t BACKPORT_IMPL(nw_ip_create_metadata)(void)
+BACKPORT_RETAINED nw_protocol_metadata_t BACKPORT_IMPL(nw_ip_create_metadata)(void)
 {
     RevenantNWProtocolMetadata *metadata = [[RevenantNWProtocolMetadata alloc] init];
     metadata->_definition = (RevenantNWProtocolDefinition *)revenant_builtin_definition(@"nw_ip");
@@ -321,7 +321,7 @@ nw_protocol_metadata_t BACKPORT_IMPL(nw_ip_create_metadata)(void)
     return metadata;
 }
 
-nw_protocol_metadata_t BACKPORT_IMPL(nw_udp_create_metadata)(void)
+BACKPORT_RETAINED nw_protocol_metadata_t BACKPORT_IMPL(nw_udp_create_metadata)(void)
 {
     RevenantNWProtocolMetadata *metadata = [[RevenantNWProtocolMetadata alloc] init];
     metadata->_definition = (RevenantNWProtocolDefinition *)revenant_builtin_definition(@"nw_udp");
@@ -330,7 +330,7 @@ nw_protocol_metadata_t BACKPORT_IMPL(nw_udp_create_metadata)(void)
     return metadata;
 }
 
-sec_protocol_options_t BACKPORT_IMPL(nw_tls_copy_sec_protocol_options)(nw_protocol_options_t options)
+BACKPORT_RETAINED sec_protocol_options_t BACKPORT_IMPL(nw_tls_copy_sec_protocol_options)(nw_protocol_options_t options)
 {
     if (![options isKindOfClass:[RevenantNWProtocolOptions class]])
         return NULL;
@@ -343,7 +343,7 @@ sec_protocol_options_t BACKPORT_IMPL(nw_tls_copy_sec_protocol_options)(nw_protoc
     return (sec_protocol_options_t)sec;
 }
 
-sec_protocol_metadata_t BACKPORT_IMPL(nw_tls_copy_sec_protocol_metadata)(nw_protocol_metadata_t metadata)
+BACKPORT_RETAINED sec_protocol_metadata_t BACKPORT_IMPL(nw_tls_copy_sec_protocol_metadata)(nw_protocol_metadata_t metadata)
 {
     if (![metadata isKindOfClass:[RevenantNWProtocolMetadata class]])
         return NULL;
@@ -358,12 +358,12 @@ sec_protocol_metadata_t BACKPORT_IMPL(nw_tls_copy_sec_protocol_metadata)(nw_prot
 
 #pragma mark - nw_protocol_stack
 
-nw_protocol_options_t BACKPORT_IMPL(nw_protocol_stack_copy_internet_protocol)(nw_protocol_stack_t stack)
+BACKPORT_RETAINED nw_protocol_options_t BACKPORT_IMPL(nw_protocol_stack_copy_internet_protocol)(nw_protocol_stack_t stack)
 {
     return stack ? ((RevenantNWProtocolStack *)stack)->_internet : NULL;
 }
 
-nw_protocol_options_t BACKPORT_IMPL(nw_protocol_stack_copy_transport_protocol)(nw_protocol_stack_t stack)
+BACKPORT_RETAINED nw_protocol_options_t BACKPORT_IMPL(nw_protocol_stack_copy_transport_protocol)(nw_protocol_stack_t stack)
 {
     return stack ? ((RevenantNWProtocolStack *)stack)->_transport : NULL;
 }
@@ -402,7 +402,7 @@ void BACKPORT_IMPL(nw_protocol_stack_iterate_application_protocols)(nw_protocol_
 
 #pragma mark - nw_content_context
 
-nw_content_context_t BACKPORT_IMPL(nw_content_context_create)(const char *context_identifier)
+BACKPORT_RETAINED nw_content_context_t BACKPORT_IMPL(nw_content_context_create)(const char *context_identifier)
 {
     if (!context_identifier)
         return NULL;
@@ -461,7 +461,7 @@ void BACKPORT_IMPL(nw_content_context_set_is_final)(nw_content_context_t context
         ((RevenantNWContentContext *)context)->_isFinal = is_final;
 }
 
-nw_content_context_t BACKPORT_IMPL(nw_content_context_copy_antecedent)(nw_content_context_t context)
+BACKPORT_RETAINED nw_content_context_t BACKPORT_IMPL(nw_content_context_copy_antecedent)(nw_content_context_t context)
 {
     RevenantNWContentContext *value = (RevenantNWContentContext *)context;
     return value ? value->_antecedent : NULL;
@@ -483,7 +483,7 @@ void BACKPORT_IMPL(nw_content_context_set_metadata_for_protocol)(nw_content_cont
     value->_metadata[metadata->_definition->_family] = metadata;
 }
 
-nw_protocol_metadata_t BACKPORT_IMPL(nw_content_context_copy_protocol_metadata)(nw_content_context_t context, nw_protocol_definition_t protocol)
+BACKPORT_RETAINED nw_protocol_metadata_t BACKPORT_IMPL(nw_content_context_copy_protocol_metadata)(nw_content_context_t context, nw_protocol_definition_t protocol)
 {
     RevenantNWContentContext *value = (RevenantNWContentContext *)context;
     RevenantNWProtocolDefinition *definition = (RevenantNWProtocolDefinition *)protocol;

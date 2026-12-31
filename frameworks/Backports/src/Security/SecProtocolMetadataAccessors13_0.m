@@ -11,13 +11,13 @@ const char * _Nullable BACKPORT_IMPL(sec_protocol_metadata_get_negotiated_protoc
     return ((RevenantSecProtocolMetadata *)metadata).negotiatedProtocol.UTF8String;
 }
 
-dispatch_data_t BACKPORT_IMPL(sec_protocol_metadata_copy_peer_public_key)(sec_protocol_metadata_t metadata)
+BACKPORT_RETAINED dispatch_data_t BACKPORT_IMPL(sec_protocol_metadata_copy_peer_public_key)(sec_protocol_metadata_t metadata)
 {
     (void)metadata;
     return NULL;
 }
 
-dispatch_data_t BACKPORT_IMPL(sec_protocol_metadata_create_secret)(sec_protocol_metadata_t metadata,
+BACKPORT_RETAINED dispatch_data_t BACKPORT_IMPL(sec_protocol_metadata_create_secret)(sec_protocol_metadata_t metadata,
                                                    size_t label_len, const char *label,
                                                    size_t exporter_length)
 {
@@ -25,7 +25,7 @@ dispatch_data_t BACKPORT_IMPL(sec_protocol_metadata_create_secret)(sec_protocol_
     return NULL;
 }
 
-dispatch_data_t BACKPORT_IMPL(sec_protocol_metadata_create_secret_with_context)(sec_protocol_metadata_t metadata,
+BACKPORT_RETAINED dispatch_data_t BACKPORT_IMPL(sec_protocol_metadata_create_secret_with_context)(sec_protocol_metadata_t metadata,
                                                                  size_t label_len, const char *label,
                                                                  size_t context_len,
                                                                  const uint8_t *context,
