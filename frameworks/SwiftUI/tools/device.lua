@@ -10,7 +10,7 @@ local USAGE = [[usage: xmake l frameworks/SwiftUI/tools/device.lua ACTION ..., f
   shots [--live [--accept] [--calibrate=N] | --gesture] SCENARIO...
                                     install the built demo, have it render each scenario (or show it on the screen, or
                                     run its touches) and fetch the pictures; --live judges each picture against the
-                                    reference in tests/data/device/MODEL, --accept writes the picture as that reference,
+                                    reference kept on this Mac in device-baselines/MODEL, --accept writes the picture as that reference,
                                     --calibrate=N captures each scenario N times and writes the tolerance
   crash [REPORT]                    symbolicate REPORT, or the demo's latest crash report fetched from the phone]]
 
@@ -360,9 +360,15 @@ local function run_shots(arguments)
                         raise("%s.%s was not written on the phone", scenario, extension)
                     end
                 end
-                local changed, diff = picture.tree_difference(tree.root("tests", "data", "snapshots", scenario .. ".txt"),
-                                                              path.join(out, scenario .. ".txt"))
-                if changed == 0 then
+                local reference, written = tree.root("tests", "data", "snapshots", scenario .. ".txt"), path.join(out, scenario .. ".txt")
+                local changed, diff
+                if os.isfile(reference) then
+                    changed, diff = picture.tree_difference(reference, written)
+                end
+                if not changed then
+                    print("%s (tree): FAILED, tests/data/snapshots has no reference for it: review %s", scenario, written)
+                    table.insert(failed, scenario .. " (tree)")
+                elseif changed == 0 then
                     print("%s (tree): PASS, identical to tests/data/snapshots", scenario)
                 else
                     print("%s (tree): FAILED, %d line(s) differ from tests/data/snapshots:", scenario, changed)
