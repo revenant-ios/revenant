@@ -89,8 +89,8 @@ would be readable by anything under the app's access group without the gate.
 1. No test on a device covers the genuine `SecKeyRef` with the system's SecKey accessors (`SecKeyGetBlockSize`, `SecKeyGetAlgorithmID`,
    `SecKeyCopyPublicBytes`, `SecKeyRawSign`, type identity). The check needs an armv7 build and an iphoneos configuration.
 2. On iOS 6 a key whose access control asks for user presence or a passcode fails closed. No test on a device runs the passcode prompt.
-3. Ephemeral keys live in memory. Permanent keys need the keychain, which returns -25308 on iOS 6 (see "Keychain on iOS 6"), so the
-   permanent path is not exercised on iOS 6.
+3. Ephemeral keys live in memory. Permanent keys need the keychain, which on iOS 6 needs a signed identifier or access group (see
+   "Keychain on iOS 6"). No test on a device covers the permanent path.
 
 ### Host verification
 
@@ -139,10 +139,14 @@ Verification: the `keydata` program (`tests/Security/keydata/main.c`) compares `
 - The iOS 6.1.3 `Security.framework` does not export `kSecAttrKeyTypeECSECPrimeRandom`. A binary that references it fails at launch with
   `Symbol not found`. The backport defines the constant as `"73"`.
 - `SecKeyGeneratePair` with the EC key type returns -4 (`errSecUnimplemented`).
-- On iOS 6 hardware every keychain call tested returns -25308 (`errSecInteractionNotAllowed`): a lookup of an absent item, a generic password added
-  with each accessibility class, and key generation. The result is the same for root, for `mobile`, and for an app with
-  `keychain-access-groups`. The cause is not identified. Because of it, the persistent-reference read of a private key and the storage of an
-  emulated key are not exercised on iOS 6.
+- The keychain of iOS 6 works for a program signed with `application-identifier` or `keychain-access-groups`; either one is enough. Measured on
+  an iPhone 4S with iOS 6.1.3, as root: a lookup of an absent item returns -25300 (`errSecItemNotFound`), and a generic password is added, read
+  back and deleted with each of `WhenUnlocked`, `AfterFirstUnlock`, `Always`, `WhenUnlockedThisDeviceOnly` and `AlwaysThisDeviceOnly`.
+- The same program signed with neither gets -25308 (`errSecInteractionNotAllowed`) from every item call, because it has no access group to
+  own an item. The error is not mapped: an installed application is signed with an identifier, and a test program has to be.
+- The lock screen makes no difference on a device without a passcode, and `MKBGetDeviceLockState` returns 3 both locked and unlocked there. A
+  device with a passcode was not measured.
+- The persistent-reference read of a private key and the storage of an emulated key are not exercised on iOS 6 yet.
 
 ## SecItem access control on iOS 6
 
