@@ -20,8 +20,7 @@ static double revenant_ring_fraction(HKQuantity *value, HKQuantity *goal, HKUnit
 static void revenant_ring_fractions(HKActivitySummary *summary, double fractions[RevenantActivityRings])
 {
     fractions[0] = revenant_ring_fraction(summary.activeEnergyBurned, summary.activeEnergyBurnedGoal, [HKUnit kilocalorieUnit]);
-    HKQuantity *exerciseGoal = summary.exerciseTimeGoal ?: summary.appleExerciseTimeGoal;
-    fractions[1] = revenant_ring_fraction(summary.appleExerciseTime, exerciseGoal, [HKUnit minuteUnit]);
+    fractions[1] = revenant_ring_fraction(summary.appleExerciseTime, summary.appleExerciseTimeGoal, [HKUnit minuteUnit]);
     fractions[2] = revenant_ring_fraction(summary.appleStandHours, summary.appleStandHoursGoal, [HKUnit countUnit]);
 }
 

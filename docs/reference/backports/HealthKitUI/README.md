@@ -4,7 +4,7 @@ HealthKitBackports provides `HKActivityRingView`, the three activity rings of th
 an `HKActivitySummary`.
 
 - The outer ring is the move ring (`activeEnergyBurned` against `activeEnergyBurnedGoal`, in kilocalories), the middle ring
-  the exercise ring (`exerciseTimeGoal`, or `appleExerciseTimeGoal` where the first is nil, in minutes), and the inner ring
+  the exercise ring (`appleExerciseTimeGoal`, the name iOS 6 has and iOS 16 keeps as its alias, in minutes), and the inner ring
   the stand ring (`appleStandHours` against `appleStandHoursGoal`, in hours). A ring with no value or no goal has no progress.
 - Each ring is a faint track and an arc from the top, clockwise, with round ends, in Apple's colours for move, exercise and
   stand. An arc past its goal runs a second lap in a darker shade, as the Activity app does.
