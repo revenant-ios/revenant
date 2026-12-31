@@ -4,6 +4,7 @@
 
 #import <Foundation/Foundation.h>
 #import <SpriteKit/SpriteKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <Metal/Metal.h>
 
 #if defined(REVENANT_HOST_BUILD)
@@ -96,13 +97,14 @@ static SKNode *fresh_node(SKScene **sceneOut)
 
 static void frames_with_events(NSString *label, SKScene *scene, SKNode *node, NSArray<NSNumber *> *times, NSDictionary<NSNumber *, void (^)(void)> *events)
 {
+    NSTimeInterval clock_start = CACurrentMediaTime() - 1;
 #if defined(REVENANT_HOST_BUILD)
     for (NSNumber *time in times) {
         void (^event)(void) = events[time];
         if (event) {
             event();
         }
-        RevenantSKStepActions(scene, time.doubleValue);
+        RevenantSKStepActions(scene, clock_start + time.doubleValue);
         report([NSString stringWithFormat:@"%@ t=%@", label, time], node);
     }
 #else
@@ -114,7 +116,7 @@ static void frames_with_events(NSString *label, SKScene *scene, SKNode *node, NS
         if (event) {
             event();
         }
-        [renderer updateAtTime:time.doubleValue];
+        [renderer updateAtTime:clock_start + time.doubleValue];
         report([NSString stringWithFormat:@"%@ t=%@", label, time], node);
     }
 #endif

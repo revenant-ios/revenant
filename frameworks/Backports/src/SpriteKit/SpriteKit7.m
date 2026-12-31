@@ -85,15 +85,15 @@ static CGAffineTransform RevenantSKParentTransform(SKNode *node)
     }
 }
 
-BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained SKScene *scene, BOOL *paused, BOOL *frozen)
+BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained SKScene *scene, BOOL *paused, CGFloat *speed)
 {
     __unsafe_unretained SKNode *root = node;
     *paused = node->_paused;
-    *frozen = NO;
+    *speed = node->_speed;
     while (root->_parent != nil) {
         root = root->_parent;
         *paused = *paused || root->_paused;
-        *frozen = *frozen || root->_speed != 1;
+        *speed *= root->_speed;
     }
     return root == (SKNode *)scene;
 }

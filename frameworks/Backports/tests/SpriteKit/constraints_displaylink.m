@@ -16,7 +16,7 @@
     SKNode *clamp = [self childNodeWithName:@"clamp"];
     SKNode *distance = [self childNodeWithName:@"distance"];
     SKNode *orient = [self childNodeWithName:@"orient"];
-    SKNode *parented = [self childNodeWithName:@"parented"];
+    SKNode *parented = [[self childNodeWithName:@"parent"] childNodeWithName:@"parented"];
     printf("CONSTRAINT_CHECK clamp %.6f %.6f (expect 3.000000 7.000000)\n", clamp.position.x, clamp.position.y);
     printf("CONSTRAINT_CHECK distance %.6f %.6f (expect 20.370361 2.696299)\n", distance.position.x, distance.position.y);
     printf("CONSTRAINT_CHECK orient %.6f (expect -0.273009)\n", orient.zRotation);

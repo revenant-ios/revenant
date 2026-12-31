@@ -9,6 +9,7 @@
 
 static char RevenantSKNodeStateKey;
 static BOOL revenant_stepping = NO;
+static NSTimeInterval revenant_now = 0;
 
 @interface RevenantSKNodeState : NSObject {
 @package
@@ -93,7 +94,8 @@ static void revenant_register(RevenantSKNodeState *state)
         return;
     }
     state->_registered = YES;
-    state->_hasLastTime = NO;
+    state->_hasLastTime = revenant_stepping;
+    state->_lastTime = revenant_now;
     if (!state->_listed) {
         revenant_registry_add(state);
     }
@@ -200,22 +202,22 @@ BOOL RevenantSKHasActions(SKNode *node)
 
 #if defined(REVENANT_HOST_BUILD)
 
-BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained SKScene *scene, BOOL *paused, BOOL *frozen)
+BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained SKScene *scene, BOOL *paused, CGFloat *speed)
 {
     SKNode *root = node;
     *paused = node.paused;
-    *frozen = NO;
+    *speed = node.speed;
     while (root.parent) {
         root = root.parent;
         *paused = *paused || root.paused;
-        *frozen = *frozen || root.speed != 1;
+        *speed *= root.speed;
     }
     return root == scene;
 }
 
 #endif
 
-static void revenant_step_node(__unsafe_unretained RevenantSKNodeState *state, __unsafe_unretained SKNode *node, BOOL paused, NSTimeInterval now)
+static void revenant_step_node(__unsafe_unretained RevenantSKNodeState *state, __unsafe_unretained SKNode *node, BOOL paused, CGFloat speed, NSTimeInterval now)
 {
     CFArrayRef runs = state->_runList;
     CFIndex started = CFArrayGetCount(runs);
@@ -228,7 +230,6 @@ static void revenant_step_node(__unsafe_unretained RevenantSKNodeState *state, _
         if (paused && !run->_begun) {
             run->_begun = YES;
             run->_ignorePause = YES;
-            run->_deadFrames = 2;
         }
         anyRunning = anyRunning || !paused || run->_ignorePause;
     }
@@ -238,7 +239,7 @@ static void revenant_step_node(__unsafe_unretained RevenantSKNodeState *state, _
     NSTimeInterval dt = state->_hasLastTime ? now - state->_lastTime : 0;
     state->_lastTime = now;
     state->_hasLastTime = YES;
-    NSTimeInterval nodeDt = dt * node.speed;
+    NSTimeInterval nodeDt = dt * speed;
     BOOL ended = NO;
     for (CFIndex index = 0; index < started; index++) {
         __unsafe_unretained RevenantSKActionRun *run = (__bridge RevenantSKActionRun *)CFArrayGetValueAtIndex(runs, index);
@@ -250,10 +251,6 @@ static void revenant_step_node(__unsafe_unretained RevenantSKNodeState *state, _
             continue;
         }
         run->_begun = YES;
-        if (run->_deadFrames > 0) {
-            run->_deadFrames--;
-            continue;
-        }
         if (RevenantSKAdvanceRun(run, node, nodeDt)) {
             run->_removed = YES;
             if (run->_completion) {
@@ -273,6 +270,7 @@ void RevenantSKStepActions(SKScene *scene, NSTimeInterval now)
         return;
     }
     revenant_stepping = YES;
+    revenant_now = now;
     NSUInteger count = revenant_registry.count;
     for (NSUInteger index = 0; index < count; index++) {
         __unsafe_unretained RevenantSKNodeState *state = revenant_registry.slots[index];
@@ -280,12 +278,12 @@ void RevenantSKStepActions(SKScene *scene, NSTimeInterval now)
             continue;
         }
         BOOL paused = NO;
-        BOOL frozen = NO;
-        if (!RevenantSKFindScene(state->_node, scene, &paused, &frozen) || frozen) {
+        CGFloat speed = 1;
+        if (!RevenantSKFindScene(state->_node, scene, &paused, &speed)) {
             continue;
         }
         __attribute__((objc_precise_lifetime)) SKNode *node = state->_node;
-        revenant_step_node(state, node, paused, now);
+        revenant_step_node(state, node, paused, speed, now);
     }
     revenant_stepping = NO;
     revenant_registry_compact();

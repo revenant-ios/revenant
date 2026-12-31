@@ -19,6 +19,7 @@ typedef NS_ENUM(NSInteger, RevenantSKActionKind) {
     RevenantSKActionKindAnimate,
     RevenantSKActionKindTexture,
     RevenantSKActionKindUnbuilt,
+    RevenantSKActionKindRunOnChild,
 };
 
 typedef NS_ENUM(NSInteger, RevenantSKChannel) {
@@ -43,6 +44,7 @@ typedef NS_ENUM(NSInteger, RevenantSKChannelMode) {
     RevenantSKChannelModeRelative,
     RevenantSKChannelModeMultiplicative,
     RevenantSKChannelModeAbsoluteShortestArc,
+    RevenantSKChannelModeToSize,
 };
 
 typedef struct {
@@ -65,7 +67,6 @@ typedef struct {
     BOOL _removed;
     BOOL _begun;
     BOOL _ignorePause;
-    NSInteger _deadFrames;
 }
 - (instancetype)initWithAction:(SKAction *)action key:(NSString *)key completion:(void (^)(void))completion;
 @end
@@ -75,7 +76,7 @@ extern "C" {
 #endif
 
 BOOL RevenantSKAdvanceRun(__unsafe_unretained RevenantSKActionRun *run, __unsafe_unretained SKNode *node, NSTimeInterval dt);
-BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained SKScene *scene, BOOL *paused, BOOL *frozen);
+BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained SKScene *scene, BOOL *paused, CGFloat *speed);
 void RevenantSKRunAction(SKNode *node, SKAction *action, NSString *key, void (^completion)(void));
 void RevenantSKRemoveActionForKey(SKNode *node, NSString *key);
 void RevenantSKRemoveAllActions(SKNode *node);

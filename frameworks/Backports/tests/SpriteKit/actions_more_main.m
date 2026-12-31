@@ -5,6 +5,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <SpriteKit/SpriteKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <Metal/Metal.h>
 #import <AppKit/AppKit.h>
 
@@ -24,13 +25,14 @@ static void RUN_ACTION(SKNode *node, SKAction *action)
 
 static void frames_with_events(NSString *label, SKScene *scene, SKNode *node, NSArray<NSNumber *> *times, NSDictionary<NSNumber *, void (^)(void)> *events)
 {
+    NSTimeInterval clock_start = CACurrentMediaTime() - 1;
 #if defined(REVENANT_HOST_BUILD)
     for (NSNumber *time in times) {
         void (^event)(void) = events[time];
         if (event) {
             event();
         }
-        RevenantSKStepActions(scene, time.doubleValue);
+        RevenantSKStepActions(scene, clock_start + time.doubleValue);
         printf("%s t=%g: pos %.4f %.4f z %.4f alpha %.4f xs %.4f size %.4f %.4f\n", label.UTF8String, time.doubleValue, node.position.x, node.position.y, node.zRotation, node.alpha, node.xScale, [node isKindOfClass:[SKSpriteNode class]] ? ((SKSpriteNode *)node).size.width : 0.0, [node isKindOfClass:[SKSpriteNode class]] ? ((SKSpriteNode *)node).size.height : 0.0);
     }
 #else
@@ -42,10 +44,31 @@ static void frames_with_events(NSString *label, SKScene *scene, SKNode *node, NS
         if (event) {
             event();
         }
-        [renderer updateAtTime:time.doubleValue];
+        [renderer updateAtTime:clock_start + time.doubleValue];
         printf("%s t=%g: pos %.4f %.4f z %.4f alpha %.4f xs %.4f size %.4f %.4f\n", label.UTF8String, time.doubleValue, node.position.x, node.position.y, node.zRotation, node.alpha, node.xScale, [node isKindOfClass:[SKSpriteNode class]] ? ((SKSpriteNode *)node).size.width : 0.0, [node isKindOfClass:[SKSpriteNode class]] ? ((SKSpriteNode *)node).size.height : 0.0);
     }
 #endif
+}
+
+static void frame_steps(NSString *label, SKScene *scene, SKNode *node, NSArray<NSNumber *> *times)
+{
+    NSTimeInterval clock_start = CACurrentMediaTime() - 1;
+#if !defined(REVENANT_HOST_BUILD)
+    SKRenderer *renderer = [SKRenderer rendererWithDevice:MTLCreateSystemDefaultDevice()];
+    renderer.scene = scene;
+#endif
+    CGFloat first = 0;
+    for (NSNumber *time in times) {
+#if defined(REVENANT_HOST_BUILD)
+        RevenantSKStepActions(scene, clock_start + time.doubleValue);
+#else
+        [renderer updateAtTime:clock_start + time.doubleValue];
+#endif
+        if (time == times.firstObject) {
+            first = node.position.x;
+        }
+        printf("%s t=%g: moved %.4f since the first frame\n", label.UTF8String, time.doubleValue, node.position.x - first);
+    }
 }
 
 static void frames(NSString *label, SKScene *scene, SKNode *node, NSArray<NSNumber *> *times)
@@ -136,15 +159,18 @@ int main(void)
             RUN_ACTION(child, [SKAction moveByX:10 y:0 duration:1]);
             frames(@"child-of-paused", scene, child, @[@1.0, @1.25, @1.5, @2.0, @2.5]);
         }
-        {
+        for (NSNumber *speed in @[@2, @0.5, @3]) {
             SKScene *scene = [SKScene sceneWithSize:CGSizeMake(200, 200)];
             SKNode *parent = [SKNode node];
-            parent.speed = 2;
+            parent.speed = speed.doubleValue;
             [scene addChild:parent];
+            SKNode *middle = [SKNode node];
+            [parent addChild:middle];
             SKNode *child = [SKNode node];
-            [parent addChild:child];
-            RUN_ACTION(child, [SKAction moveByX:10 y:0 duration:1]);
-            frames(@"child-under-speed-2", scene, child, @[@1.0, @1.25, @1.5, @2.0, @3.0]);
+            [middle addChild:child];
+            child.speed = 2;
+            RUN_ACTION(child, [SKAction moveByX:100 y:0 duration:10]);
+            frame_steps([NSString stringWithFormat:@"child-of-speed-%@", speed], scene, child, @[@1.0, @1.25, @1.5, @2.0]);
         }
         {
             SKScene *scene; SKNode *node = fresh_node(&scene);
@@ -235,8 +261,9 @@ int main(void)
                 RUN_ACTION(node, [SKAction sequence:@[[SKAction waitForDuration:1 withRange:1], [SKAction runBlock:^{ if (finishedAt < 0) finishedAt = 0; }]]]);
                 NSTimeInterval seen = -1;
 #if defined(REVENANT_HOST_BUILD)
+                NSTimeInterval clock_start = CACurrentMediaTime() - 1;
                 for (double t = 1.0; t <= 3.0001; t += 0.01) {
-                    RevenantSKStepActions(scene, t);
+                    RevenantSKStepActions(scene, clock_start + t);
                     if (finishedAt >= 0 && seen < 0) {
                         seen = t;
                     }
@@ -244,8 +271,9 @@ int main(void)
 #else
                 SKRenderer *renderer = [SKRenderer rendererWithDevice:MTLCreateSystemDefaultDevice()];
                 renderer.scene = scene;
+                NSTimeInterval clock_start = CACurrentMediaTime() - 1;
                 for (double t = 1.0; t <= 3.0001; t += 0.01) {
-                    [renderer updateAtTime:t];
+                    [renderer updateAtTime:clock_start + t];
                     if (finishedAt >= 0 && seen < 0) {
                         seen = t;
                     }
