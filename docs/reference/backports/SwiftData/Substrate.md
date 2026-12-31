@@ -9,7 +9,7 @@ backports overlay (see `docs/explanation/backports-loading.md`).
 The toolchain's `lib/swift/host/plugins` carries `libSwiftMacros.dylib` and `libObservationMacros.dylib`, and `lib/swift/host` carries a host
 module for each of the SwiftSyntax family (`SwiftSyntax`, `SwiftSyntaxBuilder`, `SwiftSyntaxMacros`, `SwiftParser` and the rest).
 
-`packages/s/swift/xmake.lua` turns on `SWIFT_BUILD_SWIFT_SYNTAX`; `packages/s/swift-runtime/xmake.lua` hands the plugin directory to a port
+`toolchain:packages/s/swift/xmake.lua` turns on `SWIFT_BUILD_SWIFT_SYNTAX`; `packages/s/swift-runtime/xmake.lua` hands the plugin directory to a port
 as `SWIFT_PLUGIN_PATH`; and `toolchain:rules/swift/xmake.lua` passes each dependency's `REVENANT_SWIFT_PLUGINS` folders to every port
 compile as `-plugin-path`, beside the `REVENANT_SWIFT_MODULES` it already reads. So `@Model`, `@Attribute`, `@Relationship`, `@Transient`,
 `@Unique`, `@Index` and `@ModelActor` can be implemented, and a `SwiftDataMacros` package that exports `REVENANT_SWIFT_PLUGINS` is found by

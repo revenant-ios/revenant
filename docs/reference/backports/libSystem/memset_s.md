@@ -2,7 +2,7 @@
 
 `memset_s(void *s, rsize_t smax, int c, rsize_t n)` is C11 Annex K, which Apple's libSystem gained in iOS 7. The iOS 6.1.3 shared cache exports it neither from libSystem.B nor from libsystem_c. Code built against a newer SDK imports it, and so does a prebuilt SDK (reCAPTCHA Enterprise), as a weak import with no guard.
 
-`libSystemBackports.dylib` exports `_memset_s` as `BACKPORT_IMPL(memset_s)` in `frameworks/Backports/src/libSystem/RevenantMemsetS.c`. The body is `revenant_memset_s` of the shared `apple-compat` library (`toolchain:src/apple-compat/src/memset_s.c`), the one the toolchain's own `memset_s` redirection calls, so there is one implementation. Where the release has the function (iOS 7 and later) the generated trampoline calls the release's.
+`libSystemBackports.dylib` exports `_memset_s` as `BACKPORT_IMPL(memset_s)` in `frameworks/Backports/src/libSystem/RevenantMemsetS.c`. The body is `revenant_memset_s` of the shared `apple-compat` library (`frameworks/AppleCompat/src/apple-compat/src/memset_s.c`), the one the toolchain's own `memset_s` redirection calls, so there is one implementation. Where the release has the function (iOS 7 and later) the generated trampoline calls the release's.
 
 The answers are Apple's: a NULL destination is `EINVAL`, a capacity above `RSIZE_MAX` is `E2BIG` and writes nothing, a count above `RSIZE_MAX` is `E2BIG` and fills the capacity, a count above the capacity is `EOVERFLOW` and fills the capacity, and a call that returns 0 has written every byte. The call is an exported function, so no caller's optimiser can remove it as a dead store, which is what the function exists for.
 

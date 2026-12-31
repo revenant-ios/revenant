@@ -6,7 +6,7 @@ description: Use when a task needs an emulated iOS device instead of a phone: bu
 # Emulator
 
 macOS arm64 hosts only. Two things share the name: the emulator program, which is its own repository,
-github.com/revenant-ios/emulator, and `xmake emulate`, which runs a port on it (`packages/e/emulator/xmake.lua` pins the
+github.com/revenant-ios/emulator, and `xmake emulate`, which runs a port on it (`toolchain:packages/e/emulator/xmake.lua` pins the
 emulator's commit).
 
 ## Build and boot
@@ -15,7 +15,7 @@ emulator's commit).
 - The program is `build/macosx/arm64/release/emulator` in that checkout (EMU below). `EMU --help` lists the verbs, `EMU profile --list` the devices.
 - Root filesystem: the `rootfs` folder of the `iphoneos-firmware` package, e.g. `xmake require -y "toolchain@iphoneos-firmware 6.1.3+iPhone4.1"`, then `xmake require --info` names its install folder.
 - Boot a clone, never the shared tree, with `--time-scale 10` (required) and a wall-clock bound such as `perl -e 'alarm 300; exec @ARGV'`.
-  Full example: `docs/guides/build-and-test.md` in revenant-ios/emulator.
+  Full example: [Build, run and test](https://github.com/revenant-ios/emulator/blob/main/docs/guides/build-and-test.md).
 - Read the boot log: `[cpu] fatal` is a guest crash; a rising `[display] frame=` means it draws; `[process] spawn-setexec` lists what launchd started.
 
 ## Port on the emulator: `xmake emulate`
