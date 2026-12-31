@@ -22,6 +22,8 @@ component owns their sources.
 `revenant_clock_getres` (`src/apple-compat/src/clock_getres.c`) answers the resolution Darwin itself reports for
 `clock_gettime`'s clocks, read on macOS with `clock_getres`: a microsecond for `CLOCK_REALTIME`, `CLOCK_MONOTONIC`
 and `CLOCK_PROCESS_CPUTIME_ID`, and the mach timebase's tick, rounded up, for the four tick-counted clocks
-(`CLOCK_MONOTONIC_RAW(_APPROX)`, `CLOCK_UPTIME_RAW(_APPROX)` and `CLOCK_THREAD_CPUTIME_ID`). The same table is
-duplicated in `recompiler`'s `shim_answers.c` for the guest's clock ids (#283); until that is unified through the
-build graph, a change here must be made there too.
+(`CLOCK_MONOTONIC_RAW(_APPROX)`, `CLOCK_UPTIME_RAW(_APPROX)` and `CLOCK_THREAD_CPUTIME_ID`).
+
+`recompiler` compiles `clock_getres.c` and `clock_gettime.c` into the runtime of a translated program. It takes them from the
+package `apple-compat-source` (`revenant@apple-compat-source`), which installs the sources and the headers as they are, so
+both projects answer from one table.
