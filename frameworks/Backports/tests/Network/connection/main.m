@@ -69,6 +69,7 @@ static void peerReads(int handle)
     char bytes[64];
     ssize_t got = read(handle, bytes, sizeof bytes);
     int failure = got < 0 ? errno : 0;
+    settle();
     printf(" peer reads %zd errno %d %.*s\n", got, failure, got > 0 ? (int)got : 0, bytes);
 }
 
