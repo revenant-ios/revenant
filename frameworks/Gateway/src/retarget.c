@@ -24,6 +24,7 @@ enum {
     LC_LOAD_WEAK_DYLIB = 0x80000018,
     LC_REEXPORT_DYLIB = 0x8000001f,
     LC_LAZY_LOAD_DYLIB = 0x20,
+    LC_ENCRYPTION_INFO = 0x21,
     LC_VERSION_MIN_IPHONEOS = 0x25,
     LC_BUILD_VERSION = 0x32,
     LC_LOAD_UPWARD_DYLIB = 0x80000023,
@@ -53,6 +54,7 @@ struct change {
 
 struct plan {
     struct change *changes;
+    const char *except;
     int count;
     uint32_t release;
 };
@@ -116,6 +118,20 @@ static uint32_t built_with(const uint8_t *commands, uint32_t count, size_t size)
     return 0;
 }
 
+static bool names_library_under(const char *prefix, const uint8_t *commands, uint32_t count, size_t size) {
+    size_t at = 0, length = strlen(prefix);
+    for (uint32_t i = 0; i < count && at + 8 <= size; i++) {
+        uint32_t command = word_at(commands, at), bytes = word_at(commands, at + 4);
+        if (bytes < 8 || bytes > size - at) break;
+        if (names_library(command) && bytes >= 24) {
+            uint32_t name_at = word_at(commands, at + 8);
+            if (name_at < bytes && bytes - name_at > length && !memcmp(commands + at + name_at, prefix, length)) return true;
+        }
+        at += bytes;
+    }
+    return false;
+}
+
 static bool retarget_slice(const char *path, struct slice slice, const struct plan *plan) {
     struct macho_header macho;
     if (slice.size < sizeof macho) return false;
@@ -124,8 +140,9 @@ static bool retarget_slice(const char *path, struct slice slice, const struct pl
     size_t end = sizeof macho + (size_t)macho.command_bytes;
     if (end > slice.size) fail("%s: the load commands are cut off", path);
     if (built_with(slice.bytes + sizeof macho, macho.command_count, macho.command_bytes) <= plan->release) return false;
+    if (plan->except && names_library_under(plan->except, slice.bytes + sizeof macho, macho.command_count, macho.command_bytes)) return false;
     uint32_t signature_offset = 0, signature_size = 0;
-    bool changed = false;
+    bool changed = false, encrypted = false;
     size_t at = sizeof macho;
     for (uint32_t i = 0; i < macho.command_count; i++) {
         if (at + 8 > end) fail("%s: the load commands are cut off", path);
@@ -135,6 +152,7 @@ static bool retarget_slice(const char *path, struct slice slice, const struct pl
             signature_offset = word_at(slice.bytes, at + 8);
             signature_size = word_at(slice.bytes, at + 12);
         }
+        if (command == LC_ENCRYPTION_INFO && bytes >= 20 && word_at(slice.bytes, at + 16)) encrypted = true;
         if (names_library(command) && bytes >= 24) {
             uint32_t name_at = word_at(slice.bytes, at + 8);
             if (name_at < 24 || name_at >= bytes) fail("%s: a library name is cut off", path);
@@ -153,6 +171,7 @@ static bool retarget_slice(const char *path, struct slice slice, const struct pl
         }
         at += bytes;
     }
+    if (changed && encrypted) fail("%s: the program is encrypted", path);
     if (changed && signature_size) hash_signature(path, slice, signature_offset, signature_size, end);
     return changed;
 }
@@ -235,7 +254,7 @@ static bool retarget_apart(const char *path, const struct stat *status, const st
 
 static bool retarget_tree(char *root, const struct plan *plan) {
     char *roots[] = {root, NULL};
-    FTS *tree = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
+    FTS *tree = fts_open(roots, FTS_PHYSICAL | FTS_COMFOLLOW | FTS_NOCHDIR, NULL);
     if (!tree) return report(root);
     bool ok = true;
     for (FTSENT *entry; (entry = fts_read(tree));) {
@@ -274,11 +293,17 @@ static uint32_t system_release(const char *path) {
 }
 
 int main(int count, char **arguments) {
-    bool watching = count > 1 && !strcmp(arguments[1], "--watch");
-    int first = watching ? 2 : 1;
+    bool watching = false;
+    const char *except = NULL;
+    int first = 1;
+    for (; first < count && !strncmp(arguments[first], "--", 2); first++) {
+        if (!strcmp(arguments[first], "--watch")) watching = true;
+        else if (!strcmp(arguments[first], "--except") && first + 1 < count) except = arguments[++first];
+        else fail("%s is not an option", arguments[first]);
+    }
     if (count < first + 3)
-        fail("usage: %s [--watch] SYSTEM_VERSION_PLIST LIBRARY=REPLACEMENT... FILE_OR_FOLDER...", arguments[0]);
-    struct plan plan = {allocate((size_t)count * sizeof(struct change)), 0, system_release(arguments[first++])};
+        fail("usage: %s [--watch] [--except PREFIX] SYSTEM_VERSION_PLIST LIBRARY=REPLACEMENT... FILE_OR_FOLDER...", arguments[0]);
+    struct plan plan = {allocate((size_t)count * sizeof(struct change)), except, 0, system_release(arguments[first++])};
     for (; first < count && strchr(arguments[first], '='); first++) {
         char *separator = strchr(arguments[first], '=');
         *separator = 0;
