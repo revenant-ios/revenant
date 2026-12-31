@@ -1369,6 +1369,20 @@ enum {
 - (b2Joint *)revenantJoint { return _joint; }
 - (void)revenantSetJoint:(b2Joint *)joint { _joint = joint; }
 
+- (CGVector)reactionForce
+{
+    if (!_joint) {
+        return CGVectorMake(0, 0);
+    }
+    b2Vec2 force = _joint->GetReactionForce(1.0f);
+    return CGVectorMake(force.x, force.y);
+}
+
+- (CGFloat)reactionTorque
+{
+    return _joint ? _joint->GetReactionTorque(1.0f) : 0;
+}
+
 - (b2Joint *)revenantCreateWithBodyA:(b2Body *)bodyA bodyB:(b2Body *)bodyB
 {
     [self doesNotRecognizeSelector:_cmd];

@@ -1,8 +1,13 @@
 #if defined(REVENANT_HOST_BUILD)
+#define SKAction RevenantSKAction
 #define SKPhysicsBody RevenantSKPhysicsBody
 #define SKPhysicsWorld RevenantSKPhysicsWorld
 #define SKPhysicsContact RevenantSKPhysicsContact
 #define SKPhysicsJointPin RevenantSKPhysicsJointPin
+#define SKPhysicsJointSpring RevenantSKPhysicsJointSpring
+#define SKPhysicsJointFixed RevenantSKPhysicsJointFixed
+#define SKPhysicsJointSliding RevenantSKPhysicsJointSliding
+#define SKPhysicsJointLimit RevenantSKPhysicsJointLimit
 #endif
 
 #import <Foundation/Foundation.h>
@@ -12,6 +17,7 @@
 
 #if defined(REVENANT_HOST_BUILD)
 #import "../../src/SpriteKit/RevenantSKPhysics.h"
+#import "../../src/SpriteKit/RevenantSKActions.h"
 #endif
 
 @interface RevenantPhysicsProbe : NSObject <SKPhysicsContactDelegate>
@@ -50,11 +56,20 @@ static void tick(SKScene *scene, SKRenderer *renderer, NSUInteger index)
 {
 #if defined(REVENANT_HOST_BUILD)
     (void)renderer;
-    (void)index;
+    RevenantSKStepActions(scene, clock_start + index / 60.0);
     RevenantSKStepPhysics(scene);
 #else
     (void)scene;
     [renderer updateAtTime:clock_start + index / 60.0];
+#endif
+}
+
+static void runAction(SKNode *node, SKAction *action)
+{
+#if defined(REVENANT_HOST_BUILD)
+    RevenantSKRunAction(node, action, nil, nil);
+#else
+    [node runAction:action];
 #endif
 }
 
@@ -299,6 +314,114 @@ static void pinJoint(void)
     }
 }
 
+static void fixedJoint(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    SKPhysicsBody *anchorBody = [SKPhysicsBody bodyWithCircleOfRadius:1];
+    anchorBody.dynamic = NO;
+    nodeAt(scene, CGPointMake(100, 300), anchorBody);
+    SKNode *welded = nodeAt(scene, CGPointMake(150, 300), [SKPhysicsBody bodyWithCircleOfRadius:10]);
+    SKPhysicsJointFixed *joint = [SKPhysicsJointFixed jointWithBodyA:anchorBody bodyB:bodyOf(welded) anchor:CGPointMake(100, 300)];
+    [worldOf(scene) addJoint:joint];
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 60; index++) {
+        tick(scene, renderer, index);
+        if (index == 1 || index == 60) {
+            printf("fixed joint frame %lu: body %.4f %.4f angle %.6f reaction %.4f %.4f torque %.4f\n", (unsigned long)index, welded.position.x, welded.position.y, welded.zRotation, joint.reactionForce.dx, joint.reactionForce.dy, joint.reactionTorque);
+        }
+    }
+}
+
+static void springJoint(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(scene).gravity = CGVectorMake(0, 0);
+    SKPhysicsBody *firstBody = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    SKNode *first = nodeAt(scene, CGPointMake(100, 300), firstBody);
+    SKPhysicsBody *secondBody = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    SKNode *second = nodeAt(scene, CGPointMake(200, 300), secondBody);
+    SKPhysicsJointSpring *joint = [SKPhysicsJointSpring jointWithBodyA:firstBody bodyB:secondBody anchorA:CGPointMake(100, 300) anchorB:CGPointMake(200, 300)];
+    joint.frequency = 1;
+    joint.damping = 0.5;
+    [worldOf(scene) addJoint:joint];
+    secondBody.velocity = CGVectorMake(0, 50);
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 120; index++) {
+        tick(scene, renderer, index);
+        if (index == 30 || index == 120) {
+            printf("spring joint frame %lu: first %.4f %.4f second %.4f %.4f\n", (unsigned long)index, first.position.x, first.position.y, second.position.x, second.position.y);
+        }
+    }
+}
+
+static void slidingJoint(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(scene).gravity = CGVectorMake(-9.8, 0);
+    SKPhysicsBody *anchorBody = [SKPhysicsBody bodyWithCircleOfRadius:1];
+    anchorBody.dynamic = NO;
+    nodeAt(scene, CGPointMake(100, 300), anchorBody);
+    SKNode *slider = nodeAt(scene, CGPointMake(150, 300), [SKPhysicsBody bodyWithCircleOfRadius:10]);
+    SKPhysicsJointSliding *joint = [SKPhysicsJointSliding jointWithBodyA:anchorBody bodyB:bodyOf(slider) anchor:CGPointMake(100, 300) axis:CGVectorMake(1, 0)];
+    joint.shouldEnableLimits = NO;
+    [worldOf(scene) addJoint:joint];
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 60; index++) {
+        tick(scene, renderer, index);
+        if (index == 30 || index == 60) {
+            printf("sliding joint frame %lu: slider %.4f %.4f\n", (unsigned long)index, slider.position.x, slider.position.y);
+        }
+    }
+}
+
+static void limitJoint(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    SKPhysicsBody *anchorBody = [SKPhysicsBody bodyWithCircleOfRadius:1];
+    anchorBody.dynamic = NO;
+    nodeAt(scene, CGPointMake(100, 300), anchorBody);
+    SKPhysicsBody *hangingBody = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    SKNode *hanging = nodeAt(scene, CGPointMake(100, 200), hangingBody);
+    SKPhysicsJointLimit *joint = [SKPhysicsJointLimit jointWithBodyA:anchorBody bodyB:hangingBody anchorA:CGPointMake(100, 300) anchorB:CGPointMake(100, 200)];
+    joint.maxLength = 80;
+    [worldOf(scene) addJoint:joint];
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 120; index++) {
+        tick(scene, renderer, index);
+        if (index == 30 || index == 120) {
+            printf("limit joint frame %lu: hanging %.4f %.4f\n", (unsigned long)index, hanging.position.x, hanging.position.y);
+        }
+    }
+}
+
+static void bodyAction(const char *label, SKAction *action, BOOL zeroGravity, CGFloat radius)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    if (zeroGravity) {
+        worldOf(scene).gravity = CGVectorMake(0, 0);
+    }
+    SKNode *node = nodeAt(scene, CGPointMake(100, 100), [SKPhysicsBody bodyWithCircleOfRadius:radius]);
+    SKRenderer *renderer = rendererFor(scene);
+    tick(scene, renderer, 0);
+    runAction(node, action);
+    for (NSUInteger index = 1; index <= 40; index++) {
+        tick(scene, renderer, index);
+        if (index == 10 || index == 30 || index == 31 || index == 40) {
+            printf("%s frame %lu: velocity %.4f %.4f angular %.6f mass %.6f\n", label, (unsigned long)index, bodyOf(node).velocity.dx, bodyOf(node).velocity.dy, bodyOf(node).angularVelocity, bodyOf(node).mass);
+        }
+    }
+}
+
+static void bodyActions(void)
+{
+    bodyAction("action force 100 duration 0.5", [SKAction applyForce:CGVectorMake(100, 0) duration:0.5], YES, 10);
+    bodyAction("action impulse 10 duration 0.5", [SKAction applyImpulse:CGVectorMake(10, 0) duration:0.5], YES, 10);
+    bodyAction("action torque 0.001 duration 0.5", [SKAction applyTorque:0.001 duration:0.5], YES, 10);
+    bodyAction("action angular impulse 0.001 duration 0.5", [SKAction applyAngularImpulse:0.001 duration:0.5], YES, 10);
+    bodyAction("action change mass to 0.02 duration 0.5", [SKAction changeMassTo:0.02 duration:0.5], YES, 10);
+    bodyAction("action change mass by 0.01 duration 0.5", [SKAction changeMassBy:0.01 duration:0.5], YES, 10);
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -319,6 +442,11 @@ int main(void)
         idle();
         queries();
         pinJoint();
+        fixedJoint();
+        springJoint();
+        slidingJoint();
+        limitJoint();
+        bodyActions();
     }
     return 0;
 }

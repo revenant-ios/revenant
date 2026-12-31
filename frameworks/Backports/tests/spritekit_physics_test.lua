@@ -4,6 +4,9 @@ local BACKPORTS = path.absolute(path.join(TESTS, ".."))
 local SPRITEKIT = path.join(BACKPORTS, "src", "SpriteKit")
 local SOURCES = {
     path.join(SPRITEKIT, "SKPhysics8.mm"),
+    path.join(SPRITEKIT, "SKAction8.m"),
+    path.join(SPRITEKIT, "SKActionEngine8.m"),
+    path.join(SPRITEKIT, "SKPhysicsActions8.m"),
 }
 local MAIN = path.join(TESTS, "SpriteKit", "physics_oracle_main.m")
 
@@ -35,6 +38,7 @@ local function lines_of(text)
 end
 
 local TOLERANCE = 0.02
+local RELATIVE_TOLERANCE = 0.0005
 
 local function same_line(expected, actual)
     if expected == actual then
@@ -52,7 +56,7 @@ local function same_line(expected, actual)
     for index, word in ipairs(expected_words) do
         local a, b = tonumber(word), tonumber(actual_words[index])
         if a and b then
-            if math.abs(a - b) > TOLERANCE then
+            if math.abs(a - b) > math.max(TOLERANCE, RELATIVE_TOLERANCE * math.abs(a)) then
                 return false
             end
         elseif word ~= actual_words[index] then

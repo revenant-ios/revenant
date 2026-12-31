@@ -498,36 +498,6 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
     return [self revenantUnbuiltNamed:@"playSoundFileNamed:waitForCompletion:" text:@"sound output is not built in the backport, so the action does nothing"];
 }
 
-+ (instancetype)applyForce:(CGVector)force duration:(NSTimeInterval)sec
-{
-    return [self revenantUnbuiltNamed:@"applyForce:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
-}
-
-+ (instancetype)applyForce:(CGVector)force atPoint:(CGPoint)point duration:(NSTimeInterval)sec
-{
-    return [self revenantUnbuiltNamed:@"applyForce:atPoint:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
-}
-
-+ (instancetype)applyTorque:(CGFloat)torque duration:(NSTimeInterval)sec
-{
-    return [self revenantUnbuiltNamed:@"applyTorque:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
-}
-
-+ (instancetype)applyImpulse:(CGVector)impulse duration:(NSTimeInterval)sec
-{
-    return [self revenantUnbuiltNamed:@"applyImpulse:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
-}
-
-+ (instancetype)applyImpulse:(CGVector)impulse atPoint:(CGPoint)point duration:(NSTimeInterval)sec
-{
-    return [self revenantUnbuiltNamed:@"applyImpulse:atPoint:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
-}
-
-+ (instancetype)applyAngularImpulse:(CGFloat)impulse duration:(NSTimeInterval)sec
-{
-    return [self revenantUnbuiltNamed:@"applyAngularImpulse:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
-}
-
 + (instancetype)reachToNode:(SKNode *)node rootNode:(SKNode *)root duration:(NSTimeInterval)sec
 {
     return [self revenantUnbuiltNamed:@"reachToNode:rootNode:duration:" text:@"reach constraints are not solved in the backport, so the action does nothing"];
@@ -536,11 +506,6 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
 + (instancetype)reachTo:(CGPoint)position rootNode:(SKNode *)root duration:(NSTimeInterval)sec
 {
     return [self revenantUnbuiltNamed:@"reachTo:rootNode:duration:" text:@"reach constraints are not solved in the backport, so the action does nothing"];
-}
-
-+ (instancetype)changeMassTo:(float)mass duration:(NSTimeInterval)sec
-{
-    return [self revenantUnbuiltNamed:@"changeMassTo:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
 }
 
 + (instancetype)changeVolumeTo:(float)volume duration:(NSTimeInterval)sec
@@ -563,19 +528,14 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
     return [self revenantUnbuiltNamed:@"changePlaybackRateBy:duration:" text:@"audio output is not built in the backport, so the action does nothing"];
 }
 
-+ (instancetype)changeMassBy:(float)mass duration:(NSTimeInterval)sec
-{
-    return [self revenantUnbuiltNamed:@"changeMassBy:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
-}
-
 + (instancetype)changeChargeTo:(float)charge duration:(NSTimeInterval)sec
 {
-    return [self revenantUnbuiltNamed:@"changeChargeTo:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
+    return [self revenantUnbuiltNamed:@"changeChargeTo:duration:" text:@"fields are not built in the backport, so the charge does nothing"];
 }
 
 + (instancetype)changeChargeBy:(float)charge duration:(NSTimeInterval)sec
 {
-    return [self revenantUnbuiltNamed:@"changeChargeBy:duration:" text:@"physics bodies are not built in the backport, so the action does nothing"];
+    return [self revenantUnbuiltNamed:@"changeChargeBy:duration:" text:@"fields are not built in the backport, so the charge does nothing"];
 }
 
 + (instancetype)falloffTo:(float)falloff duration:(NSTimeInterval)sec
