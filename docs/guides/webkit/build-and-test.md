@@ -68,7 +68,7 @@ Each is an xmake package in `packages/`, built for armv7 and iOS 6 by its recipe
 | `libxml2` | 2.15.4 |
 | `libxslt` | 1.1.45 |
 | `woff2` | 2026.06.29 |
-| `brotli` | 1.2.0 |
+| `brotli` | 1.2.1 |
 | `wasm3` | 0.9.1-beta.1 |
 
 ICU is built with its data trimmed to the languages listed in `toolchain:modules/revenant/icu_data.lua`, which the
