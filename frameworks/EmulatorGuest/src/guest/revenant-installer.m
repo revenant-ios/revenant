@@ -23,6 +23,7 @@ extern char **environ;
 #define DPKG "/usr/bin/dpkg"
 #define LAUNCH_WAIT_SECONDS "90"
 #define APPLICATION_INSTALLED "com.apple.mobile.application_installed"
+#define MOBILE_INSTALLATION "/System/Library/PrivateFrameworks/MobileInstallation.framework/MobileInstallation"
 #define MOBILE_CORE_SERVICES "/System/Library/PrivateFrameworks/MobileCoreServices.framework/MobileCoreServices"
 
 static void report(NSString *text)
@@ -97,7 +98,7 @@ static int restart_installd(NSMutableArray *problems)
     int stopped = 0;
     int count = (int)(size / sizeof(struct kinfo_proc));
     for (int index = 0; index < count; index++) {
-        if (strcmp(list[index].kp_proc.p_comm, "installd") == 0 && kill(list[index].kp_proc.p_pid, SIGTERM) == 0)
+        if (strcmp(list[index].kp_proc.p_comm, "installd") == 0 && kill(list[index].kp_proc.p_pid, SIGKILL) == 0)
             stopped++;
     }
     free(list);
@@ -168,6 +169,25 @@ static void write_result(NSString *result, BOOL ok, NSArray *details, NSArray *p
     [[NSFileManager defaultManager] moveItemAtPath:temporary toPath:result error:NULL];
 }
 
+typedef CFDictionaryRef (*LookupFunction)(CFDictionaryRef options);
+
+static NSDictionary *lookup_applications(NSString *type, NSMutableArray *problems)
+{
+    void *framework = dlopen(MOBILE_INSTALLATION, RTLD_LAZY);
+    LookupFunction lookup = framework ? (LookupFunction)dlsym(framework, "MobileInstallationLookup") : NULL;
+    if (!lookup) {
+        add_problem(problems, framework ? @"MobileInstallation has no MobileInstallationLookup" : [NSString stringWithFormat:@"cannot load MobileInstallation: %s", dlerror()]);
+        return nil;
+    }
+    NSMutableDictionary *options = [NSMutableDictionary dictionary];
+    if (type)
+        [options setObject:type forKey:@"ApplicationType"];
+    NSDictionary *found = (NSDictionary *)lookup((CFDictionaryRef)options);
+    if (!found)
+        add_problem(problems, @"MobileInstallationLookup returned nothing");
+    return found;
+}
+
 static NSDictionary *parse_request(NSString *text, NSMutableArray *owned, NSMutableArray *entries)
 {
     NSMutableDictionary *request = [NSMutableDictionary dictionary];
@@ -204,6 +224,11 @@ static void handle(NSString *name)
     NSMutableArray *problems = [NSMutableArray array];
     BOOL ok = NO;
     report([NSString stringWithFormat:@"INSTALLER request %@ kind=%@\n", name, kind ? kind : @""]);
+    NSMutableArray *identifiers = [NSMutableArray array];
+    for (NSString *root in owned) {
+        if ([root hasSuffix:@".app"] && identifier)
+            [identifiers addObject:identifier];
+    }
     if ([kind isEqualToString:@"refresh"]) {
         for (NSString *root in owned) {
             own_tree(root, problems);
@@ -218,6 +243,15 @@ static void handle(NSString *name)
             [details addObject:@"no installation cache to remove"];
         int stopped = restart_installd(problems);
         [details addObject:[NSString stringWithFormat:@"installd signalled: %d", stopped]];
+        NSDictionary *rebuilt = lookup_applications(@"System", problems);
+        if (rebuilt) {
+            for (NSString *identifier in identifiers) {
+                if ([rebuilt objectForKey:identifier])
+                    [details addObject:[NSString stringWithFormat:@"installd lists %@", identifier]];
+                else
+                    add_problem(problems, [NSString stringWithFormat:@"installd does not list %@", identifier]);
+            }
+        }
         notify_post(APPLICATION_INSTALLED);
         [details addObject:@"SpringBoard notified"];
         ok = [problems count] == 0;
@@ -227,6 +261,26 @@ static void handle(NSString *name)
         ok = returned == 0;
         if (!ok)
             [problems addObject:[NSString stringWithFormat:@"%@ did not launch", identifier]];
+    } else if ([kind isEqualToString:@"apps"]) {
+        NSString *output = [REQUESTS stringByAppendingPathComponent:[base stringByAppendingString:@".apps"]];
+        NSDictionary *found = lookup_applications([request objectForKey:@"application-type"], problems);
+        if (found) {
+            NSMutableString *lines = [NSMutableString string];
+            for (NSString *identifier in [[found allKeys] sortedArrayUsingSelector:@selector(compare:)]) {
+                NSDictionary *application = [found objectForKey:identifier];
+                NSString *path = [application respondsToSelector:@selector(objectForKey:)] ? [application objectForKey:@"Path"] : nil;
+                NSString *name = [application respondsToSelector:@selector(objectForKey:)] ? [application objectForKey:@"CFBundleDisplayName"] : nil;
+                if (!name)
+                    name = [application respondsToSelector:@selector(objectForKey:)] ? [application objectForKey:@"CFBundleName"] : nil;
+                [lines appendFormat:@"%@\t%@\t%@\n", identifier, path ? path : @"", name ? name : identifier];
+            }
+            if ([lines writeToFile:output atomically:NO encoding:NSUTF8StringEncoding error:NULL]) {
+                [details addObject:[NSString stringWithFormat:@"%lu applications; output=%@", (unsigned long)[found count], output]];
+                ok = YES;
+            } else {
+                add_problem(problems, [NSString stringWithFormat:@"cannot write %@", output]);
+            }
+        }
     } else if ([kind isEqualToString:@"deb"] && path) {
         ok = run_dpkg(path, log_path, problems) == 0;
     } else {
