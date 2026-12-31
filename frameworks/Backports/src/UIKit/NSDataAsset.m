@@ -17,7 +17,7 @@
     if (!name)
         [NSException raise:NSInternalInconsistencyException format:@"You cannot create an instance of NSDataAsset with a nil name."];
     RevenantAssetCatalog *catalog = RevenantAssetCatalogInBundle(bundle);
-    RevenantAssetRendition *rendition = [catalog renditionNamed:name variant:RevenantAssetVariantForTraits(nil)];
+    RevenantAssetRendition *rendition = [catalog renditionNamed:name variant:RevenantAssetVariantForTraits(nil) layout:RevenantAssetLayoutRawData];
     NSData *data = [rendition dataPayload];
     if (!data)
         return nil;

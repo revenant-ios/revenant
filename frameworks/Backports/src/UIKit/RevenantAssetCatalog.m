@@ -191,6 +191,11 @@ static NSInteger RevenantWeight(uint32_t attribute)
     return _resources[@(identifier)];
 }
 
+- (RevenantSpan)payload
+{
+    return _payload;
+}
+
 - (RevenantSpan)bitmapAtIndex:(NSUInteger)index
 {
     if (index >= _bitmapCount)
@@ -417,7 +422,7 @@ static NSInteger RevenantWeight(uint32_t attribute)
     return total;
 }
 
-- (RevenantAssetRendition *)renditionNamed:(NSString *)name variant:(RevenantAssetVariant)variant
+- (RevenantAssetRendition *)renditionNamed:(NSString *)name variant:(RevenantAssetVariant)variant layout:(RevenantAssetLayout)layout
 {
     if (![name isKindOfClass:[NSString class]] || !name.length)
         return nil;
@@ -425,18 +430,27 @@ static NSInteger RevenantWeight(uint32_t attribute)
     NSNumber *identifier = facet[@(RevenantAttributeIdentifier)];
     if (!identifier)
         return nil;
-    RevenantAssetRenditionEntry *best = nil;
-    NSInteger bestScore = -1;
+    NSMutableArray<RevenantAssetRenditionEntry *> *candidates = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *scores = [NSMutableArray array];
     for (RevenantAssetRenditionEntry *entry in [self entriesForIdentifier:identifier.unsignedShortValue]) {
         NSInteger score = [self scoreKey:entry.key facet:facet variant:variant];
-        if (score > bestScore) {
-            best = entry;
-            bestScore = score;
+        if (score >= 0) {
+            [candidates addObject:entry];
+            [scores addObject:@(score)];
         }
     }
-    if (!best)
-        return nil;
-    return [[RevenantAssetRendition alloc] initWithFile:_file value:best.value];
+    while (candidates.count) {
+        NSUInteger best = 0;
+        for (NSUInteger index = 1; index < candidates.count; index++)
+            if ([scores[index] integerValue] > [scores[best] integerValue])
+                best = index;
+        RevenantAssetRendition *rendition = [[RevenantAssetRendition alloc] initWithFile:_file value:candidates[best].value];
+        [candidates removeObjectAtIndex:best];
+        [scores removeObjectAtIndex:best];
+        if (rendition && (layout == RevenantAssetLayoutAny || rendition.layout == layout))
+            return rendition;
+    }
+    return nil;
 }
 
 @end

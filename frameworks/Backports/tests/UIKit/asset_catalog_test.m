@@ -2,16 +2,7 @@
 #import <dlfcn.h>
 #import "RevenantAssetCatalog.h"
 #import "check.h"
-
-@interface CUICatalog : NSObject
-- (instancetype)initWithURL:(NSURL *)URL error:(NSError **)error;
-- (void)enumerateNamedLookupsUsingBlock:(void (^)(id lookup))block;
-@end
-
-@interface CUINamedData : NSObject
-- (NSString *)name;
-- (NSData *)data;
-@end
+#import "asset_catalog_support.h"
 
 static NSString *work;
 static NSString *source;
@@ -19,35 +10,6 @@ static NSString *source;
 static RevenantAssetVariant device(void)
 {
     return (RevenantAssetVariant){.idiom = 1, .scale = 2, .appearance = 0, .gamut = 0, .horizontalSizeClass = 0, .verticalSizeClass = 0};
-}
-
-static BOOL compile_catalog(NSString *output)
-{
-    [[NSFileManager defaultManager] createDirectoryAtPath:output withIntermediateDirectories:YES attributes:nil error:NULL];
-    NSTask *task = [[NSTask alloc] init];
-    task.launchPath = @"/usr/bin/xcrun";
-    task.arguments = @[@"actool", [source stringByAppendingPathComponent:@"Fixture.xcassets"], @"--compile", output,
-                       @"--platform", @"iphoneos", @"--minimum-deployment-target", @"12.0", @"--target-device", @"iphone",
-                       @"--output-partial-info-plist", [output stringByAppendingPathComponent:@"partial.plist"]];
-    task.standardOutput = [NSFileHandle fileHandleWithNullDevice];
-    task.standardError = [NSFileHandle fileHandleWithNullDevice];
-    [task launch];
-    [task waitUntilExit];
-    return task.terminationStatus == 0 && [[NSFileManager defaultManager] fileExistsAtPath:[output stringByAppendingPathComponent:@"Assets.car"]];
-}
-
-static NSData *coreui_data(NSString *car, NSString *name)
-{
-    if (!dlopen("/System/Library/PrivateFrameworks/CoreUI.framework/CoreUI", RTLD_NOW))
-        return nil;
-    NSError *error = nil;
-    CUICatalog *catalog = [[NSClassFromString(@"CUICatalog") alloc] initWithURL:[NSURL fileURLWithPath:car] error:&error];
-    __block NSData *data = nil;
-    [catalog enumerateNamedLookupsUsingBlock:^(id lookup) {
-        if ([lookup isKindOfClass:NSClassFromString(@"CUINamedData")] && [[lookup name] isEqualToString:name])
-            data = [(CUINamedData *)lookup data];
-    }];
-    return data;
 }
 
 static NSString *write_file(NSString *folder, NSString *name, NSData *bytes)
@@ -71,7 +33,7 @@ int main(int argc, char **argv)
         NSString *partial = [output stringByAppendingPathComponent:@"partial.plist"];
         NSData *expected = [NSData dataWithContentsOfFile:[source stringByAppendingPathComponent:@"Fixture.xcassets/Greeting.dataset/greeting.txt"]];
 
-        BOOL compiled = compile_catalog(output);
+        BOOL compiled = asset_catalog_compile(source, output, @"12.0");
         revenant_check(compiled, "the fixture catalog compiles with actool", @"actool failed or wrote no Assets.car; DEVELOPER_DIR must name an Xcode");
         if (!compiled)
             return revenant_finish();
@@ -83,12 +45,17 @@ int main(int argc, char **argv)
         NSString *empty = write_file(work, @"empty.car", [NSData data]);
         revenant_check([RevenantAssetCatalog catalogAtPath:empty] == nil, "an empty file is not a catalog", @"the reader accepts an empty file");
 
-        RevenantAssetRendition *greeting = [catalog renditionNamed:@"Greeting" variant:device()];
+        RevenantAssetRendition *greeting = [catalog renditionNamed:@"Greeting" variant:device() layout:RevenantAssetLayoutRawData];
         revenant_check(greeting != nil, "a data set is found by its name", @"the name Greeting is not found");
         revenant_check([[greeting dataPayload] isEqualToData:expected], "a data set reads the bytes of its file", @"the bytes differ from greeting.txt");
-        revenant_check([coreui_data(car, @"Greeting") isEqualToData:expected], "CoreUI reads the same bytes as the file", @"the CoreUI oracle differs from greeting.txt");
-        revenant_check([catalog renditionNamed:@"Missing" variant:device()] == nil, "an unknown name is not found", @"Missing is found");
-        revenant_check([catalog renditionNamed:@"" variant:device()] == nil, "an empty name is not found", @"the empty name is found");
+        CUICatalog *coreui = asset_catalog_coreui(car);
+        BOOL oracle = NO;
+        for (id lookup in asset_catalog_lookups(coreui, @"Greeting"))
+            if ([lookup isKindOfClass:NSClassFromString(@"CUINamedData")] && [[(CUINamedData *)lookup data] isEqualToData:expected])
+                oracle = YES;
+        revenant_check(oracle, "CoreUI reads the same bytes as the file", @"the CoreUI oracle differs from greeting.txt");
+        revenant_check([catalog renditionNamed:@"Missing" variant:device() layout:RevenantAssetLayoutRawData] == nil, "an unknown name is not found", @"Missing is found");
+        revenant_check([catalog renditionNamed:@"" variant:device() layout:RevenantAssetLayoutRawData] == nil, "an empty name is not found", @"the empty name is found");
 
         NSString *folder = [work stringByAppendingPathComponent:@"damaged"];
         [[NSFileManager defaultManager] createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -96,7 +63,7 @@ int main(int argc, char **argv)
         BOOL sound = YES;
         for (NSUInteger length = 0; length < bytes.length; length += length < 1024 ? 1 : 61) {
             NSString *path = write_file(folder, [NSString stringWithFormat:@"cut-%lu.car", (unsigned long)index++], [bytes subdataWithRange:NSMakeRange(0, length)]);
-            RevenantAssetRendition *rendition = [[RevenantAssetCatalog catalogAtPath:path] renditionNamed:@"Greeting" variant:device()];
+            RevenantAssetRendition *rendition = [[RevenantAssetCatalog catalogAtPath:path] renditionNamed:@"Greeting" variant:device() layout:RevenantAssetLayoutRawData];
             NSData *data = [rendition dataPayload];
             if (length < 200 && data)
                 sound = NO;
@@ -114,7 +81,7 @@ int main(int argc, char **argv)
             uint8_t original = ((uint8_t *)mutated.mutableBytes)[offset];
             ((uint8_t *)mutated.mutableBytes)[offset] = original ^ 0xFF;
             NSString *path = write_file(folder, [NSString stringWithFormat:@"flip-%lu.car", (unsigned long)offset], mutated);
-            NSData *data = [[[RevenantAssetCatalog catalogAtPath:path] renditionNamed:@"Greeting" variant:device()] dataPayload];
+            NSData *data = [[[RevenantAssetCatalog catalogAtPath:path] renditionNamed:@"Greeting" variant:device() layout:RevenantAssetLayoutRawData] dataPayload];
             if (data && data.length > bytes.length)
                 bounded = NO;
             ((uint8_t *)mutated.mutableBytes)[offset] = original;

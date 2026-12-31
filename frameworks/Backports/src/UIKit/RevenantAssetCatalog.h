@@ -16,11 +16,17 @@ typedef struct {
     uint16_t verticalSizeClass;
 } RevenantAssetVariant;
 
+typedef NS_ENUM(uint32_t, RevenantAssetLayout) {
+    RevenantAssetLayoutAny = 0,
+    RevenantAssetLayoutRawData = 1000,
+    RevenantAssetLayoutColor = 1009,
+};
+
 @class RevenantAssetRendition;
 
 @interface RevenantAssetCatalog : NSObject
 + (nullable instancetype)catalogAtPath:(NSString *)path;
-- (nullable RevenantAssetRendition *)renditionNamed:(NSString *)name variant:(RevenantAssetVariant)variant;
+- (nullable RevenantAssetRendition *)renditionNamed:(NSString *)name variant:(RevenantAssetVariant)variant layout:(RevenantAssetLayout)layout;
 @end
 
 @interface RevenantAssetRendition : NSObject
@@ -32,6 +38,7 @@ typedef struct {
 @property (nonatomic, readonly, copy) NSString *pixelFormat;
 @property (nonatomic, readonly, copy, nullable) NSString *typeIdentifier;
 - (nullable NSData *)resourceWithIdentifier:(uint32_t)identifier;
+- (RevenantSpan)payload;
 - (RevenantSpan)bitmapAtIndex:(NSUInteger)index;
 - (NSUInteger)bitmapCount;
 - (nullable NSData *)dataPayload;
