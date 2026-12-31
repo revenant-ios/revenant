@@ -92,47 +92,19 @@ local function provision(device, settings, file, remote)
         local staged = folder .. "/" .. path.filename(remote)
         device.run(settings, "mkdir -p " .. folder)
         device.copy(settings, file, staged)
-        device.run(settings, "mv " .. staged .. " " .. remote)
+        device.run(settings, "mkdir -p " .. path.directory(remote) .. " && mv " .. staged .. " " .. remote)
     end
     device.run(settings, "chmod 755 " .. remote)
 end
 
-local function toolchain_version()
-    return import("revenant.apple.shared_runtime", {anonymous = true}).release()
-end
-
-local function guest_stamp()
-    local digests = {}
-    local shared = path.join(os.projectdir(), "frameworks", "SwiftUI", "examples", "showcase", "device")
-    local guest = import("core.project.project").required_package("emulator-guest")
-    if not guest then
-        raise("the project requires no emulator-guest: configure the device tests, which require it")
-    end
-    for _, file in ipairs(table.join(os.files(path.join(guest:installdir(), "**")), os.files(path.join(shared, "hid.*")))) do
-        table.insert(digests, path.relative(file, guest:installdir()) .. "=" .. hash.sha256(file))
-    end
-    table.insert(digests, "toolchain=" .. toolchain_version())
-    table.insert(digests, "sdk=" .. import("revenant.workspace", {anonymous = true}).sdk())
-    table.sort(digests)
-    return hash.strhash128(table.concat(digests, ";"))
-end
-
 local function tools(device, settings)
-    local out = path.join(os.projectdir(), "build", "iphoneos", "armv7", "release")
-    local signed = path.join(out, "install", layout.libexec():sub(2))
-    local stamp = path.join(out, "guest-sources")
-    local current = guest_stamp()
-    local built = os.isfile(stamp) and io.readfile(stamp) == current
-        and os.isfile(path.join(signed, "revenant-sblaunch")) and os.isfile(path.join(signed, "revenant-shot"))
-        and os.isfile(path.join(signed, "revenant-unlock"))
-    if not built then
-        os.vrunv(os.programfile(), {"build", "-P", os.projectdir(), "-y", "revenant-sblaunch", "revenant-shot", "revenant-unlock"})
-        os.vrunv(os.programfile(), {"install", "-P", os.projectdir(), "-o", path.join(out, "install"), "revenant-sblaunch", "revenant-shot", "revenant-unlock"})
-        io.writefile(stamp, current)
+    local installed = path.join(tree.fresh("device-tools"), "install")
+    local names = {"revenant-sblaunch", "revenant-shot", "revenant-unlock"}
+    os.vrunv(os.programfile(), table.join({"build", "-P", os.projectdir(), "-y"}, names))
+    os.vrunv(os.programfile(), table.join({"install", "-P", os.projectdir(), "-o", installed}, names))
+    for _, remote in ipairs({SBLAUNCH, SHOT, UNLOCK}) do
+        provision(device, settings, path.join(installed, layout.libexec():sub(2), path.filename(remote)), remote)
     end
-    provision(device, settings, path.join(signed, "revenant-sblaunch"), SBLAUNCH)
-    provision(device, settings, path.join(signed, "revenant-shot"), SHOT)
-    provision(device, settings, path.join(signed, "revenant-unlock"), UNLOCK)
     device.run(settings, "mkdir -p " .. EXCHANGE .. " && chmod 777 " .. EXCHANGE)
 end
 
