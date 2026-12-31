@@ -146,6 +146,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [StoreKit on iOS 6: manage subscriptions](reference/backports/StoreKit/README.md) | the overlay over the SDK's module, why the call opens the Settings pane, and what is not checked |
 | [Security on iOS 6](reference/backports/Security/README.md) | the access-control rules, Secure Enclave and shared-credential answers checked on macOS, and what the iOS 6 keychain did |
 | [UIKit feedback generators on iOS 6](reference/backports/UIKit/FeedbackGenerators.md) | the impact, notification and selection generators as vibration patterns through AudioServices, by motor presence, and what is not checked |
+| [UIKit: flow layout invalidation context](reference/backports/UIKit/FlowLayoutInvalidation.md) | the two iOS 7 flow-layout invalidation flags, their YES defaults, and why the iOS 6 flow layout does not act on them |
 | [CoreHaptics on iOS 6](reference/backports/CoreHaptics/README.md) | the continuous-haptic surface, its vibration-motor mapping, and what a jailbroken iOS 6 device does not show |
 | [UserNotifications: attachments on iOS 6](reference/backports/UserNotifications/Attachments.md) | what `UNNotificationAttachment` validates and keeps, and what iOS 6 does not show |
 | [UserNotifications: delegate on iOS 6](reference/backports/UserNotifications/Delegate.md) | which delegate calls a local notification makes, what each presentation option does on iOS 6, and the default delegate that lowers the protocol |
@@ -180,10 +181,14 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [Intents](reference/backports/Intents/README.md) | the responses, message and call intents and resolution results a Siri or notification extension names, the Swift module for the key path forms, and what is checked on a device |
 | [Metal: dispatchThreads](reference/backports/Metal/DispatchThreads.md) | compute dispatch by threads per grid, the edge group, and the pipeline limits |
 | [Metal: linear texture alignment](reference/backports/Metal/LinearTextureAlignment.md) | the row alignment a device reports per pixel format, the padded-row readback fix, and the slice forms of getBytes and replaceRegion |
+| [Metal: textures the driver does not draw into](reference/backports/Metal/NarrowTextures.md) | the power-of-two sizes the SGX driver refuses as a framebuffer attachment, and the renderbuffer that takes their place |
 | [Metal: the background lifecycle](reference/backports/Metal/Lifecycle.md) | why an OpenGL ES context kills the app in the background, the variant table of the device probe, what is restored across the background, and the pixel check on a jailbroken iOS 6 device |
 | [MusicKit](reference/backports/MusicKit/README.md) | MusicKit for a legacy Apple platform |
 | [NaturalLanguage](reference/backports/NaturalLanguage/README.md) | the Swift forms of the recognizer, tokenizer, tagger, model and embedding members, and their refined Objective-C names |
 | [Network: nw_connection](reference/backports/Network/connection.md) | what a connection reports when it is refused, restarted, cancelled or closed by its peer, compared with Apple's library |
+| [NetworkExtension on iOS 6](reference/backports/NetworkExtension/README.md) | the on-demand rules and VPN protocol value classes compared with the macOS framework, and the VPN services not built |
+| [SpriteKit on iOS 6](reference/backports/SpriteKit/README.md) | SKAction (follow-path, colour, resize, textures, timing), the frame order, the constraints, both checked against the framework; the sound, physics and reach actions that report once; and the Box2D physics plan |
+| [MultipeerConnectivity on iOS 6](reference/backports/MultipeerConnectivity/README.md) | MCPeerID's name rules and identity compared with the macOS framework, and the session, browser and advertiser services not built |
 | [PassKit](reference/backports/PassKit/README.md) | the `capability3DS`, `capabilityEMV`, `capabilityCredit` and `capabilityDebit` aliases of `PKMerchantCapability` |
 | [RealityFoundation: SceneKit](reference/backports/RealityFoundation/SceneKit.md) | RealityFoundation and RealityKit below iOS 8.0 |
 | [SafariServices](reference/backports/SafariServices/README.md) | `SSReadingList` on top of Safari's Reading List, checked on a jailbroken iOS 6 device |

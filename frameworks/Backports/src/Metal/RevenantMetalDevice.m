@@ -1,4 +1,5 @@
 #import "RevenantMetal.h"
+#import "RevenantMetalStandIn.h"
 #import "RevenantMetalLifecycle.h"
 #import "../RevenantSayOnce.h"
 #import <UIKit/UIKit.h>
@@ -121,6 +122,7 @@ static NSArray *RevenantMetalResidentList(void)
         for (id<RevenantMetalResident> resident in RevenantMetalResidentList())
             [resident revenantEvict];
         RevenantMetalDropPrograms();
+        RevenantMetalStandInDrop();
         if (_textureCache) {
             CVOpenGLESTextureCacheFlush(_textureCache, 0);
             CFRelease(_textureCache);

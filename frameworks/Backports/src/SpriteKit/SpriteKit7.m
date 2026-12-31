@@ -1,4 +1,5 @@
 #import "RevenantSpriteKit.h"
+#import "RevenantSKActions.h"
 #include <fnmatch.h>
 
 static NSString *const RevenantSKInvalidArgument = @"NSInvalidArgumentException";
@@ -45,7 +46,18 @@ static CGAffineTransform RevenantSKParentTransform(SKNode *node)
     BOOL _userInteractionEnabled;
     NSMutableDictionary *_userData;
     NSMutableArray *_children;
-    __weak SKNode *_parent;
+    __unsafe_unretained SKNode *_parent;
+    NSArray<SKConstraint *> *_constraints;
+}
+
+- (NSArray<SKConstraint *> *)constraints
+{
+    return _constraints;
+}
+
+- (void)setConstraints:(NSArray<SKConstraint *> *)constraints
+{
+    _constraints = [constraints copy];
 }
 
 + (instancetype)node
@@ -64,6 +76,26 @@ static CGAffineTransform RevenantSKParentTransform(SKNode *node)
         _children = [NSMutableArray array];
     }
     return self;
+}
+
+- (void)dealloc
+{
+    for (SKNode *child in _children) {
+        child->_parent = nil;
+    }
+}
+
+BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained SKScene *scene, BOOL *paused, CGFloat *speed)
+{
+    __unsafe_unretained SKNode *root = node;
+    *paused = node->_paused;
+    *speed = node->_speed;
+    while (root->_parent != nil) {
+        root = root->_parent;
+        *paused = *paused || root->_paused;
+        *speed *= root->_speed;
+    }
+    return root == (SKNode *)scene;
 }
 
 - (NSString *)name

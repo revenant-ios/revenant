@@ -154,12 +154,14 @@ static const char revenant_last_presented_key;
 
 static char stateKey;
 
-id<CAMetalDrawable> RevenantMetalNextDrawable(CAMetalLayer *layer)
+@implementation RevenantMetalDevice (RevenantMetalLayer)
+
+- (id<CAMetalDrawable>)revenantNextDrawableOfLayer:(CAMetalLayer *)layer
 {
-    RevenantMetalDevice *device = [RevenantMetalDevice shared];
+    RevenantMetalDevice *device = self;
     CGSize size = layer.drawableSize;
     CGSize bounds = layer.bounds.size;
-    if (!device || size.width < 1 || size.height < 1 || bounds.width <= 0 || layer.device != (id)device)
+    if (size.width < 1 || size.height < 1 || bounds.width <= 0)
         return nil;
     RevenantMetalLayerState *state = objc_getAssociatedObject(layer, &stateKey);
     if (!state) {
@@ -201,3 +203,5 @@ id<CAMetalDrawable> RevenantMetalNextDrawable(CAMetalLayer *layer)
     [device relinquish];
     return (id<CAMetalDrawable>)[[RevenantMetalDrawable alloc] initWithTexture:state.texture layer:layer context:device.context];
 }
+
+@end

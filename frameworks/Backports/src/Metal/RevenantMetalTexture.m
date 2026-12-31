@@ -1,5 +1,6 @@
 #import "RevenantMetal.h"
 #import "RevenantMetalResidency.h"
+#import "RevenantMetalStandIn.h"
 #import "../RevenantSayOnce.h"
 
 #pragma clang diagnostic ignored "-Wprotocol"
@@ -135,6 +136,8 @@ static NSUInteger RevenantMetalEncoderEpoch = 1;
     NSUInteger _bufferOffset;
     NSUInteger _bufferBytesPerRow;
     NSUInteger _uploadedEpoch;
+    GLuint _standIn;
+    BOOL _standInAttached, _standInAhead, _standInStale;
 }
 
 @synthesize label;
@@ -483,6 +486,8 @@ static int depthKind(MTLPixelFormat pixelFormat)
         [device acquire];
         if (_framebuffer)
             glDeleteFramebuffers(1, &_framebuffer);
+        if (_standIn)
+            glDeleteRenderbuffers(1, &_standIn);
         CFRelease(_surfaceTexture);
         [device relinquish];
     } else if (!_screen && (_name || _renderbuffer)) {
@@ -494,6 +499,8 @@ static int depthKind(MTLPixelFormat pixelFormat)
             glDeleteTextures(1, &_name);
         if (_renderbuffer)
             glDeleteRenderbuffers(1, &_renderbuffer);
+        if (_standIn)
+            glDeleteRenderbuffers(1, &_standIn);
         [device relinquish];
     }
 }
@@ -598,6 +605,7 @@ static int depthKind(MTLPixelFormat pixelFormat)
 {
     RevenantMetalDevice *device = [RevenantMetalDevice shared];
     [device acquire];
+    [self revenantStoreStandIn];
     RevenantMetalResidencyPlan plan = [self revenantPlan];
     if (plan == RevenantMetalResidencyReadback)
         _levelBytes = [self revenantSnapshot];
@@ -613,6 +621,10 @@ static int depthKind(MTLPixelFormat pixelFormat)
     }
     if (_renderbuffer)
         glDeleteRenderbuffers(1, &_renderbuffer);
+    if (_standIn)
+        glDeleteRenderbuffers(1, &_standIn);
+    _standIn = 0;
+    _standInAttached = _standInAhead = _standInStale = NO;
     _framebuffer = 0;
     _name = 0;
     _renderbuffer = 0;
@@ -669,6 +681,7 @@ static int depthKind(MTLPixelFormat pixelFormat)
         [self revenantRefreshSurface];
     if (_buffer)
         [self revenantRefreshFromBuffer];
+    [self revenantStoreStandIn];
     return _name;
 }
 
@@ -695,7 +708,18 @@ static int depthKind(MTLPixelFormat pixelFormat)
             RevenantMetalBufferTextures = [NSMutableSet set];
         [RevenantMetalBufferTextures addObject:self];
     }
-    return [self framebufferAtLevel:0];
+    GLuint framebuffer = [self framebufferAtLevel:0];
+    [self revenantMarkDrawn];
+    return framebuffer;
+}
+
+- (BOOL)revenantMarkDrawn
+{
+    if (!_standInAttached)
+        return NO;
+    if (!_standInStale)
+        _standInAhead = YES;
+    return YES;
 }
 
 - (MTLPixelFormat)pixelFormat
@@ -853,20 +877,58 @@ static int depthKind(MTLPixelFormat pixelFormat)
         _attachedLevel = NSNotFound;
     }
     if (_attachedLevel != level) {
+        [self revenantStoreStandIn];
         glBindFramebuffer(GL_FRAMEBUFFER, _framebuffer);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _name, (GLint)level);
         _attachedLevel = level;
+        _standInAttached = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_UNSUPPORTED && [self revenantAttachStandIn];
+    }
+    if (_standInStale && _standInAttached) {
+        NSUInteger width = levelExtent(_width, level), height = levelExtent(_height, level);
+        _standInStale = NO;
+        if (!RevenantMetalStandInLoad([RevenantMetalDevice shared].context, _standIn, _name, level, _levels, width, height))
+            revenant_say_once_for(@"metal-stand-in-load", @"Metal: the driver does not draw into a texture of this size, and its contents could not be copied to the buffer drawn into instead");
     }
     return _framebuffer;
 }
 
+- (BOOL)revenantAttachStandIn
+{
+    RevenantFormat format;
+    if (!formatFor(_pixelFormat, &format))
+        return NO;
+    GLint bound = 0;
+    glGetIntegerv(GL_RENDERBUFFER_BINDING, &bound);
+    if (!_standIn)
+        glGenRenderbuffers(1, &_standIn);
+    glBindRenderbuffer(GL_RENDERBUFFER, _standIn);
+    BOOL stored = RevenantMetalStandInStorage(format.channels, format.channel, levelExtent(_width, _attachedLevel), levelExtent(_height, _attachedLevel));
+    if (stored)
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, _standIn);
+    glBindRenderbuffer(GL_RENDERBUFFER, (GLuint)bound);
+    _standInStale = stored;
+    return stored;
+}
+
+- (void)revenantStoreStandIn
+{
+    if (!_standInAhead)
+        return;
+    _standInAhead = NO;
+    GLint previous = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+    RevenantMetalBindEpoch++;
+    glBindFramebuffer(GL_FRAMEBUFFER, _framebuffer);
+    glBindTexture(GL_TEXTURE_2D, _name);
+    glCopyTexSubImage2D(GL_TEXTURE_2D, (GLint)_attachedLevel, 0, 0, 0, 0,
+                        (GLsizei)levelExtent(_width, _attachedLevel), (GLsizei)levelExtent(_height, _attachedLevel));
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)previous);
+}
+
 - (void)revenantRestoreAttachment:(NSUInteger)level previous:(GLint)previous
 {
-    if (!_screen && _attachedLevel != level) {
-        glBindFramebuffer(GL_FRAMEBUFFER, _framebuffer);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _name, (GLint)level);
-        _attachedLevel = level;
-    }
+    if (!_screen && level != NSNotFound)
+        [self framebufferAtLevel:level];
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)previous);
 }
 
@@ -906,8 +968,17 @@ static int depthKind(MTLPixelFormat pixelFormat)
     NSUInteger attached = _attachedLevel;
     glBindFramebuffer(GL_FRAMEBUFFER, [self framebufferAtLevel:level]);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    GLenum readFormat = format.format == GL_BGRA_EXT ? GL_BGRA_EXT : GL_RGBA;
+    BOOL swapped = format.format == GL_BGRA_EXT && _standInAttached;
+    GLenum readFormat = format.format == GL_BGRA_EXT && !swapped ? GL_BGRA_EXT : GL_RGBA;
     glReadPixels((GLint)region.origin.x, (GLint)region.origin.y, (GLsizei)width, (GLsizei)height, readFormat, GL_UNSIGNED_BYTE, direct ? pointer : scratch);
+    if (swapped) {
+        uint8_t *texel = direct ? pointer : scratch;
+        for (NSUInteger left = width * height; left; left--, texel += 4) {
+            uint8_t red = texel[0];
+            texel[0] = texel[2];
+            texel[2] = red;
+        }
+    }
     if (!direct) {
         for (NSUInteger row = 0; row < height; row++) {
             const uint8_t *source = scratch + row * width * 4;
@@ -946,6 +1017,8 @@ static int depthKind(MTLPixelFormat pixelFormat)
         return NO;
     RevenantMetalDevice *device = [RevenantMetalDevice shared];
     [device acquire];
+    [self revenantStoreStandIn];
+    _standInStale = _standInAttached;
     RevenantMetalBindEpoch++;
     glBindTexture(GL_TEXTURE_2D, _name);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -970,6 +1043,8 @@ static int depthKind(MTLPixelFormat pixelFormat)
         return NO;
     RevenantMetalDevice *device = [RevenantMetalDevice shared];
     [device acquire];
+    [self revenantStoreStandIn];
+    _standInStale = _standInAttached;
     RevenantMetalBindEpoch++;
     glBindTexture(GL_TEXTURE_2D, _name);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
