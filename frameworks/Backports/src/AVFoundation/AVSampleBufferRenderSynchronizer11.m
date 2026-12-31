@@ -7,21 +7,23 @@
 @public
     AVSampleBufferRenderSynchronizer *owner;
     dispatch_source_t source;
+    dispatch_queue_t queue;
     CMTime interval;
     NSMutableArray *times;
     void (^periodic)(CMTime time);
     void (^boundary)(void);
 }
 - (instancetype)initWithOwner:(AVSampleBufferRenderSynchronizer *)aSynchronizer
-                        queue:(dispatch_queue_t)queue
+                        queue:(dispatch_queue_t)aQueue
                       interval:(CMTime)aInterval
                       periodic:(void (^)(CMTime time))aBlock;
 - (instancetype)initWithOwner:(AVSampleBufferRenderSynchronizer *)aSynchronizer
-                        queue:(dispatch_queue_t)queue
+                        queue:(dispatch_queue_t)aQueue
                         times:(NSArray *)aTimes
                      boundary:(void (^)(void))aBlock;
 - (void)revenant_armAt:(CMTime)time;
 - (void)revenant_cancel;
+- (void)revenant_clockDidChange;
 - (void)revenant_fire;
 @end
 
@@ -155,6 +157,8 @@
         if ([renderer respondsToSelector:@selector(revenant_renderSynchronizerDidChangeRate)])
             [(id)renderer revenant_renderSynchronizerDidChangeRate];
     }
+    for (RevenantAVSampleBufferTimeObserver *observer in [_observers copy])
+        [observer revenant_clockDidChange];
 }
 
 #pragma mark - the renderers
@@ -300,7 +304,7 @@
 @implementation RevenantAVSampleBufferTimeObserver
 
 - (instancetype)initWithOwner:(AVSampleBufferRenderSynchronizer *)aSynchronizer
-                        queue:(dispatch_queue_t)queue
+                        queue:(dispatch_queue_t)aQueue
                       interval:(CMTime)aInterval
                       periodic:(void (^)(CMTime time))aBlock
 {
@@ -309,7 +313,8 @@
     self->owner = aSynchronizer;
     self->interval = aInterval;
     self->periodic = aBlock;
-    self->source = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, [aSynchronizer revenant_queueFor:queue]);
+    self->queue = [aSynchronizer revenant_queueFor:aQueue];
+    self->source = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self->queue);
     dispatch_resume(self->source);
     dispatch_source_set_event_handler(self->source, ^{
         [self revenant_fire];
@@ -320,7 +325,7 @@
 }
 
 - (instancetype)initWithOwner:(AVSampleBufferRenderSynchronizer *)aSynchronizer
-                        queue:(dispatch_queue_t)queue
+                        queue:(dispatch_queue_t)aQueue
                         times:(NSArray *)aTimes
                      boundary:(void (^)(void))aBlock
 {
@@ -330,7 +335,8 @@
     self->interval = kCMTimeInvalid;
     self->times = [aTimes mutableCopy];
     self->boundary = aBlock;
-    self->source = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, [aSynchronizer revenant_queueFor:queue]);
+    self->queue = [aSynchronizer revenant_queueFor:aQueue];
+    self->source = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self->queue);
     dispatch_resume(self->source);
     dispatch_source_set_event_handler(self->source, ^{
         [self revenant_fire];
@@ -357,6 +363,15 @@
     self->periodic = nil;
     self->boundary = nil;
     self->times = nil;
+}
+
+- (void)revenant_clockDidChange
+{
+    if (!CMTIME_IS_VALID(self->interval))
+        return;
+    dispatch_async(self->queue, ^{
+        [self revenant_fire];
+    });
 }
 
 - (void)revenant_fire
