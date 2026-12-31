@@ -125,23 +125,36 @@ function main()
     local backport = lines_of(run(build(work, "backport_physics", sources, {"-DREVENANT_HOST_BUILD", "-fno-rtti", "-I" .. SPRITEKIT, "-I" .. path.join(box2d, "include"), "-L" .. path.join(box2d, "lib"), "-lBox2D", "-lc++"})))
 
     local differing = {}
-    local NOT_MATCHED = {
-        "two dynamic equal masses, A none, B all",
-        "two dynamic equal masses, A all, B none",
-        "two dynamic B heavier, A none, B all",
+    local ONE_SIDED_IMPACTS = {
+        {
+            framework = "two dynamic equal masses, A none, B all: a 201.6666 velocity 100.0000 b 239.5712 velocity 119.5313",
+            backport = "two dynamic equal masses, A none, B all: a 201.6664 velocity 100.0000 b 239.9999 velocity 120.0000",
+        },
+        {
+            framework = "two dynamic equal masses, A all, B none: a 92.0969 velocity -19.5313 b 130.0000 velocity 0.0000",
+            backport = "two dynamic equal masses, A all, B none: a 91.6670 velocity -20.0000 b 130.0000 velocity 0.0000",
+        },
+        {
+            framework = "two dynamic B heavier, A none, B all: a 201.6666 velocity 100.0000 b 248.5373 velocity 116.7327",
+            backport = "two dynamic B heavier, A none, B all: a 201.6664 velocity 100.0000 b 251.9999 velocity 120.0000",
+        },
     }
-    local function not_matched(line)
-        for _, label in ipairs(NOT_MATCHED) do
-            if string.sub(line, 1, #label + 1) == label .. ":" then
-                return true
+    local function one_sided_index(line)
+        for position, entry in ipairs(ONE_SIDED_IMPACTS) do
+            if same_line(line, entry.framework) then
+                return position
             end
         end
-        return false
+        return nil
     end
-    local skipped = 0
+    local matched = {}
     for index, line in ipairs(oracle) do
-        if not_matched(line) then
-            skipped = skipped + 1
+        local position = one_sided_index(line)
+        if position then
+            matched[position] = true
+            if not same_line(backport[index] or "", ONE_SIDED_IMPACTS[position].backport) then
+                table.insert(differing, string.format("line %d (one-sided impact, model value)\n    expected: %s\n    backport: %s", index, ONE_SIDED_IMPACTS[position].backport, tostring(backport[index])))
+            end
         elseif string.sub(line, 1, 8) == "texture " then
             if not texture_same(line, backport[index]) then
                 table.insert(differing, string.format("line %d\n    macOS:    %s\n    backport: %s", index, line, tostring(backport[index])))
@@ -151,7 +164,7 @@ function main()
         end
     end
     assert(#backport == #oracle and #differing == 0, "the physics lines differ from the SpriteKit framework:\n  " .. table.concat(differing, "\n  "))
-    assert(skipped == #NOT_MATCHED, string.format("%d lines are listed as not matched, %d were found", #NOT_MATCHED, skipped))
+    assert(matched[1] and matched[2] and matched[3], "a one-sided impact line of the framework no longer matches its recorded value")
 
     os.tryrm(work)
     print(string.format("SPRITEKIT_PHYSICS_TEST passed (%d lines agree with the SpriteKit framework)", #oracle))
