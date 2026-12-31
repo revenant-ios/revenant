@@ -14,8 +14,8 @@ _HostRootView (0,0,320,300)
         UIView (0,0,120,30)
           UILabel (71,9,49,21) "corner"
       UIView (0,170,300,60)
-        UITableView (0,0,300,60) table sections=[-:1]
-          UITableViewCell (0,0,300,44)
+        ListTable (0,0,300,60) table sections=[-:1]
+          ListCell (0,0,300,44)
             UITableViewCellContentView (0,0,266,43)
               UIView (10,0,246,43)
                 UILabel (0,11,246,21) "Inbox"
@@ -28,4 +28,4 @@ _HostRootView (0,0,320,300)
           UIImageView (0,0,8,31)
           UIImageView (8,0,284,31)
           UIImageView (292,0,8,31)
-        UITextFieldLabel (7,2,286,21) "Search"
+        UITextFieldLabel (7,5,286,21) "Search"
