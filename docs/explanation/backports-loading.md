@@ -15,7 +15,8 @@ How a symbol that iOS 6 lacks resolves to a backports library, and how one `.deb
   one runtime subclass of the proxy named `X`, so the public name exists on iOS 6; the binary still binds through the proxy
   symbol. `+load` runs after the proxy's superclass is realized, so the registration is not made from the image's constructor.
   One class carries the name X, and `RevenantX` is never registered twice.
-- **Order of the set-up.** A library sets itself up in three phases (`frameworks/Backports/src/setup.h`, `setup.c`): `load`, then
+- **Order of the set-up.** First the generated `define` entry fills the library's copies of the system's constants, so no other
+  entry reads an empty one. Then a library sets itself up in three phases (`frameworks/Backports/src/setup.h`, `setup.c`): `load`, then
   `attach`, then `start`. A `load` entry sees the system as it is, so `instancesRespondToSelector:` answers for the system alone,
   and the entry wraps a system method only where the system lacks the feature. `attach` then adds the categories, after which the
   same question answers for the library too. A `start` entry uses what `attach` added. An ordinary library runs the phases from

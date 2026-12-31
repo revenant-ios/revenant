@@ -109,7 +109,7 @@
     if (self) {
         _revenantIdentifier = [[coder decodeObjectOfClass:[NSString class] forKey:@"identifier"] copy];
         _revenantLabel = [[coder decodeObjectOfClass:[NSString class] forKey:@"label"] copy];
-        _revenantValue = [coder decodeObjectForKey:@"value"];
+        _revenantValue = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSString class], [NSDateComponents class], [CNPhoneNumber class], [CNPostalAddress class], [CNSocialProfile class], [CNInstantMessageAddress class], [CNContactRelation class], nil] forKey:@"value"];
         _revenantAddressBookIdentifier = [coder decodeIntForKey:@"addressBookIdentifier"];
     }
     return self;

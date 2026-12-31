@@ -240,7 +240,7 @@
         _subscriptionOwnerUserRecordID = [coder decodeObjectOfClass:[CKRecordID class] forKey:@"subscriptionOwnerUserRecordID"];
         _alertBody = [[coder decodeObjectOfClass:[NSString class] forKey:@"alertBody"] copy];
         _alertLocalizationKey = [[coder decodeObjectOfClass:[NSString class] forKey:@"alertLocalizationKey"] copy];
-        _alertLocalizationArgs = [[coder decodeObjectOfClass:[NSArray class] forKey:@"alertLocalizationArgs"] copy];
+        _alertLocalizationArgs = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"alertLocalizationArgs"] copy];
         _alertActionLocalizationKey = [[coder decodeObjectOfClass:[NSString class] forKey:@"alertActionLocalizationKey"] copy];
         _alertLaunchImage = [[coder decodeObjectOfClass:[NSString class] forKey:@"alertLaunchImage"] copy];
         _badge = [[coder decodeObjectOfClass:[NSNumber class] forKey:@"badge"] copy];
@@ -248,10 +248,10 @@
         _category = [[coder decodeObjectOfClass:[NSString class] forKey:@"category"] copy];
         _title = [[coder decodeObjectOfClass:[NSString class] forKey:@"title"] copy];
         _titleLocalizationKey = [[coder decodeObjectOfClass:[NSString class] forKey:@"titleLocalizationKey"] copy];
-        _titleLocalizationArgs = [[coder decodeObjectOfClass:[NSArray class] forKey:@"titleLocalizationArgs"] copy];
+        _titleLocalizationArgs = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"titleLocalizationArgs"] copy];
         _subtitle = [[coder decodeObjectOfClass:[NSString class] forKey:@"subtitle"] copy];
         _subtitleLocalizationKey = [[coder decodeObjectOfClass:[NSString class] forKey:@"subtitleLocalizationKey"] copy];
-        _subtitleLocalizationArgs = [[coder decodeObjectOfClass:[NSArray class] forKey:@"subtitleLocalizationArgs"] copy];
+        _subtitleLocalizationArgs = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"subtitleLocalizationArgs"] copy];
         _isPruned = [coder decodeBoolForKey:@"isPruned"];
     }
     return self;

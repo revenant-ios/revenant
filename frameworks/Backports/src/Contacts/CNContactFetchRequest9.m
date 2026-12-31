@@ -51,7 +51,7 @@
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    self = [self initWithKeysToFetch:[coder decodeObjectOfClass:[NSArray class] forKey:@"keysToFetch"]];
+    self = [self initWithKeysToFetch:[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], [RevenantContactsKeyDescriptor class], nil] forKey:@"keysToFetch"]];
     if (self) {
         _revenantPredicate = [coder decodeObjectOfClass:[NSPredicate class] forKey:@"predicate"];
         _revenantMutableObjects = [coder decodeBoolForKey:@"mutableObjects"];

@@ -27,7 +27,7 @@
 {
     self = [super init];
     if (self)
-        _keys = [[coder decodeObjectOfClass:[NSArray class] forKey:@"keys"] copy];
+        _keys = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"keys"] copy];
     return self;
 }
 
