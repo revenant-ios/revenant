@@ -320,7 +320,7 @@ if is_plat("iphoneos") and not SELECTED then
 else
     backports_tests("backports", {alias_protocols = "alias_protocols_test.lua", forwarders = "forwarders_test.lua", libsystem = "libsystem_test.lua",
                                   libsystem_at = "libsystem_at_test.lua", libsystem_dispatch = "libsystem_dispatch_test.lua",
-                                  libsystem_unfair = "libsystem_unfair_test.lua", foundation_base64 = "foundation_base64_test.lua",
+                                  libsystem_unfair = "libsystem_unfair_test.lua", foundation_base64 = "foundation_base64_test.lua", foundation_url_resource_values = "foundation_url_resource_values_test.lua",
                                   uti = "uti_test.lua", naturallanguage = "nl_test.lua",
                                   naturallanguageoverlay = "natural_language_overlay_test.lua", usernotifications = "user_notifications_test.lua",
                                   network = "network_test.lua", networkconnection = "network_connection_test.lua",
@@ -456,6 +456,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_packages("emulator-guest", "emulator", "swiftshader")
         add_tests("foundation_url_components")
         add_tests("foundation_url_resource_values")
+        add_tests("foundation_url_local_keys")
         add_tests("accessibility_custom_actions")
         add_tests("foundation_file_handle")
         add_tests("loader_class_backport")
