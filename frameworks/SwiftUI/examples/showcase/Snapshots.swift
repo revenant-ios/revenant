@@ -276,6 +276,31 @@ struct PickersCase: View {
     }
 }
 
+struct NewerControlsCase: View {
+    @State var tint = Color(red: 0.8, green: 0.3, blue: 0.2)
+    @State var open = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            GroupBox("Storage") {
+                HStack(spacing: 14) {
+                    Gauge(value: 0.7) { Text("GB") } currentValueLabel: { Text("70") }.gaugeStyle(.accessoryCircular)
+                    Gauge(value: 0.4) { Text("Music") }
+                }
+            }
+            DisclosureGroup("Details", isExpanded: $open) { Text("Shown when open").font(.footnote).foregroundColor(.gray) }
+            HStack(spacing: 8) {
+                Toggle("On", isOn: .constant(true)).toggleStyle(.button)
+                Toggle("Off", isOn: .constant(false)).toggleStyle(.button)
+                Button("Plain") {}.buttonStyle(.bordered)
+                Button("Go") {}.buttonStyle(.borderedProminent)
+            }
+            ColorPicker("Colour", selection: $tint)
+            Menu("Menu") { Button("One") {} }
+        }
+        .padding(10)
+    }
+}
+
 struct ProgressCase: View {
     var body: some View {
         VStack(spacing: 12) {
@@ -414,7 +439,33 @@ func driveInput(_ probe: _Probe, _ model: InputModel) {
     }
 }
 
+final class BarModel: ObservableObject {
+    @Published var hidden = false
+    @Published var sheet = false
+}
+
+struct StatusBarCase: View {
+    @ObservedObject var model: BarModel
+    var body: some View {
+        NavigationView {
+            List(1..<20, id: \.self) { Text("Row \($0)") }
+                .listStyle(.plain)
+                .navigationTitle(model.hidden ? "Hidden" : "Shown")
+        }
+        .statusBarHidden(model.hidden)
+        .sheet(isPresented: $model.sheet) {
+            NavigationView {
+                List(1..<20, id: \.self) { Text("Sheet row \($0)") }
+                    .navigationTitle("Sheet")
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { model.sheet = false } } }
+            }
+        }
+    }
+}
+
 func snapshotCases() -> [SnapshotCase] {
+    let bars = BarModel()
+    func settle(_ probe: _Probe) { probe.flush(); RunLoop.main.run(until: Date(timeIntervalSinceNow: 1)); probe.flush() }
     let inputs = InputModel()
     let stackModel = StackModel()
     let model = SnapshotModel()
@@ -430,6 +481,12 @@ func snapshotCases() -> [SnapshotCase] {
         SnapshotCase(name: "navigation", width: 320, height: 300, view: NavigationCase(), inWindow: true),
         SnapshotCase(name: "toolbar", width: 320, height: 300, view: ToolbarCase(), inWindow: true,
                      action: pressBarItems, note: { "taps \(toolbarLog.taps.sorted())" }),
+        SnapshotCase(name: "status-bar-hidden", width: 320, height: 460, view: StatusBarCase(model: bars), inWindow: true,
+                     action: { bars.hidden = true; settle($0) }),
+        SnapshotCase(name: "status-bar-back", width: 320, height: 460, view: StatusBarCase(model: bars), inWindow: true,
+                     action: { bars.hidden = true; settle($0); bars.hidden = false; settle($0) }),
+        SnapshotCase(name: "status-bar-sheet", width: 320, height: 460, view: StatusBarCase(model: bars), inWindow: true,
+                     action: { bars.sheet = true; settle($0) }),
         SnapshotCase(name: "destination", width: 320, height: 200, view: DestinationCase(), inWindow: true),
         SnapshotCase(name: "app-settings", width: 320, height: 640, view: SettingsView(), inWindow: true),
         SnapshotCase(name: "app-inbox", width: 320, height: 480, view: Inbox(), inWindow: true,
@@ -467,6 +524,7 @@ func snapshotCases() -> [SnapshotCase] {
         SnapshotCase(name: "split", width: 320, height: 300, view: SplitCase(), inWindow: true, action: { $0.selectRow(1) }),
         SnapshotCase(name: "pickers", width: 320, height: 300, view: PickersCase(), inWindow: true),
         SnapshotCase(name: "progress", width: 320, height: 200, view: ProgressCase()),
+        SnapshotCase(name: "newer-controls", width: 320, height: 460, view: NewerControlsCase()),
         SnapshotCase(name: "calendar", width: 320, height: 300, view: CalendarCase()),
         SnapshotCase(name: "date-picker-styles", width: 320, height: 780, view: DatePickerStyleCase()),
         SnapshotCase(name: "suggestions", width: 320, height: 300, view: SuggestionsCase(model: suggesting), inWindow: true,

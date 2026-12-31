@@ -9,17 +9,6 @@ struct Post: Identifiable {
     var comments: [String] = []
 }
 
-struct Avatar: View {
-    let name: String
-    var body: some View {
-        Text(String(name.prefix(1)))
-            .font(.headline)
-            .foregroundColor(.white)
-            .frame(width: 40, height: 40)
-            .background(Circle().fill(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing)))
-    }
-}
-
 struct PostRow: View {
     @Binding var post: Post
     @State private var showComments = false
@@ -27,7 +16,7 @@ struct PostRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Avatar(name: post.author)
+                Photo(name: post.author)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(post.author).font(.headline)
                     Text("2h ago").font(.caption).foregroundColor(.secondary)
@@ -36,7 +25,7 @@ struct PostRow: View {
                 Menu {
                     Button("Share") {}
                     Button("Report", role: .destructive) {}
-                } label: { Image(systemName: "ellipsis").padding(8) }
+                } label: { Image(systemName: "chevron.down").foregroundColor(Color(white: 0.6)).padding(8) }
             }
             Text(post.text).font(.body).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 24) {
@@ -75,14 +64,15 @@ struct StoriesBar: View {
             LazyHStack(spacing: 14) {
                 ForEach(names, id: \.self) { name in
                     VStack {
-                        Avatar(name: name).overlay(Circle().stroke(Color.orange, lineWidth: 2).padding(-3))
+                        Photo(name: name)
                         Text(name).font(.caption)
                     }
                 }
             }
             .padding(.horizontal)
         }
-        .frame(height: 74)
+        .frame(height: 78)
+        .background(LinearGradient(colors: [Color(white: 0.97), Color(white: 0.87)], startPoint: .top, endPoint: .bottom))
     }
 }
 

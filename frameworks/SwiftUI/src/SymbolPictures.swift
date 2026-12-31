@@ -42,7 +42,7 @@ enum SymbolPictures {
     static func picture(named name: String, points: CGFloat, bold: Bool, color: UIColor) -> UIImage? {
         let key = SymbolKey(name: name, points: points, bold: bold, color: color)
         if let known = drawn.object(forKey: key) { return known }
-        guard let shape = SymbolGlyphs.image(named: name, points: points, bold: bold) ?? SymbolGlyphs.placeholder(points: points) else { return nil }
+        guard let shape = SymbolArtwork.inContent(name, points: points) ?? SymbolGlyphs.image(named: name, points: points, bold: bold) ?? SymbolGlyphs.placeholder(points: points) else { return nil }
         let picture = templated(shape, color)
         drawn.setObject(picture, forKey: key)
         return picture

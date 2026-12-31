@@ -12,13 +12,9 @@ struct ContactDetail: View {
     var body: some View {
         Form {
             Section {
-                HStack {
-                    Spacer()
-                    VStack(spacing: 8) {
-                        Image(systemName: "person.fill").font(.system(size: 44)).foregroundColor(.white)
-                            .frame(width: 84, height: 84).background(Circle().fill(Color.gray))
-                        Text(contact.name).font(.title2).bold()
-                    }
+                HStack(spacing: 14) {
+                    Photo(name: contact.name, side: 66)
+                    Text(contact.name).font(.system(size: 18, weight: .bold)).shadow(color: .white, radius: 0, x: 0, y: 1)
                     Spacer()
                 }
                 .listRowBackground(Color.clear)

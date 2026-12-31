@@ -1,10 +1,6 @@
 import UIKit
 import CoreGraphics
 
-func statusBarHeight() -> CGFloat {
-    UIScreen.main.scale > 1 ? 40 : 20
-}
-
 struct ContainerFrameModifier: NodeModifier {
     let axes: Axis.Set
     let alignment: Alignment
@@ -92,15 +88,10 @@ extension View {
         safeAreaPadding(.all, length)
     }
     public func safeAreaPadding(_ insets: EdgeInsets) -> some View {
-        padding(EdgeInsets(top: insets.top + statusBarHeight(), leading: insets.leading,
-                           bottom: insets.bottom, trailing: insets.trailing))
+        padding(insets)
     }
     public func safeAreaPadding(_ edges: Edge.Set = .all, _ length: CGFloat?) -> some View {
-        let bar = statusBarHeight()
-        return padding(EdgeInsets(top: edges.contains(.top) ? length ?? bar : 0,
-                                  leading: edges.contains(.leading) ? length ?? 0 : 0,
-                                  bottom: edges.contains(.bottom) ? length ?? bar : 0,
-                                  trailing: edges.contains(.trailing) ? length ?? 0 : 0))
+        padding(edges, length)
     }
     public func containerRelativeFrame(_ axes: Axis.Set, alignment: Alignment = .center) -> some View {
         _ModifiedView(content: self, modifier: ContainerFrameModifier(axes: axes, alignment: alignment, count: nil,

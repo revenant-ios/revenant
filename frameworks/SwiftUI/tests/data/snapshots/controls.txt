@@ -25,7 +25,7 @@ _HostRootView (0,0,320,220)
           UIImageView (0,0,8,31)
           UIImageView (8,0,280,31)
           UIImageView (288,0,8,31)
-        UITextFieldLabel (7,2,282,21) "typed text"
+        UITextFieldLabel (7,5,282,21) "typed text"
       UIView (0,132,296,1)
       UIView (0,143,296,20)
         UIView (0,0,40,20)
