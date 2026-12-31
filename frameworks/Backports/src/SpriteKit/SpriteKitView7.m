@@ -1,5 +1,6 @@
 #if TARGET_OS_IPHONE
 #import "RevenantSpriteKit.h"
+#import "RevenantSKActions.h"
 #import <SpriteKit/SpriteKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <OpenGLES/EAGL.h>
@@ -141,6 +142,7 @@
     if ([scene respondsToSelector:@selector(delegate)] && [scene.delegate respondsToSelector:@selector(update:forScene:)]) {
         [scene.delegate update:time forScene:scene];
     }
+    RevenantSKStepActions(scene, time);
     [scene didEvaluateActions];
     if ([scene respondsToSelector:@selector(delegate)] && [scene.delegate respondsToSelector:@selector(didEvaluateActionsForScene:)]) {
         [scene.delegate didEvaluateActionsForScene:scene];
