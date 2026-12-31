@@ -162,6 +162,7 @@ typedef struct {
 - (CVOpenGLESTextureRef)revenantOpenGLESTexture;
 - (instancetype)initScreenWithFramebuffer:(GLuint)framebuffer width:(NSUInteger)width height:(NSUInteger)height pixelFormat:(MTLPixelFormat)format;
 - (GLuint)renderTarget;
+- (BOOL)revenantMarkDrawn;
 @property (nonatomic, readonly) int attachmentKind;
 @property (nonatomic, readonly) GLuint renderbuffer;
 @property (nonatomic) GLuint checkedDepth;

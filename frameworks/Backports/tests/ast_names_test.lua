@@ -27,7 +27,18 @@ local HEADER = table.concat({
     ""
 }, "\n")
 
-local function blocks_of(lines)
+local MACRO_DUMP = {
+    "|-VarDecl 0x1 </sdk/UIUtilities.h:13:32, /sdk/UIKit.h:31:42> col:42 UIFirst 'NSString *const __strong' extern",
+    "| `-VisibilityAttr 0x2 </sdk/UIUtilities.h:13:54, col:75> Default",
+    "|-VarDecl 0x3 </sdk/UIUtilities.h:13:32, /sdk/UIKit.h:32:42> col:42 UISecond 'NSString *const __strong' extern",
+    "|-FunctionDecl 0x4 <line:33:1, col:40> col:6 UIThird 'void (void)' extern",
+    "|-FunctionDecl 0x5 </sdk/UIUtilities.h:13:32, line:14:9> /sdk/UIKit.h:34:6 UIFourth 'void (void)' extern",
+    "|-FunctionDecl 0x6 <line:35:1, col:40> col:6 UIFifth 'void (struct (unnamed at /sdk/Other.h:1:2))' extern",
+    "|-FunctionDecl 0x7 </sdk/UIUtilities.h:13:32, /sdk/UIKit.h:36:20> <scratch space>:26:1 UIPasted 'void (void)' extern",
+    "`-ObjCInterfaceDecl 0x8 <line:37:1, line:39:2> line:37:12 UISixth",
+}
+
+local function blocks_of(lines, wanted)
     local found = {}
     local index = 0
     local handle = {lines = function ()
@@ -38,7 +49,7 @@ local function blocks_of(lines)
     end}
     ast.scan(handle, function (top)
         table.insert(found, top)
-    end)
+    end, wanted)
     return found
 end
 
@@ -59,6 +70,14 @@ function main()
     assert(names(ast.children_of(enum, "EnumConstantDecl")) == expected, "enumerators named " .. names(ast.children_of(enum, "EnumConstantDecl")) .. ", expected " .. expected)
     assert(ast.ios_intro(ast.children_of(enum, "EnumConstantDecl")[2]) == 8000, "the intro of the enumerator that ends in a built-in macro is lost")
     assert(blocks[2].kind == "VarDecl" and blocks[2].name == "PHCeiling" and blocks[2].flags.extern, "the extern constant that ends in a built-in macro is " .. tostring(blocks[2].name))
+
+    for _, wanted in ipairs({false, function (file) return file == "/sdk/UIKit.h" end}) do
+        local declared = blocks_of(MACRO_DUMP, wanted or nil)
+        assert(names(declared) == "UIFirst,UISecond,UIThird,UIFourth,UIFifth,UIPasted,UISixth", "declarations that begin in another header's macro are lost, found " .. names(declared))
+        for _, declaration in ipairs(declared) do
+            assert(declaration.file == "/sdk/UIKit.h", declaration.name .. " is declared in /sdk/UIKit.h, the scan says " .. tostring(declaration.file))
+        end
+    end
 
     local original = os.getenv("REVENANT_CACHE")
     local base = workspace.fresh("ast-names-test")

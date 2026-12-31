@@ -89,7 +89,7 @@
 {
     self = [self init];
     if (self) {
-        NSDictionary *fields = [coder decodeObjectOfClass:[NSDictionary class] forKey:@"fields"];
+        NSDictionary *fields = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSString class], nil] forKey:@"fields"];
         _revenantFields = [NSMutableDictionary dictionaryWithDictionary:fields ?: @{}];
     }
     return self;

@@ -12,6 +12,8 @@ enum { IMAGE_INITIALIZED = 50 };
 
 extern const setup_t attach_first[] __asm("section$start$__DATA$__rv_attach");
 extern const setup_t attach_last[] __asm("section$end$__DATA$__rv_attach");
+extern const setup_t define_first[] __asm("section$start$__DATA$__rv_define");
+extern const setup_t define_last[] __asm("section$end$__DATA$__rv_define");
 extern const setup_t load_first[] __asm("section$start$__DATA$__rv_load");
 extern const setup_t load_last[] __asm("section$end$__DATA$__rv_load");
 extern const setup_t start_first[] __asm("section$start$__DATA$__rv_start");
@@ -39,11 +41,13 @@ static const char *framework_started(uint32_t state, uint32_t count, const struc
 }
 
 __attribute__((constructor)) static void revenant_backports_setup(void) {
+    run(define_first, define_last);
     register_handler_t add = (register_handler_t)dlsym(RTLD_DEFAULT, "dyld_register_image_state_change_handler");
     add(IMAGE_INITIALIZED, false, framework_started);
 }
 #else
 __attribute__((constructor)) static void revenant_backports_setup(void) {
+    run(define_first, define_last);
     set_up();
 }
 #endif

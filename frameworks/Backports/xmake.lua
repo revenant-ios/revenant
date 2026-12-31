@@ -289,6 +289,26 @@ if is_plat("iphoneos") and not SELECTED then
         add_syslinks("objc")
     target_end()
 
+    target("SpriteKitActionsBenchmark")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/actions_benchmark.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/SpriteKit/actions-benchmark-Info.plist")
+    target_end()
+
+    target("SpriteKitConstraintsDisplayLink")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/constraints_displaylink.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/SpriteKit/constraints-displaylink-Info.plist")
+    target_end()
+
     backports_tests("backports_uikit", {uikit = "uikit_test.lua"})
     backports_tests("backports_avfoundation", {avfoundation = "avfoundation_test.lua"})
     backports_tests("backports_aliases", {alias_metaclass = "alias_metaclass_arm64_test.lua"})
@@ -320,7 +340,7 @@ else
                                   library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
                                   facts_folder = "facts_folder_test.lua", missing_report = "missing_report_test.lua",
                                   constant_values = "constant_values_test.lua", data_classes = "data_classes_test.lua",
-                                  photos_adjustment = "photos_adjustment_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua", networkextension_vpn = "networkextension_vpn_test.lua", spritekit_values = "spritekit_values_test.lua", spritekit_constraints = "spritekit_constraints_test.lua", secure_collections = "secure_collections_test.lua", multipeer_peer = "multipeerconnectivity_peer_test.lua",
+                                  photos_adjustment = "photos_adjustment_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua", networkextension_vpn = "networkextension_vpn_test.lua", spritekit_values = "spritekit_values_test.lua", spritekit_constraints = "spritekit_constraints_test.lua", secure_collections = "secure_collections_test.lua", spritekit_actions = "spritekit_actions_test.lua", spritekit_actions_more = "spritekit_actions_more_test.lua", spritekit_actions_variants = "spritekit_actions_variants_test.lua", multipeer_peer = "multipeerconnectivity_peer_test.lua",
                                   photos_content_editing_output = "photos_content_editing_output_test.lua"})
 end
 
@@ -338,7 +358,7 @@ option("backports_libs", {type = "string", default = "", showmenu = true,
 
 local RUNTIME = path.absolute(path.join(os.scriptdir(), "tests", "runtime"))
 local RUNTIME_LIBS = get_config("backports_libs")
-local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports"}
+local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports", "ContactsBackports", "CoreMLBackports", "HealthKitBackports"}
 local RUNTIME_LINKS = table.join(RUNTIME_DIRECT, {"CoreFoundationBackports", "CoreGraphicsBackports", "GraphicsBackports"})
 
 if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
@@ -460,6 +480,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("coretext_fallback_cascade")
         add_tests("coregraphics_image_type")
         add_tests("metal_buffer_texture")
+        add_tests("metal_narrow_textures")
         add_tests("backport_impl_video_toolbox")
         add_tests("backport_impl_video_toolbox_h264")
         add_tests("coretext_baseline_offset")
@@ -478,6 +499,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("protocol_uimutabletraits")
         add_tests("trait_style_default")
         add_tests("protocol_ck_key_value_setting")
+        add_tests("secure_collections")
         on_test(function (target, opt)
             local case = path.filename(opt.name)
             local failures = import("driver", {rootdir = RUNTIME, anonymous = true}).failures(case, target)

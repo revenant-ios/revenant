@@ -358,8 +358,8 @@
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    NSArray<NSNumber *> *shape = [coder decodeObjectOfClass:[NSArray class] forKey:@"shape"];
-    NSArray<NSNumber *> *strides = [coder decodeObjectOfClass:[NSArray class] forKey:@"strides"];
+    NSArray<NSNumber *> *shape = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSNumber class], nil] forKey:@"shape"];
+    NSArray<NSNumber *> *strides = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSNumber class], nil] forKey:@"strides"];
     NSNumber *type = [coder decodeObjectOfClass:[NSNumber class] forKey:@"dataType"];
     NSData *bytes = [coder decodeObjectOfClass:[NSData class] forKey:@"data"];
     self = [self initWithShape:shape dataType:(MLMultiArrayDataType)type.unsignedIntegerValue error:NULL];
