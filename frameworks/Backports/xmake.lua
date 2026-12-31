@@ -289,6 +289,26 @@ if is_plat("iphoneos") and not SELECTED then
         add_syslinks("objc")
     target_end()
 
+    target("SpriteKitActionsBenchmark")
+        set_kind("binary")
+        set_default(false)
+        add_rules("revenant::daemon")
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/actions_benchmark.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+    target_end()
+
+    target("SpriteKitConstraintsDisplayLink")
+        set_kind("binary")
+        set_default(false)
+        add_rules("revenant::daemon")
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/constraints_displaylink.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+    target_end()
+
     backports_tests("backports_uikit", {uikit = "uikit_test.lua"})
     backports_tests("backports_avfoundation", {avfoundation = "avfoundation_test.lua"})
     backports_tests("backports_aliases", {alias_metaclass = "alias_metaclass_arm64_test.lua"})
@@ -320,7 +340,7 @@ else
                                   library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
                                   facts_folder = "facts_folder_test.lua", missing_report = "missing_report_test.lua",
                                   constant_values = "constant_values_test.lua", data_classes = "data_classes_test.lua",
-                                  photos_adjustment = "photos_adjustment_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua", networkextension_vpn = "networkextension_vpn_test.lua", spritekit_values = "spritekit_values_test.lua", spritekit_constraints = "spritekit_constraints_test.lua", secure_collections = "secure_collections_test.lua", multipeer_peer = "multipeerconnectivity_peer_test.lua",
+                                  photos_adjustment = "photos_adjustment_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua", networkextension_vpn = "networkextension_vpn_test.lua", spritekit_values = "spritekit_values_test.lua", spritekit_constraints = "spritekit_constraints_test.lua", secure_collections = "secure_collections_test.lua", spritekit_actions = "spritekit_actions_test.lua", multipeer_peer = "multipeerconnectivity_peer_test.lua",
                                   photos_content_editing_output = "photos_content_editing_output_test.lua"})
 end
 
