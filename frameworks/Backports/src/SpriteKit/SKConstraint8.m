@@ -20,6 +20,45 @@ typedef NS_ENUM(NSInteger, RevenantConstraintKind) {
     RevenantConstraintKindOrientToPointInNode,
 };
 
+static CGAffineTransform revenant_local_transform(SKNode *node)
+{
+    CGAffineTransform scale = CGAffineTransformMakeScale(node.xScale, node.yScale);
+    CGAffineTransform rotation = CGAffineTransformMakeRotation(node.zRotation);
+    CGAffineTransform place = CGAffineTransformMakeTranslation(node.position.x, node.position.y);
+    return CGAffineTransformConcat(CGAffineTransformConcat(scale, rotation), place);
+}
+
+static CGAffineTransform revenant_absolute_transform(SKNode *node)
+{
+    CGAffineTransform transform = CGAffineTransformIdentity;
+    for (SKNode *current = node; current != nil; current = current.parent) {
+        transform = CGAffineTransformConcat(transform, revenant_local_transform(current));
+    }
+    return transform;
+}
+
+static CGFloat revenant_clamp_value(CGFloat value, SKRange *range)
+{
+    if (value < range.lowerLimit) {
+        return range.lowerLimit;
+    }
+    if (value > range.upperLimit) {
+        return range.upperLimit;
+    }
+    return value;
+}
+
+static CGFloat revenant_orientation_angle(CGFloat angle)
+{
+    while (angle < -M_PI_2) {
+        angle += M_PI * 2;
+    }
+    while (angle >= M_PI * 3 / 2) {
+        angle -= M_PI * 2;
+    }
+    return angle;
+}
+
 @interface SKConstraint (RevenantDefinition)
 - (instancetype)initWithKind:(RevenantConstraintKind)kind ranges:(NSArray<SKRange *> *)ranges hasPoint:(BOOL)hasPoint point:(CGPoint)point node:(SKNode *)node;
 @end
@@ -153,6 +192,113 @@ typedef NS_ENUM(NSInteger, RevenantConstraintKind) {
     [coder encodeObject:_referenceNode forKey:@"referenceNode"];
 }
 
+- (void)revenant_applyToNode:(SKNode *)node
+{
+    if (!_enabled) {
+        return;
+    }
+    CGAffineTransform parentTransform = node.parent ? revenant_absolute_transform(node.parent) : CGAffineTransformIdentity;
+    CGAffineTransform inverseParent = CGAffineTransformInvert(parentTransform);
+    switch (_kind) {
+        case RevenantConstraintKindPositionX:
+        case RevenantConstraintKindPositionY:
+        case RevenantConstraintKindPositionXY: {
+            CGPoint position = node.position;
+            CGPoint clamped = position;
+            if (_referenceNode) {
+                CGAffineTransform referenceTransform = revenant_absolute_transform(_referenceNode);
+                CGPoint scene = CGPointApplyAffineTransform(position, parentTransform);
+                CGPoint local = CGPointApplyAffineTransform(scene, CGAffineTransformInvert(referenceTransform));
+                local = [self revenant_clampPoint:local];
+                scene = CGPointApplyAffineTransform(local, referenceTransform);
+                clamped = CGPointApplyAffineTransform(scene, inverseParent);
+            } else {
+                clamped = [self revenant_clampPoint:position];
+            }
+            node.position = clamped;
+            break;
+        }
+        case RevenantConstraintKindDistanceToNode:
+        case RevenantConstraintKindDistanceToPoint:
+        case RevenantConstraintKindDistanceToPointInNode: {
+            CGPoint target = [self revenant_targetInParent:inverseParent];
+            CGPoint position = node.position;
+            CGFloat distance = hypot(position.x - target.x, position.y - target.y);
+            if (distance > 0 && _ranges.count > 0) {
+                CGFloat limited = revenant_clamp_value(distance, _ranges[0]);
+                if (limited != distance) {
+                    CGFloat scale = limited / distance;
+                    node.position = CGPointMake(target.x + (position.x - target.x) * scale, target.y + (position.y - target.y) * scale);
+                }
+            }
+            break;
+        }
+        case RevenantConstraintKindZRotation:
+            if (_ranges.count > 0) {
+                node.zRotation = revenant_clamp_value(node.zRotation, _ranges[0]);
+            }
+            break;
+        case RevenantConstraintKindOrientToNode:
+        case RevenantConstraintKindOrientToPoint:
+        case RevenantConstraintKindOrientToPointInNode: {
+            if (_ranges.count == 0) {
+                break;
+            }
+            CGPoint target = [self revenant_targetInParent:inverseParent];
+            CGPoint position = node.position;
+            CGFloat angle = revenant_orientation_angle(atan2(target.y - position.y, target.x - position.x));
+            SKRange *offset = _ranges[0];
+            node.zRotation = revenant_clamp_value(node.zRotation, [SKRange rangeWithLowerLimit:angle + offset.lowerLimit upperLimit:angle + offset.upperLimit]);
+            break;
+        }
+    }
+}
+
+- (CGPoint)revenant_clampPoint:(CGPoint)point
+{
+    if (_kind == RevenantConstraintKindPositionX) {
+        point.x = revenant_clamp_value(point.x, _ranges[0]);
+    } else if (_kind == RevenantConstraintKindPositionY) {
+        point.y = revenant_clamp_value(point.y, _ranges[0]);
+    } else {
+        point.x = revenant_clamp_value(point.x, _ranges[0]);
+        point.y = revenant_clamp_value(point.y, _ranges[1]);
+    }
+    return point;
+}
+
+- (CGPoint)revenant_targetInParent:(CGAffineTransform)inverseParent
+{
+    switch (_kind) {
+        case RevenantConstraintKindDistanceToNode:
+        case RevenantConstraintKindOrientToNode: {
+            CGPoint origin = CGPointApplyAffineTransform(CGPointZero, revenant_absolute_transform(_targetNode));
+            return CGPointApplyAffineTransform(origin, inverseParent);
+        }
+        case RevenantConstraintKindDistanceToPointInNode:
+        case RevenantConstraintKindOrientToPointInNode: {
+            CGPoint scene = CGPointApplyAffineTransform(_point, revenant_absolute_transform(_targetNode));
+            return CGPointApplyAffineTransform(scene, inverseParent);
+        }
+        default:
+            return _point;
+    }
+}
+
 + (BOOL)supportsSecureCoding { return YES; }
+
+@end
+
+@implementation SKNode (RevenantConstraints)
+
+- (void)revenant_applyConstraintsInTree
+{
+    for (SKConstraint *constraint in self.constraints) {
+        [constraint revenant_applyToNode:self];
+    }
+    for (SKNode *child in self.children) {
+        [child revenant_applyConstraintsInTree];
+    }
+}
 
 @end

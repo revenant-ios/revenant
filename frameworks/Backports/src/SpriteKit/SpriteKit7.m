@@ -46,6 +46,17 @@ static CGAffineTransform RevenantSKParentTransform(SKNode *node)
     NSMutableDictionary *_userData;
     NSMutableArray *_children;
     __weak SKNode *_parent;
+    NSArray<SKConstraint *> *_constraints;
+}
+
+- (NSArray<SKConstraint *> *)constraints
+{
+    return _constraints;
+}
+
+- (void)setConstraints:(NSArray<SKConstraint *> *)constraints
+{
+    _constraints = [constraints copy];
 }
 
 + (instancetype)node
