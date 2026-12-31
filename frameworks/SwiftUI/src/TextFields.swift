@@ -222,11 +222,11 @@ final class TextFieldNode: LayoutNode {
     var onCommit: (() -> Void)?
     var onEditingChanged: ((Bool) -> Void)?
     var installed = false
+    var ownBorder: UITextField.BorderStyle?
     var field: UITextField { uiView as! UITextField }
 
     init(secure: Bool = false) {
         let f = UITextField()
-        f.borderStyle = .roundedRect
         f.isSecureTextEntry = secure
         super.init(view: f)
         f.addTarget(target, action: #selector(ControlTarget.changed(_:)), for: .editingChanged)
@@ -247,6 +247,8 @@ final class TextFieldNode: LayoutNode {
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         guard let t = view as? TextFieldLike else { return }
+        let border: UITextField.BorderStyle = env.list?.grouped == true ? .none : .roundedRect
+        if ownBorder != border { ownBorder = border; field.borderStyle = border }
         model = t.fieldModel
         onCommit = t.fieldCommit
         onEditingChanged = t.fieldEditingChanged

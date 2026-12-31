@@ -5,13 +5,13 @@ struct Card<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
+            Text(title).font(.headline).foregroundColor(.ink).shadow(color: .white, radius: 0, x: 0, y: 1)
             content
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.96)))
-        .shadow(color: .black.opacity(0.1), radius: 4, x: 0, y: 2)
+        .background(RoundedRectangle(cornerRadius: 10).fill(LinearGradient(colors: [.white, Color(white: 0.92)], startPoint: .top, endPoint: .bottom)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(white: 0.62), lineWidth: 1))
     }
 }
 
@@ -46,10 +46,10 @@ struct DashboardView: View {
                     Card(title: "Tiles") {
                         LazyVGrid(columns: columns, spacing: 12) {
                             ForEach(0..<8) { index in
-                                RoundedRectangle(cornerRadius: 8)
-                                    .fill(Color(hue: Double(index) / 8, saturation: 0.6, brightness: 0.9))
+                                Glossy(shape: RoundedRectangle(cornerRadius: 12), top: Color(hue: Double(index) / 8, saturation: 0.6, brightness: 0.95),
+                                       bottom: Color(hue: Double(index) / 8, saturation: 0.8, brightness: 0.65))
                                     .aspectRatio(1, contentMode: .fit)
-                                    .overlay(Text("\(index)").foregroundColor(.white))
+                                    .overlay(Text("\(index)").font(.title2).bold().foregroundColor(.white).shadow(color: .black.opacity(0.5), radius: 0, x: 0, y: -1))
                             }
                         }
                     }
@@ -68,6 +68,7 @@ struct DashboardView: View {
                 }
                 .padding()
             }
+            .background(Color.paper)
             .tabItem { Label("Home", systemImage: "house") }
             .tag(0)
             Text("Other").tabItem { Label("Other", systemImage: "star") }.tag(1)

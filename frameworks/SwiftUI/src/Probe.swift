@@ -34,6 +34,7 @@ import CoreImage
         return total
     }
     public var hostView: UIView { host.view }
+    public var hostController: UIViewController { host }
     public static var measurements: (computed: Int, cached: Int) { (LayoutCounters.misses, LayoutCounters.hits) }
     public static var phaseSeconds: (render: Double, mount: Double, layout: Double) {
         (LayoutCounters.renderTime, LayoutCounters.mountTime, LayoutCounters.layoutTime)

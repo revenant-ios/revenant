@@ -43,12 +43,12 @@ public struct MultiDatePicker<Label: View>: View {
         let back: () -> Void = { shownMonth = calendar.date(byAdding: DateComponents(month: -1), to: shownMonth) ?? shownMonth }
         let forward: () -> Void = { shownMonth = calendar.date(byAdding: DateComponents(month: 1), to: shownMonth) ?? shownMonth }
         return AnyView(HStack {
-            Button("‹", action: back)
+            Button(action: back) { Image(systemName: "arrowtriangle.left.fill").padding(10) }
             Spacer()
-            Text(title).fixedSize()
+            Text(title).font(.headline).shadow(color: .white, radius: 0, x: 0, y: 1).fixedSize()
             Spacer()
-            Button("›", action: forward)
-        })
+            Button(action: forward) { Image(systemName: "arrowtriangle.right.fill").padding(10) }
+        }.foregroundColor(Color(red: 0.30, green: 0.34, blue: 0.42)))
     }
 
     func monthGrid(_ rows: [[Int?]], _ month: DateComponents, _ calendar: Calendar) -> AnyView {

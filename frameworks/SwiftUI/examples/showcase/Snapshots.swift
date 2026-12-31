@@ -414,7 +414,33 @@ func driveInput(_ probe: _Probe, _ model: InputModel) {
     }
 }
 
+final class BarModel: ObservableObject {
+    @Published var hidden = false
+    @Published var sheet = false
+}
+
+struct StatusBarCase: View {
+    @ObservedObject var model: BarModel
+    var body: some View {
+        NavigationView {
+            List(1..<20, id: \.self) { Text("Row \($0)") }
+                .listStyle(.plain)
+                .navigationTitle(model.hidden ? "Hidden" : "Shown")
+        }
+        .statusBarHidden(model.hidden)
+        .sheet(isPresented: $model.sheet) {
+            NavigationView {
+                List(1..<20, id: \.self) { Text("Sheet row \($0)") }
+                    .navigationTitle("Sheet")
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { model.sheet = false } } }
+            }
+        }
+    }
+}
+
 func snapshotCases() -> [SnapshotCase] {
+    let bars = BarModel()
+    func settle(_ probe: _Probe) { probe.flush(); RunLoop.main.run(until: Date(timeIntervalSinceNow: 1)); probe.flush() }
     let inputs = InputModel()
     let stackModel = StackModel()
     let model = SnapshotModel()
@@ -430,6 +456,12 @@ func snapshotCases() -> [SnapshotCase] {
         SnapshotCase(name: "navigation", width: 320, height: 300, view: NavigationCase(), inWindow: true),
         SnapshotCase(name: "toolbar", width: 320, height: 300, view: ToolbarCase(), inWindow: true,
                      action: pressBarItems, note: { "taps \(toolbarLog.taps.sorted())" }),
+        SnapshotCase(name: "status-bar-hidden", width: 320, height: 460, view: StatusBarCase(model: bars), inWindow: true,
+                     action: { bars.hidden = true; settle($0) }),
+        SnapshotCase(name: "status-bar-back", width: 320, height: 460, view: StatusBarCase(model: bars), inWindow: true,
+                     action: { bars.hidden = true; settle($0); bars.hidden = false; settle($0) }),
+        SnapshotCase(name: "status-bar-sheet", width: 320, height: 460, view: StatusBarCase(model: bars), inWindow: true,
+                     action: { bars.sheet = true; settle($0) }),
         SnapshotCase(name: "destination", width: 320, height: 200, view: DestinationCase(), inWindow: true),
         SnapshotCase(name: "app-settings", width: 320, height: 640, view: SettingsView(), inWindow: true),
         SnapshotCase(name: "app-inbox", width: 320, height: 480, view: Inbox(), inWindow: true,

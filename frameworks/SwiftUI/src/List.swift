@@ -475,9 +475,13 @@ final class ListNode: LayoutNode, PreparesRows {
         row.tag = rowTag(item, upTo: self)
     }
 
+    static let margin: CGFloat = 11
+    static let tightMargin: CGFloat = 6
+
     func height(of row: ListRow) -> CGFloat {
         let width = uiView.bounds.size.width - insetWidth
-        return max(env.defaultMinListRowHeight, row.sizeThatFits(ProposedSize(width: width, height: nil)).height + 22)
+        let content = row.sizeThatFits(ProposedSize(width: width, height: nil)).height
+        return content + 2 * ListNode.tightMargin <= env.defaultMinListRowHeight ? env.defaultMinListRowHeight : max(env.defaultMinListRowHeight, content + 2 * ListNode.margin)
     }
 
     func settleRows() {
