@@ -9,10 +9,15 @@ local SOURCES = {
     path.join(SPRITEKIT, "SKPhysicsActions8.m"),
     path.join(SPRITEKIT, "SKPhysicsScene8.m"),
 }
+local OUTLINE = path.join(SPRITEKIT, "SKPhysicsOutline8.cpp")
 local MAIN = path.join(TESTS, "SpriteKit", "physics_oracle_main.m")
 
 local function clang()
     return os.iorunv("xcrun", {"--sdk", "macosx", "--find", "clang"}):trim()
+end
+
+local function clangpp()
+    return os.iorunv("xcrun", {"--sdk", "macosx", "--find", "clang++"}):trim()
 end
 
 local function macos_sdk()
@@ -67,6 +72,42 @@ local function same_line(expected, actual)
     return true
 end
 
+local TEXTURE_AREA_TOLERANCE = 0.03
+local TEXTURE_POSITION_TOLERANCE = 2.0
+
+local function texture_same(expected, actual)
+    if actual == nil then
+        return false
+    end
+    local expected_words, actual_words = {}, {}
+    for word in string.gmatch(expected, "%S+") do table.insert(expected_words, word) end
+    for word in string.gmatch(actual, "%S+") do table.insert(actual_words, word) end
+    if #expected_words ~= #actual_words then
+        return false
+    end
+    local positions = string.find(expected, "dropped:", 1, true) ~= nil
+    for index, word in ipairs(expected_words) do
+        local a, b = tonumber(word), tonumber(actual_words[index])
+        if a and b then
+            local previous = expected_words[index - 1]
+            local tolerance
+            if previous == "area" or previous == "mass" then
+                tolerance = TEXTURE_AREA_TOLERANCE * math.abs(a)
+            elseif positions and (previous == "position" or previous == "x" or index > 1) then
+                tolerance = TEXTURE_POSITION_TOLERANCE
+            else
+                tolerance = TOLERANCE
+            end
+            if math.abs(a - b) > tolerance then
+                return false
+            end
+        elseif word ~= actual_words[index] then
+            return false
+        end
+    end
+    return true
+end
+
 function main()
     local box2d = os.getenv("REVENANT_BOX2D") or raise("REVENANT_BOX2D is unset; run this through xmake test")
     local work = workspace.fresh("spritekit-physics")
@@ -74,7 +115,10 @@ function main()
     local oracle = lines_of(run(build(work, "oracle_physics", {MAIN}, {})))
     assert(#oracle > 0, "the macOS physics lines printed nothing")
 
-    local sources = {MAIN}
+    local outline_object = path.join(work, "outline.o")
+    os.vrunv(clangpp(), {"-std=c++11", "-O1", "-isysroot", macos_sdk(), "-c", OUTLINE, "-o", outline_object})
+
+    local sources = {MAIN, outline_object}
     for _, source in ipairs(SOURCES) do
         table.insert(sources, source)
     end
@@ -98,6 +142,10 @@ function main()
     for index, line in ipairs(oracle) do
         if not_matched(line) then
             skipped = skipped + 1
+        elseif string.sub(line, 1, 8) == "texture " then
+            if not texture_same(line, backport[index]) then
+                table.insert(differing, string.format("line %d\n    macOS:    %s\n    backport: %s", index, line, tostring(backport[index])))
+            end
         elseif not same_line(line, backport[index]) then
             table.insert(differing, string.format("line %d\n    macOS:    %s\n    backport: %s", index, line, tostring(backport[index])))
         end

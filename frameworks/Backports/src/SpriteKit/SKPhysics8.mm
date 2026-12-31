@@ -27,6 +27,8 @@
 #import <deque>
 #import <vector>
 #import "RevenantSKPhysics.h"
+#import "RevenantSKOutline.h"
+#import <vector>
 
 #if !defined(REVENANT_HOST_BUILD)
 @protocol SKPhysicsContactDelegate <NSObject>
@@ -56,6 +58,8 @@ static const double REVENANT_SK_SUBSTEPS_PER_FRAME = 2.0;
 static const float32 REVENANT_SK_LINEAR_SLOP = 0.0045f;
 static const float32 REVENANT_SK_POLYGON_RADIUS = 2.0f * REVENANT_SK_LINEAR_SLOP;
 static const float32 REVENANT_SK_VELOCITY_THRESHOLD = 0.1f;
+static const double REVENANT_SK_OUTLINE_TOLERANCE = 1.0;
+static const double REVENANT_SK_MIN_PIECE_AREA = 0.01;
 static const int32 REVENANT_SK_VELOCITY_ITERATIONS = 8;
 static const int32 REVENANT_SK_POSITION_ITERATIONS = 3;
 
@@ -275,6 +279,7 @@ public:
 - (void)revenantBuildFixtures:(b2Body *)b2body record:(RevenantRecord *)record;
 - (void)revenantQueue:(RevenantPendingForce)force;
 - (BOOL)revenantMovable;
++ (instancetype)revenantPolygonWithPoints:(NSArray *)points;
 @end
 
 @interface SKPhysicsJoint ()
@@ -283,7 +288,6 @@ public:
 - (b2Joint *)revenantJoint;
 - (void)revenantSetJoint:(b2Joint *)joint;
 - (b2Joint *)revenantCreateWithBodyA:(b2Body *)bodyA bodyB:(b2Body *)bodyB;
-- (CGPoint)revenantAnchorA;
 @end
 
 @interface SKPhysicsContact ()
@@ -978,14 +982,18 @@ enum {
     return body;
 }
 
+static void revenant_collect_path_point(void *info, const CGPathElement *element)
+{
+    NSMutableArray *points = (__bridge NSMutableArray *)info;
+    if (element->type == kCGPathElementMoveToPoint || element->type == kCGPathElementAddLineToPoint) {
+        [points addObject:RevenantPointValue(element->points[0])];
+    }
+}
+
 + (NSArray *)revenantPointsOfPath:(CGPathRef)path
 {
     NSMutableArray *points = [[NSMutableArray alloc] init];
-    CGPathApplyWithBlock(path, ^(const CGPathElement *element) {
-        if (element->type == kCGPathElementMoveToPoint || element->type == kCGPathElementAddLineToPoint) {
-            [points addObject:RevenantPointValue(element->points[0])];
-        }
-    });
+    CGPathApply(path, (__bridge void *)points, revenant_collect_path_point);
     return points;
 }
 
@@ -1031,6 +1039,26 @@ enum {
                       RevenantPointValue(CGPointMake(CGRectGetMinX(rect), CGRectGetMaxY(rect)))];
     return body;
 }
+
++ (instancetype)revenantPolygonWithPoints:(NSArray *)points
+{
+    SKPhysicsBody *body = [[self alloc] init];
+    body->_shapeKind = RevenantShapePolygon;
+    body->_points = [points copy];
+    return body;
+}
+
+#if !defined(REVENANT_HOST_BUILD)
++ (SKPhysicsBody *)bodyWithTexture:(SKTexture *)texture size:(CGSize)size
+{
+    return [self bodyWithTexture:texture alphaThreshold:REVENANT_SK_DEFAULT_ALPHA_THRESHOLD size:size];
+}
+
++ (SKPhysicsBody *)bodyWithTexture:(SKTexture *)texture alphaThreshold:(float)alphaThreshold size:(CGSize)size
+{
+    return RevenantSKBodyWithCGImage(RevenantSKTextureImage(texture), alphaThreshold, size);
+}
+#endif
 
 + (instancetype)bodyWithBodies:(NSArray *)bodies
 {
@@ -1907,6 +1935,59 @@ void RevenantSKPhysicsNodeLeft(SKNode *node)
         return;
     }
     [body revenantReattachAfterLeaving];
+}
+
+SKPhysicsBody *RevenantSKBodyWithCGImage(CGImageRef image, float alphaThreshold, CGSize size)
+{
+    if (image == NULL) {
+        return nil;
+    }
+    size_t width = CGImageGetWidth(image);
+    size_t height = CGImageGetHeight(image);
+    if (width == 0 || height == 0) {
+        return nil;
+    }
+    std::vector<uint8_t> pixels(width * height * 4, 0);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels.data(), width, height, 8, width * 4, space, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    CGContextDrawImage(context, CGRectMake(0, 0, (CGFloat)width, (CGFloat)height), image);
+    CGContextRelease(context);
+    std::vector<float> alpha(width * height, 0);
+    for (size_t index = 0; index < width * height; index++) {
+        alpha[index] = (float)pixels[index * 4 + 3] / 255.0f;
+    }
+    std::vector<std::vector<RevenantSKPoint> > pieces = RevenantSKConvexPieces(alpha, (int)width, (int)height, alphaThreshold, REVENANT_SK_OUTLINE_TOLERANCE);
+    if (pieces.empty()) {
+        return nil;
+    }
+    CGFloat scaleX = size.width / (CGFloat)width;
+    CGFloat scaleY = size.height / (CGFloat)height;
+    NSMutableArray *children = [[NSMutableArray alloc] init];
+    for (const std::vector<RevenantSKPoint> &piece : pieces) {
+        NSMutableArray *points = [[NSMutableArray alloc] init];
+        double twiceArea = 0;
+        for (size_t index = 0; index < piece.size(); index++) {
+            CGFloat x = ((CGFloat)piece[index].x + 0.5 - (CGFloat)width / 2) * scaleX;
+            CGFloat y = ((CGFloat)height / 2 - ((CGFloat)piece[index].y + 0.5)) * scaleY;
+            CGPoint point = CGPointMake(x, y);
+            CGPoint next = CGPointMake(((CGFloat)piece[(index + 1) % piece.size()].x + 0.5 - (CGFloat)width / 2) * scaleX,
+                                       ((CGFloat)height / 2 - ((CGFloat)piece[(index + 1) % piece.size()].y + 0.5)) * scaleY);
+            twiceArea += point.x * next.y - next.x * point.y;
+            [points addObject:RevenantPointValue(point)];
+        }
+        if (fabs(twiceArea) / 2 < REVENANT_SK_MIN_PIECE_AREA) {
+            continue;
+        }
+        if (twiceArea < 0) {
+            points = [[[points reverseObjectEnumerator] allObjects] mutableCopy];
+        }
+        [children addObject:[SKPhysicsBody revenantPolygonWithPoints:points]];
+    }
+    if (children.count == 0) {
+        return nil;
+    }
+    return [SKPhysicsBody bodyWithBodies:children];
 }
 
 #if !defined(REVENANT_HOST_BUILD)

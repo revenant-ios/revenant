@@ -456,6 +456,61 @@ static void twoDynamicMasks(void)
     twoDynamicBodies(1, 0, 2, 0, 20, "B heavier, both none");
 }
 
+static CGImageRef textureImage(int kind)
+{
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(NULL, 64, 64, 8, 64 * 4, space, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    CGContextClearRect(context, CGRectMake(0, 0, 64, 64));
+    CGContextSetRGBFillColor(context, 1, 0, 0, 1);
+    if (kind == 0) {
+        CGContextFillEllipseInRect(context, CGRectMake(8, 8, 48, 48));
+    } else {
+        CGContextFillRect(context, CGRectMake(8, 8, 16, 48));
+        CGContextFillRect(context, CGRectMake(8, 8, 48, 16));
+    }
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    return image;
+}
+
+static SKPhysicsBody *textureBody(CGImageRef image, float threshold, BOOL useDefault)
+{
+#if defined(REVENANT_HOST_BUILD)
+    return RevenantSKBodyWithCGImage(image, useDefault ? REVENANT_SK_DEFAULT_ALPHA_THRESHOLD : threshold, CGSizeMake(64, 64));
+#else
+    SKTexture *texture = [SKTexture textureWithCGImage:image];
+    if (useDefault) {
+        return [SKPhysicsBody bodyWithTexture:texture size:CGSizeMake(64, 64)];
+    }
+    return [SKPhysicsBody bodyWithTexture:texture alphaThreshold:threshold size:CGSizeMake(64, 64)];
+#endif
+}
+
+static void textureBodies(void)
+{
+    const char *names[] = {"disk", "L shape"};
+    for (int kind = 0; kind < 2; kind++) {
+        CGImageRef image = textureImage(kind);
+        float thresholds[] = {0.01f, 0.25f, 0.5f, 0.75f, 0.99f};
+        for (int index = 0; index < 5; index++) {
+            SKPhysicsBody *body = textureBody(image, thresholds[index], NO);
+            printf("texture %s threshold %.2f: area %.4f mass %.6f\n", names[kind], thresholds[index], body.area, body.mass);
+        }
+        SKPhysicsBody *defaultBody = textureBody(image, 0, YES);
+        printf("texture %s default: area %.4f mass %.6f\n", names[kind], defaultBody.area, defaultBody.mass);
+        SKScene *scene = [SKScene sceneWithSize:CGSizeMake(200, 200)];
+        nodeAt(scene, CGPointZero, [SKPhysicsBody bodyWithEdgeLoopFromRect:CGRectMake(0, 0, 200, 200)]);
+        SKNode *shape = nodeAt(scene, CGPointMake(100, 150), textureBody(image, 0, YES));
+        SKRenderer *renderer = rendererFor(scene);
+        for (NSUInteger index = 0; index <= 120; index++) {
+            tick(scene, renderer, index);
+        }
+        printf("texture %s dropped: position %.4f %.4f\n", names[kind], shape.position.x, shape.position.y);
+        CGImageRelease(image);
+    }
+}
+
 static void coding(void)
 {
     SKPhysicsBody *body = [SKPhysicsBody bodyWithCircleOfRadius:10];
@@ -509,6 +564,7 @@ int main(void)
         bodyActions();
         coding();
         twoDynamicMasks();
+        textureBodies();
     }
     return 0;
 }
