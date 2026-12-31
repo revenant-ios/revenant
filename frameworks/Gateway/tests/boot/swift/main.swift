@@ -38,6 +38,10 @@ check("a queue answers", queue.sync { [3, 1, 2].sorted() } == [1, 2, 3])
 
 check("C++ of this SDK", String(cString: revenant_probe_number(0.1)) == "0.1")
 
+let library = URL(fileURLWithPath: "/usr/lib")
+let libraryValues = try! library.resourceValues(forKeys: [.isApplicationKey, .canonicalPathKey])
+check("a folder is not an application, and its canonical path is itself", libraryValues.isApplication == false && libraryValues.canonicalPath == "/usr/lib")
+
 var loaded: [String: Int] = [:]
 for index in 0..<_dyld_image_count() {
     let name = (String(cString: _dyld_get_image_name(index)) as NSString).lastPathComponent
