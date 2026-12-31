@@ -129,6 +129,18 @@ int main(int argc, char **argv)
         report(pattern != nil && pattern.size.width > 0, [NSString stringWithFormat:@"UIImage imageNamed:Pattern is %.0fx%.0f at scale %.0f", pattern.size.width, pattern.size.height, pattern.scale]);
         UIImage *vector = [UIImage imageNamed:@"Vector"];
         report(vector != nil, [NSString stringWithFormat:@"UIImage imageNamed:Vector is %.0fx%.0f at scale %.0f", vector.size.width, vector.size.height, vector.scale]);
+        for (NSString *name in @[@"Pattern", @"Nine", @"Photo.jpg", @"Missing"]) {
+            CFAbsoluteTime decoding = CFAbsoluteTimeGetCurrent();
+            UIImage *image = [UIImage imageNamed:name];
+            double decoded = milliseconds(decoding);
+            CFAbsoluteTime repeating = CFAbsoluteTimeGetCurrent();
+            UIImage *again = nil;
+            for (NSUInteger index = 0; index < 100; index++)
+                again = [UIImage imageNamed:name];
+            BOOL wanted = ![name isEqualToString:@"Missing"];
+            report((image != nil) == wanted && again == image, [NSString stringWithFormat:@"UIImage imageNamed:%@ is %@: first %.3f ms, again %.3f ms",
+                                                               name, image ? (again == image ? @"kept" : @"made again") : @"nil", decoded, milliseconds(repeating) / 100]);
+        }
         UIColor *brand = [UIColor colorNamed:@"Brand"];
         CGFloat red = 0, green = 0, blue = 0, alpha = 0;
         [brand getRed:&red green:&green blue:&blue alpha:&alpha];

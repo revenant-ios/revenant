@@ -12,6 +12,13 @@ damaged or truncated file yields nothing, and the decoders refuse what they cann
 the variables, the key format and the facet keys (one index of names to identifiers), and it groups the renditions by identifier
 on first use. A catalogue is cached per path, file number, modification date and size.
 
+A decoded image is kept in an `NSCache` by name, bundle and traits, and `imageNamed:` asks it before the system searches the
+bundle. On an iPhone 4S a repeated name takes 0.07 ms; without the cache order it takes 1.1 ms, nearly all of it the system's
+search. A name found nowhere takes 1.6 ms, against 1.5 ms before.
+
+For a deployment target of iOS 7 `actool` leaves a JPEG image set out of the catalogue and writes the file beside it, so such an
+image is asked for as `Photo.jpg`. The `imageNamed:` path search of UIKit 7.0.1 adds only `png` to a name without an extension.
+
 A rendition is chosen by its key. Each attribute of the key format is scored:
 
 - idiom: the device's idiom exactly, else universal; other idioms are refused;
@@ -157,8 +164,8 @@ chosen) and one HEIF rendition.
 the device's reader. It is built with `xmake f -P . -p iphoneos -a armv7` and `xmake build -P . AssetCatalogProbe`. Its build
 compiles the catalogue and image fixtures with `actool` at 7.0 (`Assets.car`) and the image fixture at 9.0 (`Assets9.car`), and
 compiles a generator against the Mac's CoreUI that writes the expected checksums, sizes and colour components into the build. The output folder is
-`build/iphoneos/armv7/release/AssetCatalogProbe-bundle/` and holds `AssetCatalogProbe`, `Assets.car`, `Assets9.car` and
-`Info.plist`. Copy the whole folder to the device and run `AssetCatalogProbe` there.
+`build/iphoneos/armv7/release/AssetCatalogProbe-bundle/` and holds `AssetCatalogProbe`, `Assets.car`, `Assets9.car`,
+`Info.plist` and the loose `Photo.jpg`. Copy the whole folder to the device and run `AssetCatalogProbe` there.
 
 The probe prints one `ok` or `FAIL` line per item (an image's pixel checksum and size, a colour's components), the
 open time of each catalogue, the first decode time of each encoding, and the resident memory before and after the opens.

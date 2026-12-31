@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "RevenantAssetImage.h"
@@ -37,12 +38,8 @@ static UIImage *RevenantAssetVectorUIImage(RevenantAssetCatalog *catalog, NSStri
     return image;
 }
 
-UIImage *RevenantAssetUIImageNamed(NSString *name, NSBundle *bundle, UITraitCollection *traits)
+static UIImage *RevenantAssetDecodedImage(RevenantAssetCatalog *catalog, NSString *name, RevenantAssetVariant variant)
 {
-    if (![name isKindOfClass:[NSString class]] || !name.length)
-        return nil;
-    RevenantAssetCatalog *catalog = RevenantAssetCatalogInBundle(bundle);
-    RevenantAssetVariant variant = RevenantAssetVariantForTraits(traits);
     UIImage *vector = RevenantAssetVectorUIImage(catalog, name, variant);
     if (vector)
         return vector;
@@ -83,20 +80,58 @@ UIImage *RevenantAssetUIImageNamed(NSString *name, NSBundle *bundle, UITraitColl
     return image;
 }
 
+static NSCache *RevenantAssetImages(void)
+{
+    static NSCache *images;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        images = [[NSCache alloc] init];
+    });
+    return images;
+}
+
+static NSString *RevenantAssetImageKey(NSString *name, NSBundle *owner, RevenantAssetVariant variant)
+{
+    return [NSString stringWithFormat:@"%u.%u.%u.%u.%u.%u|%@|%@", variant.idiom, variant.scale, variant.appearance, variant.gamut,
+                                      variant.horizontalSizeClass, variant.verticalSizeClass, name, owner.bundlePath];
+}
+
+UIImage *RevenantAssetUIImageNamed(NSString *name, NSBundle *bundle, UITraitCollection *traits)
+{
+    if (![name isKindOfClass:[NSString class]] || !name.length)
+        return nil;
+    NSBundle *owner = bundle ?: [NSBundle mainBundle];
+    RevenantAssetVariant variant = RevenantAssetVariantForTraits(traits);
+    NSString *key = RevenantAssetImageKey(name, owner, variant);
+    UIImage *image = [RevenantAssetImages() objectForKey:key];
+    if (image)
+        return image;
+    RevenantAssetCatalog *catalog = RevenantAssetCatalogInBundle(owner);
+    image = catalog ? RevenantAssetDecodedImage(catalog, name, variant) : nil;
+    if (image)
+        [RevenantAssetImages() setObject:image forKey:key cost:CGImageGetBytesPerRow(image.CGImage) * CGImageGetHeight(image.CGImage)];
+    return image;
+}
+
 @implementation UIImage (RevenantAssetCatalog)
 
-+ (void)load
++ (UIImage *)revenant_imageNamed:(NSString *)name
+{
+    NSBundle *owner = [NSBundle mainBundle];
+    if (![name isKindOfClass:[NSString class]] || !name.length)
+        return [self revenant_imageNamed:name];
+    UIImage *image = [RevenantAssetImages() objectForKey:RevenantAssetImageKey(name, owner, RevenantAssetVariantForTraits(nil))];
+    if (!image)
+        image = [self revenant_imageNamed:name];
+    return image ?: RevenantAssetUIImageNamed(name, owner, nil);
+}
+
+@end
+
+REVENANT_SETUP(load, revenant_asset_catalog_images)
 {
     Method original = class_getClassMethod([UIImage class], @selector(imageNamed:));
     Method replacement = class_getClassMethod([UIImage class], @selector(revenant_imageNamed:));
     if (original && replacement)
         method_exchangeImplementations(original, replacement);
 }
-
-+ (UIImage *)revenant_imageNamed:(NSString *)name
-{
-    UIImage *image = [self revenant_imageNamed:name];
-    return image ?: RevenantAssetUIImageNamed(name, [NSBundle mainBundle], nil);
-}
-
-@end

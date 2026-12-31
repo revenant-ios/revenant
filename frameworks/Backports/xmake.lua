@@ -309,6 +309,7 @@ if is_plat("iphoneos") and not SELECTED then
             local car7 = compile(path.join(stage, "car7"), "7.0", {path.join(stage, "src", "Catalog.xcassets"), path.join(stage, "src", "Images.xcassets")})
             local car9 = compile(path.join(stage, "car9"), "9.0", {path.join(stage, "src", "Images.xcassets")})
             os.cp(car7, path.join(stage, "Assets.car"))
+            os.cp(path.join(stage, "car7", "*.jpg"), stage)
             os.cp(car9, path.join(stage, "Assets9.car"))
             local generator = path.join(stage, "asset_catalog_expected")
             os.vrunv("xcrun", {"--sdk", "macosx", "clang", "-fobjc-arc", "-Wno-deprecated-declarations",
@@ -326,6 +327,7 @@ if is_plat("iphoneos") and not SELECTED then
             local stage = path.join(target:autogendir(), "probe-stage")
             os.cp(path.join(stage, "Assets.car"), path.join(bundle, "Assets.car"))
             os.cp(path.join(stage, "Assets9.car"), path.join(bundle, "Assets9.car"))
+            os.cp(path.join(stage, "*.jpg"), bundle)
         end)
     target_end()
 end
