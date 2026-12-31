@@ -74,12 +74,20 @@ Compared with the macOS framework (`SKRenderer updateAtTime:`, frame by frame):
 - `waitForDuration:withRange:` draws uniformly from half the range either side of the duration, as the framework's
   samples show.
 
-### Built, not compared on their own
+### Variants compared with the framework
 
-`scaleXBy:y:`, `scaleXTo:y:`, `scaleXTo:`, `scaleYTo:`, `moveToY:`, `fadeIn`, `fadeAlphaBy`, `speedBy:duration:`,
-`speedTo:duration:`, `performSelector:onTarget:`, `resizeToWidth:`, `resizeToHeight:`, `colorizeWithColorBlendFactor:`,
-`setNormalTexture`, `animateWithTextures:timePerFrame:resize:restore:` with `restore` set. They follow the rules above, and
-the comparisons do not check them one by one.
+`frameworks/Backports/tests/spritekit_actions_variants_test.lua` (52 lines) compares `scaleXBy:y:`, `scaleXTo:y:`,
+`scaleXTo:`, `scaleYTo:`, `scaleTo:`, `scaleBy:`, `moveToY:`, `fadeInWithDuration:`, `fadeAlphaBy:`, `speedBy:` (a
+multiplicative change: a factor of 1 leaves the speed unchanged), `speedTo:`, `performSelector:onTarget:`,
+`animateWithTextures:timePerFrame:resize:restore:` with `restore` set (the initial texture comes back when the animation
+ends), `followPath:duration:` (offset and oriented by default), `scaleToSize:` (the scale becomes the requested size over
+the base size), and `runAction:onChildWithName:` (an instant action that runs its action on the child, whose clock starts
+in the frame that adds it). `resizeToWidth:`, `resizeToHeight:`, `colorizeWithColorBlendFactor:` and `setNormalTexture`
+follow the same rules; they are not compared one by one.
+
+The sprite's `size` is its base size times its scale, as the framework reports it; setting it stores the value divided by
+the scale. The device class (`SpriteKitSprite7.m`) follows this rule; the armv7 build checks it, the host test cannot,
+since UIKit is not on the Mac.
 
 ### Not built: reported once, then complete
 
@@ -94,23 +102,50 @@ the action), then complete at once without doing anything. This is the reporting
 - Reach: `reachTo:rootNode:duration:`, `reachToNode:rootNode:duration:`. `SKReachConstraints` holds its limits and nothing
   reads them; the inverse kinematics solver is not written, and the framework's choice between solutions is not measured.
 
-### Not built: no factory yet
+### Warp and stereo
 
-- `warpTo`, `warp` (`SKWarpGeometry`), `stereoPan` (`SKAudioNode`), `runAction:onChildWithName:`, `scaleToSize:duration:`
-  (a size action for sprites, measurable with the resize scenario), and `followPath:duration:` without orientation options.
-  An application that names one of these fails to link or to respond; they are the next actions to add.
+`warpTo:duration:` (`SKWarpGeometry`) and `stereoPanTo:duration:` / `stereoPanBy:duration:` (`SKAudioNode`) exist and
+report once, then complete. Warp geometry and stereo output are not built.
 
-### Measured as not matched or not measured
+### Measured as not matched
 
-- A parent whose speed is changed mid-run: the framework resets the child's position to 0 and freezes it; the backport
-  freezes the child where it is. Not matched. (A pause of the node itself during a run matches.)
-- A parent with speed 0: the framework moves the child fully on its first frame; the backport freezes it. Not matched.
+- A parent whose speed is changed mid-run: the framework resets the child's position to 0 and then freezes it. The
+  backport freezes the child where it is.
+- A parent with speed 0: the framework moves the child fully in its first frame. The backport freezes it.
+
+Both come from one measurement set, and no rule found explains both together with the matched cases (the frozen child
+under speed 2, 0.5 and 3; a child under speed 2 set after it was added; a grandparent at speed 2). Adding either behaviour
+alone would be a special case for one observation, so neither is built. The frozen-under-any-speed rule is the one that
+matches every measured case except these two.
 - Reversed absolute actions inside a sequence with a block after them: the block runs one frame after the wait ends, as for
   other chained instants. Measured once; not compared line by line.
 - `rotateToAngle:shortestUnitArc:` and `followPath` with `orientToPath` on an absolute path that does not start at the
   node: not measured beyond the cases above.
 
-## Physics plan (not started)
+## Physics: measured on macOS, not built
+
+The physics world is not built in this round. What the macOS framework does was measured by
+`frameworks/Backports/tests/SpriteKit/physics_oracle_main.m` (run through `SKRenderer updateAtTime:`, 60 frames a second)
+so that a later implementation compares the same quantities:
+
+- Units: a circle of radius 10 points has an area of 0.0140, which is its area in square metres at 150 points to the
+  metre (π·10² / 150² ≈ 0.01396). Its `mass` is that area times `density` (1 by default), so mass is in kilograms.
+- Gravity: the default is (0, −9.8) metres per second squared, which is about −1470 points per second squared at 150
+  points to the metre. Free fall from rest over 15 frames reaches about −387 points per second; over 60 frames about
+  −1420. After a quarter second the position is 146.6, against 154.1 from the closed form: about 7 points apart. The
+  framework steps the world in its own way, so the comparison is on velocity and on the quantities below. The tolerance
+  is not set yet: it has to come from the framework's own difference between two runs with the same frames, measured
+  before an implementation is compared with it.
+- Impulse: `applyImpulse:(10, 0)` on the mass 0.0140 gives a velocity of 713.8 points per second, which is impulse ÷ mass
+  with the impulse taken in points. In the first updated frame the body moved 23.8 points, about twice the 11.9 that the
+  velocity gives over one 1/60 step. The cause is not identified; the measurement is recorded as it is.
+- Contacts: a radius-10 circle dropped on an edge loop of a 400-point square gives two `didBeginContact` and one
+  `didEndContact` over five seconds (a bounce), and it does not report `resting` by then. Contacts are compared by count
+  and by the pair of bodies, not by the frame of each event.
+- Resting: the framework's `resting` flag is not set while the body still bounces, so the comparison is made after the
+  body has stopped moving, with `resting` read at that time.
+
+A physics implementation must reproduce these quantities; it does not have to reproduce the framework's step values.
 
 SpriteKit's physics (`SKPhysicsBody`, `SKPhysicsWorld`, `SKPhysicsContact`, `SKPhysicsJoint`, `SKFieldNode`, and the body
 actions above) is not built. The plan:
