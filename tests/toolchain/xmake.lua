@@ -26,4 +26,5 @@ suites("revenant_toolchain_asset_catalog", {"asset_catalog_test"}, {}, nil, {ass
 if get_config("tests") == "device" then
     suites("revenant_toolchain_device", {"bazel_imports_test"}, packages, "device", {bazel_imports_test = {"bazel"}}, here)
     suites("revenant_toolchain_device", {"bazel_metal_test"}, packages, "device", {bazel_metal_test = {"bazel"}}, here)
+    suites("revenant_toolchain_device", {"swift_sdk_test"}, packages, "device", {}, here)
 end
