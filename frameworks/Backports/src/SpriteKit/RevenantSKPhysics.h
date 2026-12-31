@@ -32,6 +32,8 @@ CGVector RevenantSKFieldForce(SKFieldNode *field, CGPoint point, CGVector veloci
 BOOL RevenantSKFieldReaches(SKFieldNode *field, CGPoint point);
 BOOL RevenantSKFieldActsOn(SKFieldNode *field, CGPoint point, uint32_t bodyFieldBitMask);
 BOOL RevenantSKFieldIsExclusive(SKFieldNode *field);
+BOOL RevenantSKFieldIsVelocity(SKFieldNode *field);
+CGVector RevenantSKFieldVelocity(SKFieldNode *field, CGPoint point);
 CGImageRef RevenantSKTextureImage(SKTexture *texture);
 double RevenantSKPhysicsBenchmark(NSUInteger bodies, NSUInteger frames);
 

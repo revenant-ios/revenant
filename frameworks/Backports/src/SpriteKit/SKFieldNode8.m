@@ -108,7 +108,6 @@ static void revenant_field_unbuilt(NSString *name)
 
 + (instancetype)velocityFieldWithVector:(vector_float3)direction
 {
-    revenant_field_unbuilt(@"velocityFieldWithVector:");
     SKFieldNode *field = [[self alloc] initWithRevenantKind:RevenantFieldKindVelocity];
     field.direction = direction;
     return field;
@@ -210,6 +209,19 @@ BOOL RevenantSKFieldActsOn(SKFieldNode *field, CGPoint point, uint32_t bodyField
 BOOL RevenantSKFieldIsExclusive(SKFieldNode *field)
 {
     return field.exclusive;
+}
+
+BOOL RevenantSKFieldIsVelocity(SKFieldNode *field)
+{
+    return [field revenantKind] == RevenantFieldKindVelocity && field.texture == nil;
+}
+
+CGVector RevenantSKFieldVelocity(SKFieldNode *field, CGPoint point)
+{
+    if (!RevenantSKFieldIsVelocity(field) || !RevenantSKFieldReaches(field, point)) {
+        return CGVectorMake(0, 0);
+    }
+    return CGVectorMake(REVENANT_SK_POINTS_PER_METRE * field.direction.x, REVENANT_SK_POINTS_PER_METRE * field.direction.y);
 }
 
 CGVector RevenantSKFieldSample(SKFieldNode *field, CGPoint point)

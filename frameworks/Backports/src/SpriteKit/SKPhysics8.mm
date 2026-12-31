@@ -618,13 +618,25 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
             }
         }
         CGVector total = CGVectorMake(0, 0);
+        CGVector carried = CGVectorMake(0, 0);
+        BOOL setsVelocity = NO;
         for (SKFieldNode *field in _fields) {
             if (!RevenantSKFieldActsOn(field, position, mask) || (exclusive && !RevenantSKFieldIsExclusive(field))) {
+                continue;
+            }
+            if (RevenantSKFieldIsVelocity(field)) {
+                CGVector drift = RevenantSKFieldVelocity(field, position);
+                carried.dx += drift.dx;
+                carried.dy += drift.dy;
+                setsVelocity = YES;
                 continue;
             }
             CGVector force = RevenantSKFieldForce(field, position, velocity, mass, charge, REVENANT_SK_SUBSTEP);
             total.dx += force.dx;
             total.dy += force.dy;
+        }
+        if (setsVelocity) {
+            b2body->SetLinearVelocity(RevenantMetres(CGPointMake(carried.dx, carried.dy)));
         }
         if (total.dx != 0 || total.dy != 0) {
             b2body->ApplyForce(RevenantMetres(CGPointMake(total.dx, total.dy)), b2body->GetWorldCenter());

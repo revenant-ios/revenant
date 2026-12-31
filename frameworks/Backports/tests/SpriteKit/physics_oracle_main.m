@@ -658,6 +658,32 @@ static void fieldBodies(void)
     fieldBodyRun("field body custom (1,0)", custom, pushed, CGPointMake(200, 200), 3);
 }
 
+static void velocityFields(void)
+{
+    SKScene *inside = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(inside).gravity = CGVectorMake(0, 0);
+    SKFieldNode *velocity = [SKFieldNode velocityFieldWithVector:(vector_float3){50, 0, 0}];
+    velocity.strength = 0.5;
+    velocity.falloff = 2;
+    velocity.region = [[SKRegion alloc] initWithRadius:100];
+    addField(inside, velocity);
+    SKPhysicsBody *carried = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    carried.linearDamping = 0.1;
+    fieldBodyRun("field body velocity (50,0) inside region", inside, carried, CGPointMake(50, 50), 3);
+    SKPhysicsBody *outside = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    outside.linearDamping = 0.1;
+    fieldBodyRun("field body velocity (50,0) outside region", inside, outside, CGPointMake(250, 200), 3);
+
+    SKScene *heavy = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(heavy).gravity = CGVectorMake(0, 0);
+    SKFieldNode *massive = [SKFieldNode velocityFieldWithVector:(vector_float3){0, 2, 0}];
+    addField(heavy, massive);
+    SKPhysicsBody *slow = [SKPhysicsBody bodyWithCircleOfRadius:20];
+    slow.linearDamping = 0;
+    slow.mass = 4;
+    fieldBodyRun("field body velocity (0,2) mass 4", heavy, slow, CGPointMake(200, 200), 3);
+}
+
 static void coding(void)
 {
     SKPhysicsBody *body = [SKPhysicsBody bodyWithCircleOfRadius:10];
@@ -715,6 +741,7 @@ int main(void)
         textureBodies();
         fieldSamples();
         fieldBodies();
+        velocityFields();
     }
     return 0;
 }
