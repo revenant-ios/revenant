@@ -307,6 +307,13 @@ NSData *RevenantMetadataSerializeXMP(NSArray *tags)
 @end
 
 @implementation RevenantXMPElement
+@synthesize uri = _uri;
+@synthesize local = _local;
+@synthesize prefix = _prefix;
+@synthesize children = _children;
+@synthesize attributes = _attributes;
+@synthesize text = _text;
+
 @end
 
 @interface RevenantXMPParser : NSObject <NSXMLParserDelegate>
@@ -319,6 +326,9 @@ NSData *RevenantMetadataSerializeXMP(NSArray *tags)
     NSMutableArray<NSDictionary *> *_scopes;
     NSMutableDictionary *_pending;
 }
+
+@synthesize root = _root;
+@synthesize failed = _failed;
 
 - (instancetype)init
 {
@@ -413,6 +423,8 @@ static BOOL XMLIsProperty(NSDictionary *attribute)
 @end
 
 @implementation RevenantXMPBuilder
+@synthesize registry = _registry;
+
 
 - (NSString *)prefixForURI:(NSString *)uri xmlPrefix:(NSString *)xmlPrefix
 {

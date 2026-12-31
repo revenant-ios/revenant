@@ -27,9 +27,17 @@ typedef NS_ENUM(int, RevenantMetadataStepKind) {
 @end
 
 @implementation RevenantMetadataStep
+@synthesize kind = _kind;
+@synthesize prefix = _prefix;
+@synthesize name = _name;
+@synthesize index = _index;
+
 @end
 
 @implementation RevenantMetadataRegistry
+@synthesize prefixByNamespace = _prefixByNamespace;
+@synthesize namespaceByPrefix = _namespaceByPrefix;
+
 
 + (instancetype)standardRegistry
 {
@@ -225,11 +233,6 @@ static NSArray *TagChildren(CFTypeRef tag)
 static NSArray *TagQualifiers(CFTypeRef tag)
 {
     return (__bridge NSArray *)RevenantMetadataTagStateOf(tag)->qualifiers;
-}
-
-static CFTypeRef TagCopy(CFTypeRef tag)
-{
-    return RevenantMetadataTagNew(TagURI(tag), TagPrefix(tag), TagName(tag), TagType(tag), TagString(tag), TagChildren(tag), TagQualifiers(tag));
 }
 
 static BOOL IsContainerType(CGImageMetadataType type)
@@ -746,7 +749,7 @@ static CFTypeRef CopyTagAtPath(CGImageMetadataRef metadata, CGImageMetadataTagRe
     return found ? (CFTypeRef)CFRetain(found) : NULL;
 }
 
-CFTypeID CGImageMetadataGetTypeID(void)
+CFTypeID BACKPORT_IMPL(CGImageMetadataGetTypeID)(void)
 {
     return MetadataTypeID();
 }
