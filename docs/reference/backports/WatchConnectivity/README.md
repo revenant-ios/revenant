@@ -24,11 +24,14 @@ and `WCSession.isSupported` answers NO. The answers below follow the SDK headers
 No macOS framework exists (the header marks WatchConnectivity unavailable on macOS), so no host test compares these
 answers. Each of the following is a choice from the headers, not a measured behaviour, and a device run must confirm it:
 
-- `+defaultSession` on a device without watch capability: whether Apple returns a session object or nil.
+- `+defaultSession` on a device without watch capability: the backport returns its session object (the header documents
+  no nil return). A device run confirms it.
 - The code of the error from the send and update methods on such a device: 7002 is the code the header names for an
   unsupported session; Apple may return another code (for example 7004, not activated, or 7007, not reachable).
-- `transferUserInfo:`, `transferCurrentComplicationUserInfo:` and `transferFile:metadata:` return nil here. The header
-  declares the return non-null, so an app that uses the result on this device would see nil.
+- `transferUserInfo:`, `transferCurrentComplicationUserInfo:` and `transferFile:metadata:` return a transfer object that
+  is not transferring, since the header declares the return non-null. The delegate then receives
+  `session:didFinishUserInfoTransfer:error:` or `session:didFinishFileTransfer:error:` with the code 7002, which the header
+  documents for the transfer completion callbacks, on the delegate queue. The transfer is not in the outstanding lists.
 - The coding format of `WCSessionFile` and `WCSessionUserInfoTransfer` (`NSSecureCoding`): the keys are the backport's
   (`fileURL`, `metadata`, `userInfo`), not Apple's. No object of these classes can be created on this device, so no archive
   made by Apple is read.
