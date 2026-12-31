@@ -53,3 +53,10 @@ The wrap is installed at start by `REVENANT_ALIAS_WRAP` and does not change the 
 
 The screen is drawn from the system controls, but its look on iOS 6 has not been compared with the iOS 6 compose sheet on a
 device. That comparison is open.
+
+Status: the case is not passing yet. On the emulator its first checks pass (the configuration item, the two constants and
+the two service answers). The process then faults at 0x311150d6 while the compose sheet's view loads, the same address at
+which the ContactsUI and PhotosUI cases fault in text and font code. A probe that only creates the sheet's controls
+(labels, a text view, a grouped table, a bar item) and a system font did not get past its first font call on the same
+emulator, while the existing `uitextview_typing_attributes` case, which creates a text view before its fonts, passes. The
+cause is open and needs a look at the emulator's text path or a device.
