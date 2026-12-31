@@ -48,5 +48,8 @@ function main()
     local expected, got = io.readfile(host .. ".out"), io.readfile(backport .. ".out")
     assert(#expected > 0, "the host Network TLS listener program printed nothing")
     assert(expected:find("tls listener server negotiated h2", 1, true), "the host did not negotiate h2")
+    if expected ~= got then
+        os.execv("diff", {"-u", host .. ".out", backport .. ".out"}, {try = true})
+    end
     assert(expected == got, "the backport Network TLS differs from the host in " .. out)
 end
