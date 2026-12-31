@@ -22,11 +22,38 @@ typedef NS_ENUM(uint32_t, RevenantAssetLayout) {
     RevenantAssetLayoutColor = 1009,
 };
 
+
+static inline BOOL RevenantReadLE32(RevenantSpan span, size_t offset, uint32_t *value)
+{
+    if (offset > span.length || span.length - offset < 4)
+        return NO;
+    const uint8_t *p = span.bytes + offset;
+    *value = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+    return YES;
+}
+
+static inline BOOL RevenantReadLE16(RevenantSpan span, size_t offset, uint16_t *value)
+{
+    if (offset > span.length || span.length - offset < 2)
+        return NO;
+    const uint8_t *p = span.bytes + offset;
+    *value = (uint16_t)(p[0] | p[1] << 8);
+    return YES;
+}
+
+static inline RevenantSpan RevenantSubspan(RevenantSpan span, size_t offset, size_t length)
+{
+    if (!span.bytes || offset > span.length || length > span.length - offset)
+        return (RevenantSpan){NULL, 0};
+    return (RevenantSpan){span.bytes + offset, length};
+}
+
 @class RevenantAssetRendition;
 
 @interface RevenantAssetCatalog : NSObject
 + (nullable instancetype)catalogAtPath:(NSString *)path;
 - (nullable RevenantAssetRendition *)renditionNamed:(NSString *)name variant:(RevenantAssetVariant)variant layout:(RevenantAssetLayout)layout;
+- (nullable RevenantAssetRendition *)renditionWithAttributes:(NSDictionary<NSNumber *, NSNumber *> *)attributes;
 @end
 
 @interface RevenantAssetRendition : NSObject
@@ -35,6 +62,7 @@ typedef NS_ENUM(uint32_t, RevenantAssetLayout) {
 @property (nonatomic, readonly) uint32_t height;
 @property (nonatomic, readonly) uint32_t scale;
 @property (nonatomic, readonly) uint32_t colorSpace;
+@property (nonatomic, readonly) uint32_t flags;
 @property (nonatomic, readonly, copy) NSString *pixelFormat;
 @property (nonatomic, readonly, copy, nullable) NSString *typeIdentifier;
 - (nullable NSData *)resourceWithIdentifier:(uint32_t)identifier;

@@ -31,31 +31,6 @@ static BOOL RevenantReadBE16(RevenantSpan span, size_t offset, uint16_t *value)
     return YES;
 }
 
-static BOOL RevenantReadLE32(RevenantSpan span, size_t offset, uint32_t *value)
-{
-    if (offset > span.length || span.length - offset < 4)
-        return NO;
-    const uint8_t *p = span.bytes + offset;
-    *value = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-    return YES;
-}
-
-static BOOL RevenantReadLE16(RevenantSpan span, size_t offset, uint16_t *value)
-{
-    if (offset > span.length || span.length - offset < 2)
-        return NO;
-    const uint8_t *p = span.bytes + offset;
-    *value = (uint16_t)(p[0] | p[1] << 8);
-    return YES;
-}
-
-static RevenantSpan RevenantSubspan(RevenantSpan span, size_t offset, size_t length)
-{
-    if (!span.bytes || offset > span.length || length > span.length - offset)
-        return (RevenantSpan){NULL, 0};
-    return (RevenantSpan){span.bytes + offset, length};
-}
-
 static NSInteger RevenantRank(uint32_t attribute, uint16_t held, RevenantAssetVariant variant)
 {
     switch (attribute) {
@@ -129,8 +104,8 @@ static NSInteger RevenantWeight(uint32_t attribute)
     RevenantSpan span = value;
     if (span.length < RevenantRenditionOffsets + 4 || memcmp(span.bytes, "ISTC", 4))
         return nil;
-    uint32_t layout = 0, width = 0, height = 0, scale = 0, colorSpace = 0, chainLength = 0, count = 0;
-    if (!RevenantReadLE32(span, 36, &layout) || !RevenantReadLE32(span, 12, &width) || !RevenantReadLE32(span, 16, &height) ||
+    uint32_t layout = 0, width = 0, height = 0, scale = 0, colorSpace = 0, flags = 0, chainLength = 0, count = 0;
+    if (!RevenantReadLE32(span, 8, &flags) || !RevenantReadLE32(span, 36, &layout) || !RevenantReadLE32(span, 12, &width) || !RevenantReadLE32(span, 16, &height) ||
         !RevenantReadLE32(span, 20, &scale) || !RevenantReadLE32(span, 28, &colorSpace) || !RevenantReadLE32(span, 168, &chainLength) ||
         !RevenantReadLE32(span, 172, &count) || count > RevenantMaximumBitmaps)
         return nil;
@@ -141,6 +116,7 @@ static NSInteger RevenantWeight(uint32_t attribute)
     _height = height;
     _scale = scale;
     _colorSpace = colorSpace;
+    _flags = flags;
     _pixelFormat = format;
     _file = file;
     NSMutableArray<NSNumber *> *offsets = [NSMutableArray arrayWithCapacity:count + 1];
@@ -420,6 +396,33 @@ static NSInteger RevenantWeight(uint32_t attribute)
         total += rank * RevenantWeight(attribute);
     }
     return total;
+}
+
+- (RevenantAssetRendition *)renditionWithAttributes:(NSDictionary<NSNumber *, NSNumber *> *)attributes
+{
+    NSNumber *identifier = attributes[@(RevenantAttributeIdentifier)] ?: @0;
+    NSUInteger count = _keyFormat.count;
+    NSMutableData *wantedData = [NSMutableData dataWithLength:2 * count];
+    uint16_t *wanted = wantedData.mutableBytes;
+    for (NSNumber *name in attributes) {
+        NSUInteger position = [_keyFormat indexOfObject:name];
+        if (position == NSNotFound)
+            return nil;
+        wanted[position] = attributes[name].unsignedShortValue;
+    }
+    for (RevenantAssetRenditionEntry *entry in [self entriesForIdentifier:identifier.unsignedShortValue]) {
+        if (entry.key.length < 2 * count)
+            continue;
+        BOOL match = YES;
+        for (NSUInteger position = 0; position < count && match; position++) {
+            uint16_t held = 0;
+            RevenantReadLE16(entry.key, 2 * position, &held);
+            match = held == wanted[position];
+        }
+        if (match)
+            return [[RevenantAssetRendition alloc] initWithFile:_file value:entry.value];
+    }
+    return nil;
 }
 
 - (RevenantAssetRendition *)renditionNamed:(NSString *)name variant:(RevenantAssetVariant)variant layout:(RevenantAssetLayout)layout

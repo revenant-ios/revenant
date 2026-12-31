@@ -15,15 +15,6 @@ static const uint32_t RevenantColorSpaceExtendedLinear = 5;
 static const size_t RevenantColorHeaderLength = 16;
 static const char RevenantColorSignature[] = "RLOC";
 
-static BOOL RevenantReadLE32(RevenantSpan span, size_t offset, uint32_t *value)
-{
-    if (offset > span.length || span.length - offset < 4)
-        return NO;
-    const uint8_t *p = span.bytes + offset;
-    *value = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-    return YES;
-}
-
 static BOOL RevenantReadDouble(RevenantSpan span, size_t offset, double *value)
 {
     if (offset > span.length || span.length - offset < 8)

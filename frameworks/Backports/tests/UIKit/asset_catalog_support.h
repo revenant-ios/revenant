@@ -17,6 +17,12 @@
 - (CGColorRef)cgColor;
 @end
 
+@interface CUINamedImage : CUINamedLookup
+- (CGImageRef)image;
+- (double)scale;
+- (BOOL)isTemplate;
+@end
+
 @interface CUICatalog : NSObject
 - (instancetype)initWithURL:(NSURL *)URL error:(NSError **)error;
 - (void)enumerateNamedLookupsUsingBlock:(void (^)(id lookup))block;
