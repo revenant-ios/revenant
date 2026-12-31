@@ -50,6 +50,7 @@ local LIBRARIES = {
     {name = "CallKitBackports", folder = "CallKit", frameworks = {"CoreTelephony", "AVFoundation", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "ContactsBackports", folder = "Contacts", frameworks = {"AddressBook", "CoreFoundation", "Foundation"}, libraries = {"FoundationBackports", "CoreFoundationBackports"}, archives = {}, system = {}},
     {name = "ContactsUIBackports", folder = "ContactsUI", frameworks = {"ContactsUI", "AddressBookUI", "AddressBook", "Contacts", "UIKit", "Foundation"}, libraries = {"FoundationBackports", "ContactsBackports"}, archives = {}, system = {}},
+    {name = "SocialBackports", folder = "Social", frameworks = {"Social", "UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "HomeKitBackports", folder = "HomeKit", frameworks = {"CoreLocation", "UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {"monocypher"}, system = {}},
     {name = "CoreSpotlightBackports", folder = "CoreSpotlight", frameworks = {"CoreSpotlight", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "PushKitBackports", folder = "PushKit", frameworks = {"UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
