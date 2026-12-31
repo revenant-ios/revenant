@@ -196,7 +196,7 @@ if is_plat("iphoneos") then
     end
 end
 
-if is_plat("iphoneos") and not SELECTED then
+if is_plat("iphoneos") and not SELECTED and component == "" then
     includes("gateway.lua")
 end
 
