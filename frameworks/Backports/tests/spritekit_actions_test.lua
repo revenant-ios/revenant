@@ -18,7 +18,7 @@ end
 
 local function build(work, name, sources, extra)
     local output = path.join(work, name)
-    local flags = {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-framework", "Foundation", "-framework", "SpriteKit", "-framework", "Metal"}
+    local flags = {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-framework", "Foundation", "-framework", "SpriteKit", "-framework", "Metal", "-framework", "AppKit", "-framework", "CoreGraphics"}
     os.vrunv(clang(), table.join(flags, extra or {}, sources, {"-o", output}))
     return output
 end
