@@ -25,6 +25,7 @@ package("swift-syntax")
                                  "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_OSX_SYSROOT=" .. sdk,
                                  "-DCMAKE_Swift_COMPILER=" .. swiftc})
         os.vrunv(cmake.program, {"--build", build})
+        os.vrunv(cmake.program, {"--build", build, "--target", "SwiftCompilerPlugin"})
         os.cp("LICENSE.txt", package:installdir("share"))
         print("%s: %s is built in %s; its CMake config is in %s", package:name(), package:version_str(), build, path.join(build, "cmake", "modules"))
     end)
