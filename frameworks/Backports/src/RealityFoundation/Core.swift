@@ -1,4 +1,4 @@
-import simd
+@_exported import simd
 import CoreMedia
 import Foundation
 

@@ -1,12 +1,10 @@
 import Foundation
 import CoreData
-import FoundationEssentials
-import FoundationInternationalization
 
 public protocol HistoryTransaction: Hashable, Identifiable, Sendable {
     associatedtype TokenType: Comparable, Hashable, Identifiable, Sendable
     associatedtype TransactionIdentifier: Comparable, Hashable, Sendable
-    var timestamp: FoundationEssentials.Date { get }
+    var timestamp: Date { get }
     var changes: [HistoryChange] { get }
     var token: TokenType { get }
     var transactionIdentifier: TransactionIdentifier { get }
@@ -114,7 +112,7 @@ public struct DefaultHistoryTransaction: HistoryTransaction {
     public typealias ID = Int64
 
     public var id: Int64 { transactionIdentifier }
-    public let timestamp: FoundationEssentials.Date
+    public let timestamp: Date
     public let changes: [HistoryChange]
     public let token: DefaultHistoryToken
     public let transactionIdentifier: Int64

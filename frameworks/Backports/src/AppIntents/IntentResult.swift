@@ -496,19 +496,11 @@ public struct IntentDialog: ExpressibleByStringInterpolation, Sendable {
 
         private func resource<T>(_ value: T) -> LocalizedStringResource {
             let text = String(describing: value)
-            #if REVENANT_APPINTENTS_CARRIES_LOCALIZED_STRING
-            return LocalizedStringResource(stringLiteral: text)
-            #else
-            return RevenantLocalized.resource(text, defaultValue: text)
-            #endif
+            return RevenantLocalized.resource(text)
         }
 
         private mutating func flush() {
-            #if REVENANT_APPINTENTS_CARRIES_LOCALIZED_STRING
-            value = IntentDialog(LocalizedStringResource(stringLiteral: literal))
-            #else
-            value = IntentDialog(RevenantLocalized.resource(literal, defaultValue: literal))
-            #endif
+            value = IntentDialog(RevenantLocalized.resource(literal))
         }
     }
 }

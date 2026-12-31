@@ -1,7 +1,5 @@
 import Foundation
 import CoreData
-import FoundationEssentials
-import FoundationInternationalization
 
 public final class DefaultStore: DataStore, DataStoreBatching, @unchecked Sendable {
     public typealias Configuration = ModelConfiguration

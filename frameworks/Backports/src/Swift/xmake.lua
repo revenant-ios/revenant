@@ -11,8 +11,6 @@ local add_flags = overlay_flags()
 add_requires("revenant@micro-ecc", {alias = "micro-ecc"})
 add_requires("revenant@swift-crypto", {alias = "swift-crypto"})
 
-local LOCALIZED_STRING = "import Foundation\npublic func probe() -> LocalizedStringResource { return LocalizedStringResource(\"\") }"
-
 local APPINTENTS_PROBES = {
     {flag = "REVENANT_APPINTENTS_ATTRIBUTED_STRING",
      body = "import Foundation\npublic func probe() -> AttributedString { return AttributedString(\"x\") }"},
@@ -39,9 +37,6 @@ swift_target("AppIntents", "static")
     on_config(function (target)
         local swift = import("revenant.apple.swift", {anonymous = true})
         local flags = {}
-        if swift.probe(target, LOCALIZED_STRING) then
-            table.insert(flags, "-DREVENANT_APPINTENTS_CARRIES_LOCALIZED_STRING")
-        end
         for _, probe in ipairs(APPINTENTS_PROBES) do
             if swift.probe(target, probe.body) then
                 table.insert(flags, "-D" .. probe.flag)
@@ -54,33 +49,15 @@ swift_target("AppIntents", "static")
     end)
 
 swift_target("ActivityKit", "static")
-    add_deps("AppIntents")
     add_frameworks("Foundation", "CoreFoundation")
     on_load(function (target)
         target:add("files", path.join(SRC, "ActivityKit", "*.swift"))
     end)
-    on_config(function (target)
-        local swift = import("revenant.apple.swift", {anonymous = true})
-        if swift.probe(target, LOCALIZED_STRING) then
-            add_flags(target, {"-DREVENANT_PLATFORM_LOCALIZED_STRING"})
-        else
-            add_flags(target, {"-DREVENANT_CARRIES_LOCALIZED_STRING"})
-        end
-    end)
 
 swift_target("TipKit", "static")
-    add_deps("AppIntents")
     add_frameworks("Foundation", "CoreFoundation")
     on_load(function (target)
         target:add("files", path.join(SRC, "TipKit", "*.swift"))
-    end)
-    on_config(function (target)
-        local swift = import("revenant.apple.swift", {anonymous = true})
-        if swift.probe(target, LOCALIZED_STRING) then
-            add_flags(target, {"-DREVENANT_PLATFORM_LOCALIZED_STRING"})
-        else
-            add_flags(target, {"-DREVENANT_CARRIES_LOCALIZED_STRING"})
-        end
     end)
 
 swift_target("UniformTypeIdentifiers", "static")
@@ -89,14 +66,6 @@ swift_target("UniformTypeIdentifiers", "static")
     on_load(function (target)
         target:add("files", path.join(SRC, "UniformTypeIdentifiers", "*.swift"))
     end)
-
-local function open_gap(name, cause)
-    before_build(function (target)
-        local toolchain = target:toolchain("apple-ios")
-        toolchain:load()
-        raise("%s is not yet backported to iOS %s: %s; see the open gaps in frameworks/Backports/README.md", name, toolchain:config("deployment"), cause)
-    end)
-end
 
 swift_target("WidgetKit", "static")
     add_deps("AppIntents", "ActivityKit")
@@ -167,7 +136,6 @@ swift_target("SwiftData", "static")
     on_load(function (target)
         target:add("files", path.join(SRC, "SwiftData", "*.swift"))
     end)
-    open_gap("SwiftData", "DefaultStore.swift imports FoundationEssentials, which the iOS 6 SDK does not provide")
     target_end()
 
 local function generate_spatial(spatial, folder)

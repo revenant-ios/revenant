@@ -14,7 +14,6 @@ package("tipkit-macros")
         local ninja = import("lib.detect.find_tool")("ninja")
         local source = path.translate(path.join(package:scriptdir(), "..", "..", "..", "frameworks", "Backports", "src", "TipKitMacros"))
         local syntax = path.join(package:dep("swift-syntax"):installdir("build"), "cmake", "modules")
-        local syntax_source = package:dep("swift-syntax"):installdir("src")
         local sdk = os.iorunv("xcrun", {"--sdk", "macosx", "--show-sdk-path"}):trim()
         local swiftc = os.iorunv("xcrun", {"--find", "swiftc"}):trim()
         local build = package:installdir("build")
@@ -22,8 +21,7 @@ package("tipkit-macros")
                                  "-DCMAKE_MAKE_PROGRAM=" .. ninja.program,
                                  "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_OSX_SYSROOT=" .. sdk,
                                  "-DCMAKE_Swift_COMPILER=" .. swiftc,
-                                 "-DSwiftSyntax_DIR=" .. syntax,
-                                 "-DSWIFT_SYNTAX_SOURCE=" .. syntax_source})
+                                 "-DSwiftSyntax_DIR=" .. syntax})
         os.vrunv(cmake.program, {"--build", build})
         os.vrunv(cmake.program, {"--install", build, "--prefix", package:installdir()})
         package:setenv("REVENANT_SWIFT_PLUGINS", package:installdir("bin"))

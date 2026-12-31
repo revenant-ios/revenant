@@ -1,8 +1,6 @@
 import Foundation
 import CoreData
 import Observation
-import FoundationEssentials
-import FoundationInternationalization
 
 public final class ModelContext: Equatable, SendableMetatype {
     public enum NotificationKey: String {

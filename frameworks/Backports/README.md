@@ -443,9 +443,3 @@ These demand-map references are SDK declarations whose availability lowering bel
 - `Foundation.PresentationIntent` is the Swift overlay type used by a consumer's `BrowserMarkdown.swift`; the Objective-C
   `NSPresentationIntent` implementation is `frameworks/Backports/src/Foundation/NSPresentationIntent15.m`.
 
-The Swift module below does not build for iOS 6 yet. Its build refuses, and its wrapper package refuses on load, with "not yet
-backported".
-
-- `SwiftData` (wrapper `revenant@swift-data`): `frameworks/Backports/src/SwiftData/DefaultStore.swift` imports `FoundationEssentials`, which the
-  iOS 6 SDK does not provide. Its build refuses with "not yet backported" before it compiles.
-

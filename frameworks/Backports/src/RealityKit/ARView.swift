@@ -8,7 +8,7 @@ public typealias RealityViewBase = NSView
 import SceneKit
 import simd
 import Foundation
-import RealityFoundation
+@_exported import RealityFoundation
 
 @MainActor
 public protocol SessionProviding: AnyObject {

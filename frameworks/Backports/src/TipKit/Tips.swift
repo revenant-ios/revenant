@@ -1,7 +1,4 @@
 import Foundation
-#if REVENANT_CARRIES_LOCALIZED_STRING
-import AppIntents
-#endif
 
 public protocol Tip {
     var title: Title { get }

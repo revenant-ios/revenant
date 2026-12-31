@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import FoundationEssentials
 
 public typealias DataStoreSnapshotValue = Codable & Sendable
 
@@ -88,12 +87,12 @@ extension DataStoreSnapshot {
 }
 
 public struct EditingState: Identifiable, Sendable {
-    public typealias ID = FoundationEssentials.UUID
+    public typealias ID = UUID
 
-    public let id: FoundationEssentials.UUID
+    public let id: UUID
     public var author: String?
 
-    public init(id: FoundationEssentials.UUID = FoundationEssentials.UUID(), author: String? = nil) {
+    public init(id: UUID = UUID(), author: String? = nil) {
         self.id = id
         self.author = author
     }

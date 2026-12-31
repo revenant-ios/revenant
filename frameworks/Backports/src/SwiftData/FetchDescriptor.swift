@@ -1,6 +1,4 @@
 import Foundation
-import FoundationEssentials
-import FoundationInternationalization
 
 public struct FetchDescriptor<T> where T: PersistentModel {
     public var predicate: Predicate<T>?
