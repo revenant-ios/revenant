@@ -445,7 +445,7 @@ void RevenantNWBrowserStart(nw_browser_t browser)
     revenant_browser_begin(browser);
 }
 
-nw_browser_t BACKPORT_IMPL(nw_browser_create)(nw_browse_descriptor_t descriptor, nw_parameters_t parameters)
+BACKPORT_RETAINED nw_browser_t BACKPORT_IMPL(nw_browser_create)(nw_browse_descriptor_t descriptor, nw_parameters_t parameters)
 {
     if (!descriptor)
         return NULL;

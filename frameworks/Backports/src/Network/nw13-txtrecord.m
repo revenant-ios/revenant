@@ -46,12 +46,12 @@ static nw_txt_record_find_key_t revenant_find(RevenantNWTxtRecord *record, const
     return ((NSData *)value).length ? nw_txt_record_find_key_non_empty_value : nw_txt_record_find_key_empty_value;
 }
 
-nw_txt_record_t BACKPORT_IMPL(nw_txt_record_create_dictionary)(void)
+BACKPORT_RETAINED nw_txt_record_t BACKPORT_IMPL(nw_txt_record_create_dictionary)(void)
 {
     return revenant_txt_record(YES);
 }
 
-nw_txt_record_t BACKPORT_IMPL(nw_txt_record_create_with_bytes)(const uint8_t *txt_bytes, size_t txt_len)
+BACKPORT_RETAINED nw_txt_record_t BACKPORT_IMPL(nw_txt_record_create_with_bytes)(const uint8_t *txt_bytes, size_t txt_len)
 {
     if (!txt_len)
         return NULL;
@@ -94,7 +94,7 @@ nw_txt_record_t BACKPORT_IMPL(nw_txt_record_create_with_bytes)(const uint8_t *tx
     return record;
 }
 
-nw_txt_record_t BACKPORT_IMPL(nw_txt_record_copy)(nw_txt_record_t txt_record)
+BACKPORT_RETAINED nw_txt_record_t BACKPORT_IMPL(nw_txt_record_copy)(nw_txt_record_t txt_record)
 {
     RevenantNWTxtRecord *source = (RevenantNWTxtRecord *)txt_record;
     if (!source)

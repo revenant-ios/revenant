@@ -206,7 +206,7 @@ static RevenantNWPathValue *revenant_path(SCNetworkReachabilityRef reachability,
     return path;
 }
 
-nw_path_monitor_t BACKPORT_IMPL(nw_path_monitor_create)(void)
+BACKPORT_RETAINED nw_path_monitor_t BACKPORT_IMPL(nw_path_monitor_create)(void)
 {
     RevenantNWPathMonitor *monitor = [[RevenantNWPathMonitor alloc] init];
     monitor->_required = nw_interface_type_other;
@@ -214,7 +214,7 @@ nw_path_monitor_t BACKPORT_IMPL(nw_path_monitor_create)(void)
     return monitor;
 }
 
-nw_path_monitor_t BACKPORT_IMPL(nw_path_monitor_create_with_type)(nw_interface_type_t required_interface_type)
+BACKPORT_RETAINED nw_path_monitor_t BACKPORT_IMPL(nw_path_monitor_create_with_type)(nw_interface_type_t required_interface_type)
 {
     RevenantNWPathMonitor *monitor = (RevenantNWPathMonitor *)nw_path_monitor_create();
     monitor->_required = required_interface_type;
@@ -361,12 +361,12 @@ bool BACKPORT_IMPL(nw_path_uses_interface_type)(nw_path_t path, nw_interface_typ
     return false;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_path_copy_effective_local_endpoint)(nw_path_t path)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_path_copy_effective_local_endpoint)(nw_path_t path)
 {
     return nil;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_path_copy_effective_remote_endpoint)(nw_path_t path)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_path_copy_effective_remote_endpoint)(nw_path_t path)
 {
     return nil;
 }

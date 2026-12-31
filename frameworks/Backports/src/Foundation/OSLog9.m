@@ -23,7 +23,7 @@ void BACKPORT_IMPL(_os_log_internal)(void *dso, os_log_t log, os_log_type_t type
     va_end(arguments);
 }
 
-os_log_t BACKPORT_IMPL(_os_log_create)(void *dso, const char *subsystem, const char *category)
+BACKPORT_RETAINED os_log_t BACKPORT_IMPL(_os_log_create)(void *dso, const char *subsystem, const char *category)
 {
     return revenant_os_log_named(subsystem, category);
 }

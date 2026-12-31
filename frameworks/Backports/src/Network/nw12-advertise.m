@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-nw_advertise_descriptor_t BACKPORT_IMPL(nw_advertise_descriptor_create_bonjour_service)(const char *name, const char *type, const char *domain)
+BACKPORT_RETAINED nw_advertise_descriptor_t BACKPORT_IMPL(nw_advertise_descriptor_create_bonjour_service)(const char *name, const char *type, const char *domain)
 {
     if (!type || !*type)
         return NULL;

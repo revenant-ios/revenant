@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-nw_endpoint_t BACKPORT_IMPL(nw_endpoint_create_url)(const char *url)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_endpoint_create_url)(const char *url)
 {
     if (!url || !*url)
         return NULL;
