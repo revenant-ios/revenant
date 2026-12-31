@@ -1,0 +1,65 @@
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#import "RevenantAssetImage.h"
+#import "RevenantAssetLookup.h"
+
+static UIImageOrientation RevenantImageOrientation(NSInteger exif)
+{
+    switch (exif) {
+        case 2: return UIImageOrientationUpMirrored;
+        case 3: return UIImageOrientationDown;
+        case 4: return UIImageOrientationDownMirrored;
+        case 5: return UIImageOrientationLeftMirrored;
+        case 6: return UIImageOrientationRight;
+        case 7: return UIImageOrientationRightMirrored;
+        case 8: return UIImageOrientationLeft;
+        default: return UIImageOrientationUp;
+    }
+}
+
+UIImage *RevenantAssetUIImageNamed(NSString *name, NSBundle *bundle, UITraitCollection *traits)
+{
+    if (![name isKindOfClass:[NSString class]] || !name.length)
+        return nil;
+    RevenantAssetCatalog *catalog = RevenantAssetCatalogInBundle(bundle);
+    RevenantAssetVariant variant = RevenantAssetVariantForTraits(traits);
+    RevenantAssetRendition *rendition = [catalog renditionNamed:name variant:variant layout:RevenantAssetLayoutAny];
+    if (!rendition && name.pathExtension.length)
+        rendition = [catalog renditionNamed:name.stringByDeletingPathExtension variant:variant layout:RevenantAssetLayoutAny];
+    if (!rendition || rendition.layout == RevenantAssetLayoutColor)
+        return nil;
+    NSString *reason = nil;
+    CGImageRef pixels = RevenantAssetCreateImage(catalog, rendition, &reason);
+    if (!pixels) {
+        if (reason)
+            RevenantAssetLogUnsupported(name, reason);
+        return nil;
+    }
+    CGFloat scale = rendition.scale ? rendition.scale / 100.0 : 1;
+    UIImage *image = [UIImage imageWithCGImage:pixels scale:scale orientation:RevenantImageOrientation(RevenantAssetEXIFOrientation(rendition))];
+    CGImageRelease(pixels);
+    if (rendition.flags & RevenantAssetFlagTemplate)
+        image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    RevenantAssetInsets insets;
+    if (RevenantAssetCapInsets(rendition, &insets))
+        image = [image resizableImageWithCapInsets:UIEdgeInsetsMake(insets.top, insets.left, insets.bottom, insets.right) resizingMode:UIImageResizingModeStretch];
+    return image;
+}
+
+@implementation UIImage (RevenantAssetCatalog)
+
++ (void)load
+{
+    Method original = class_getClassMethod([UIImage class], @selector(imageNamed:));
+    Method replacement = class_getClassMethod([UIImage class], @selector(revenant_imageNamed:));
+    if (original && replacement)
+        method_exchangeImplementations(original, replacement);
+}
+
++ (UIImage *)revenant_imageNamed:(NSString *)name
+{
+    UIImage *image = [self revenant_imageNamed:name];
+    return image ?: RevenantAssetUIImageNamed(name, [NSBundle mainBundle], nil);
+}
+
+@end
