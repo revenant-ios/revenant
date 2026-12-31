@@ -502,7 +502,7 @@ BOOL RevenantAssetResizingOf(RevenantAssetRendition *rendition, RevenantAssetRes
     NSData *slices = [rendition resourceWithIdentifier:RevenantResourceSlices];
     RevenantSpan span = {slices.bytes, slices.length};
     uint32_t count = 0;
-    if (!RevenantReadLE32(span, 0, &count) || count == 0 || (size_t)count * 16 > span.length - 4)
+    if (!RevenantReadLE32(span, 0, &count) || count == 0 || count > (span.length - 4) / 16)
         return NO;
     if (count == 1)
         return YES;
