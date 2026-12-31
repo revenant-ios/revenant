@@ -374,6 +374,28 @@ static void slidingJoint(void)
     }
 }
 
+static void slidingLimit(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(scene).gravity = CGVectorMake(-9.8, 0);
+    SKPhysicsBody *anchorBody = [SKPhysicsBody bodyWithCircleOfRadius:1];
+    anchorBody.dynamic = NO;
+    nodeAt(scene, CGPointMake(100, 300), anchorBody);
+    SKNode *slider = nodeAt(scene, CGPointMake(150, 300), [SKPhysicsBody bodyWithCircleOfRadius:10]);
+    SKPhysicsJointSliding *joint = [SKPhysicsJointSliding jointWithBodyA:anchorBody bodyB:bodyOf(slider) anchor:CGPointMake(100, 300) axis:CGVectorMake(1, 0)];
+    joint.shouldEnableLimits = YES;
+    joint.lowerDistanceLimit = -20;
+    joint.upperDistanceLimit = 30;
+    [worldOf(scene) addJoint:joint];
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 60; index++) {
+        tick(scene, renderer, index);
+        if (index == 30 || index == 60) {
+            printf("sliding limit frame %lu: slider %.4f %.4f\n", (unsigned long)index, slider.position.x, slider.position.y);
+        }
+    }
+}
+
 static void limitJoint(void)
 {
     SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
@@ -560,6 +582,7 @@ int main(void)
         fixedJoint();
         springJoint();
         slidingJoint();
+        slidingLimit();
         limitJoint();
         bodyActions();
         coding();
