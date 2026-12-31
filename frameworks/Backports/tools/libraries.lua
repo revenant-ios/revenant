@@ -7,11 +7,11 @@ end
 function read(libdir)
     local files = {}
     for _, file in ipairs(os.files(path.join(libdir, "lib*.dylib"))) do
-        if file:endswith("Backports.dylib") then
+        if file:endswith("Backports.dylib") or file:endswith("Gateway.dylib") then
             table.insert(files, file)
         end
     end
-    assert(#files > 0, "no lib*Backports.dylib in " .. libdir)
+    assert(#files > 0, "no lib*Backports.dylib or lib*Gateway.dylib in " .. libdir)
     local libraries, index = {}, {}
     for _, file in ipairs(files) do
         local library = {name = path.filename(file), symbols = {}, methods = {}}

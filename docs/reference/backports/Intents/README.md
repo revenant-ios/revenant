@@ -48,9 +48,36 @@ key path initializer, which turns the key path into its KVC string; the `INCallR
   search intent is `INConditionalOperatorAll`, the first enumerator.
 - No test in the tree compares these classes with an iOS 10 or later device.
 
+## Generated data classes
+
+The classes of the SDK that only hold values are generated from their declarations, so no class of them is a name in a list.
+`frameworks/Backports/tools/data_classes.lua` reads the Intents header AST and generates the implementation of a class when every
+member it declares is covered by a rule:
+
+- the superclass is `NSObject`, a class the sources implement, or a class generated before it;
+- the class adopts only `NSCopying`, `NSSecureCoding` (directly or through a superclass) and `NSObject`;
+- each property is stored in an ivar, and a designated initializer takes parameters that are declared properties of the class
+  or of an ancestor, not read only in the ancestor; a `copy` property is stored as a copy;
+- a plain `init` that is unavailable, or whose superclass has no plain initializer, makes the initializer refuse, since
+  `[super init]` would not compile.
+
+A generated class also gets `isEqual:` and `hash` over its own ivars, the coding of `RevenantCoding` when it is secure, and a copy when it
+is copying. Equality compares the class's own ivars only, as `INIntent`'s does, so an intent's identifier does not make two intents
+differ.
+
+A class with any other member is refused and written, with its reason, to `build/generated/backports/skeleton/data-classes-refused.txt`
+(framework, class, reason). The refusals are: a class method (the result-code factories of the resolution results, which need the
+hand-written base's code storage), an instance method that is not an initializer (behaviour: requests, `becomeCurrent`, the shortcut
+stores), an initializer whose parameter is no property, and a superclass that is refused. A refused class keeps its proxy and its
+stubs, which stop with `not implemented`.
+
+The generated Intents file compiles for armv7 with `-Werror=incomplete-implementation`, so every declared member that is not
+unavailable has an implementation. The generated classes are run on the host by `frameworks/Backports/tests/data_classes_test.lua`
+(copy, archive, equality and hash of a fixture); they are not run on an iOS 6 device.
+
 ## Not implemented
 
-`INDateComponentsRange`, `INRecurrenceRule`, `INMessageReaction`, `INSticker` and `INRideDriver` are implemented only where a
-source file of this tree names them (a category of `INDateComponentsRange` and one of `INRideDriver`); their other
-initializers and members come from the generated skeleton and stop with `not implemented` when called, as an unimplemented
-initializer of `INSendMessageIntent` stops the same way. A search intent cannot be built with a date range.
+`INDateComponentsRange` and `INRideDriver` are implemented only where a source file of this tree names them (a category of each);
+their other initializers and members come from the generated skeleton and stop with `not implemented` when called, as an
+unimplemented initializer of `INSendMessageIntent` stops the same way. `INRecurrenceRule`, `INMessageReaction` and `INSticker` are
+data classes and are generated. A search intent cannot be built with a date range.
