@@ -411,6 +411,7 @@ else
         facts_folder = "facts_folder_test.lua",
         forwarders = "forwarders_test.lua",
         foundation_base64 = "foundation_base64_test.lua",
+        foundation_url_resource_values = "foundation_url_resource_values_test.lua",
         imageio_destination = "imageio_destination_test.lua",
         imageio_metadata = "imageio_metadata_test.lua",
         imageio_source = "imageio_source_test.lua",
@@ -598,6 +599,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_packages("emulator-guest", "emulator", "swiftshader")
         add_tests("foundation_url_components")
         add_tests("foundation_url_resource_values")
+        add_tests("foundation_url_local_keys")
         add_tests("accessibility_custom_actions")
         add_tests("foundation_file_handle")
         add_tests("loader_class_backport")
