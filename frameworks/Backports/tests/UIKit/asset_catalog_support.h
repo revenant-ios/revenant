@@ -19,8 +19,10 @@
 
 @interface CUINamedImage : CUINamedLookup
 - (CGImageRef)image;
+- (CGImageRef)createImageFromPDFRenditionWithScale:(double)scale;
 - (double)scale;
 - (BOOL)isTemplate;
+- (BOOL)isVectorBased;
 @end
 
 @interface CUICatalog : NSObject

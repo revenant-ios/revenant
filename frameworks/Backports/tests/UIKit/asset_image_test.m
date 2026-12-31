@@ -29,6 +29,40 @@ static NSMutableArray *coreui_images(CUICatalog *catalog, NSString *name, double
     return found;
 }
 
+static BOOL near_pixels(NSData *a, NSData *b)
+{
+    if (a.length != b.length)
+        return NO;
+    const uint8_t *p = a.bytes, *q = b.bytes;
+    for (NSUInteger i = 0; i < a.length; i++)
+        if (abs((int)p[i] - (int)q[i]) > 1)
+            return NO;
+    return YES;
+}
+
+static void check_vector(CUICatalog *coreui, RevenantAssetCatalog *reader, NSString *name, uint16_t scale)
+{
+    NSString *label = [NSString stringWithFormat:@"%@ vector at %ux", name, scale];
+    RevenantAssetRendition *rendition = [reader renditionNamed:name variant:variant(scale) layout:RevenantAssetLayoutVector];
+    revenant_check(rendition != nil, [[label stringByAppendingString:@" is found in the catalogue"] UTF8String], @"no vector rendition");
+    if (!rendition)
+        return;
+    NSString *reason = nil;
+    CGImageRef image = RevenantAssetCreateVectorImage(rendition, scale, &reason);
+    revenant_check(image != NULL, [[label stringByAppendingString:@" is drawn"] UTF8String], [NSString stringWithFormat:@"the PDF is refused: %@", reason ?: @"malformed"]);
+    if (!image)
+        return;
+    NSData *ours = canonical(image);
+    BOOL same = NO;
+    for (id lookup in coreui_images(coreui, name, scale)) {
+        CGImageRef theirs = [(CUINamedImage *)lookup image];
+        if (theirs && [(CUINamedImage *)lookup isVectorBased] && near_pixels(canonical(theirs), ours))
+            same = YES;
+    }
+    revenant_check(same, [[label stringByAppendingString:@" matches the raster CoreUI holds for it, to one step"] UTF8String], @"the PDF drawing differs from the raster by more than one step");
+    CGImageRelease(image);
+}
+
 static void check_refused(RevenantAssetCatalog *reader, NSString *name, uint16_t scale)
 {
     NSString *label = [NSString stringWithFormat:@"%@ at %ux", name, scale];
@@ -128,6 +162,9 @@ int main(int argc, char **argv)
         check_image(coreui, reader, @"Pattern", 2, NO);
         check_image(coreui, reader, @"Photo", 1, NO);
         check_refused(reader, @"Gray", 1);
+        check_vector(coreui, reader, @"Vector", 1);
+        check_vector(coreui, reader, @"Vector", 2);
+        check_vector(coreui, reader, @"Vector", 3);
         check_image(coreui, reader, @"Template", 1, YES);
 
         NSString *folder = [work stringByAppendingPathComponent:@"damaged-images"];

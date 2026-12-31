@@ -18,6 +18,7 @@ typedef struct {
 
 typedef NS_ENUM(uint32_t, RevenantAssetLayout) {
     RevenantAssetLayoutAny = 0,
+    RevenantAssetLayoutVector = 9,
     RevenantAssetLayoutRawData = 1000,
     RevenantAssetLayoutColor = 1009,
 };

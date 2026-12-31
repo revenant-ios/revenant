@@ -1,5 +1,6 @@
 #import "RevenantAssetCatalog.h"
 
+static const uint32_t RevenantAttributePart = 2;
 static const uint32_t RevenantAttributeScale = 12;
 static const uint32_t RevenantAttributeThemeAppearance = 7;
 static const uint32_t RevenantAttributeIdiom = 15;
@@ -380,7 +381,7 @@ static NSInteger RevenantWeight(uint32_t attribute)
     }
 }
 
-- (NSInteger)scoreKey:(RevenantSpan)key facet:(NSDictionary<NSNumber *, NSNumber *> *)facet variant:(RevenantAssetVariant)variant
+- (NSInteger)scoreKey:(RevenantSpan)key facet:(NSDictionary<NSNumber *, NSNumber *> *)facet variant:(RevenantAssetVariant)variant anyPart:(BOOL)anyPart
 {
     if (key.length < 2 * _keyFormat.count)
         return -1;
@@ -391,6 +392,8 @@ static NSInteger RevenantWeight(uint32_t attribute)
         RevenantReadLE16(key, 2 * position, &held);
         NSNumber *named = facet[@(attribute)];
         NSInteger rank = named ? (named.unsignedShortValue == held ? 2 : -1) : RevenantRank(attribute, held, variant);
+        if (anyPart && attribute == RevenantAttributePart)
+            rank = 1;
         if (rank < 0)
             return -1;
         total += rank * RevenantWeight(attribute);
@@ -436,7 +439,7 @@ static NSInteger RevenantWeight(uint32_t attribute)
     NSMutableArray<RevenantAssetRenditionEntry *> *candidates = [NSMutableArray array];
     NSMutableArray<NSNumber *> *scores = [NSMutableArray array];
     for (RevenantAssetRenditionEntry *entry in [self entriesForIdentifier:identifier.unsignedShortValue]) {
-        NSInteger score = [self scoreKey:entry.key facet:facet variant:variant];
+        NSInteger score = [self scoreKey:entry.key facet:facet variant:variant anyPart:layout == RevenantAssetLayoutVector];
         if (score >= 0) {
             [candidates addObject:entry];
             [scores addObject:@(score)];

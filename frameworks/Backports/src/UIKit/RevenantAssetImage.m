@@ -3,6 +3,7 @@
 #import "RevenantAssetDeepmap.h"
 #import <ImageIO/ImageIO.h>
 #import <compression.h>
+#import <math.h>
 #import <stdlib.h>
 #import <string.h>
 
@@ -179,8 +180,8 @@ static void RevenantFormatToBGRA(NSString *format, const uint8_t *src, size_t st
                 d[2] = s[2];
                 d[3] = opaque ? 255 : s[3];
             } else if ([format isEqualToString:@"GA8 "]) {
-                d[0] = d[1] = d[2] = s[0];
-                d[3] = opaque ? 255 : s[1];
+                d[0] = d[1] = d[2] = s[1];
+                d[3] = opaque ? 255 : s[0];
             } else if ([format isEqualToString:@"GRAY"]) {
                 d[0] = d[1] = d[2] = s[0];
                 d[3] = 255;
@@ -210,6 +211,7 @@ static NSData *RevenantBitmapPixels(RevenantSpan payload, NSString *format, uint
         return nil;
     BOOL opaque = flags & RevenantBitmapOpaque;
     size_t needed = stride * (height - 1) + (size_t)width * bpp;
+    size_t capacity = stride * height;
     NSMutableData *raw = [NSMutableData data];
     NSMutableData *converted = [NSMutableData dataWithLength:(size_t)width * height * 4];
     uint8_t *bgra = converted.mutableBytes;
@@ -224,7 +226,7 @@ static NSData *RevenantBitmapPixels(RevenantSpan payload, NSString *format, uint
         RevenantSpan span = {data.bytes, data.length};
         switch (encoding) {
             case RevenantEncodingUncompressed:
-                if (data.length > needed - raw.length)
+                if (data.length > capacity - raw.length)
                     return nil;
                 [raw appendData:data];
                 break;
@@ -238,7 +240,7 @@ static NSData *RevenantBitmapPixels(RevenantSpan payload, NSString *format, uint
             case RevenantEncodingZIP:
             case RevenantEncodingLZFSE:
             case RevenantEncodingLZVN: {
-                size_t limit = needed - raw.length;
+                size_t limit = capacity - raw.length;
                 if (encoding == RevenantEncodingLZVN && datas.count > 1) {
                     if ((size_t)chunkRows * stride > limit)
                         return nil;
@@ -297,25 +299,89 @@ static CGImageRef RevenantCGImageFromBGRA(NSData *pixels, size_t width, size_t h
     return image;
 }
 
-static CGImageRef RevenantJPEGImage(RevenantSpan payload)
+static NSData *RevenantDWARBody(RevenantSpan payload)
 {
     uint32_t compression = 0, length = 0;
     if (payload.length < 12 || memcmp(payload.bytes, "DWAR", 4) || !RevenantReadLE32(payload, 4, &compression) || !RevenantReadLE32(payload, 8, &length) ||
         length != payload.length - 12)
-        return NULL;
+        return nil;
     RevenantSpan body = RevenantSubspan(payload, 12, length);
-    NSData *data = nil;
-    if (compression == 0) {
-        data = [NSData dataWithBytes:body.bytes length:body.length];
-    } else if (compression == RevenantEncodingLZFSE && RevenantAssetIsAppleStream(body)) {
-        data = RevenantAssetDecodeAppleStreams(body, RevenantMaximumBytes);
-    }
+    if (compression == 0)
+        return [NSData dataWithBytes:body.bytes length:body.length];
+    if (compression == RevenantEncodingLZFSE && RevenantAssetIsAppleStream(body))
+        return RevenantAssetDecodeAppleStreams(body, RevenantMaximumBytes);
+    return nil;
+}
+
+static CGImageRef RevenantJPEGImage(RevenantSpan payload)
+{
+    NSData *data = RevenantDWARBody(payload);
     if (!data)
         return NULL;
     CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
     CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
     if (source)
         CFRelease(source);
+    return image;
+}
+
+CGImageRef RevenantAssetCreateVectorImage(RevenantAssetRendition *rendition, CGFloat scale, NSString *_Nullable *_Nullable unsupported)
+{
+    if (!(scale > 0) || scale > 8) {
+        RevenantAssetRefuse(unsupported, @"a vector scale outside 0 to 8");
+        return NULL;
+    }
+    NSData *pdf = RevenantDWARBody(rendition.payload);
+    if (!pdf) {
+        RevenantAssetRefuse(unsupported, @"a vector payload without DWAR framing");
+        return NULL;
+    }
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)pdf);
+    CGPDFDocumentRef document = provider ? CGPDFDocumentCreateWithProvider(provider) : NULL;
+    CGPDFPageRef page = document ? CGPDFDocumentGetPage(document, 1) : NULL;
+    CGImageRef image = NULL;
+    if (page) {
+        CGRect box = CGPDFPageGetBoxRect(page, kCGPDFMediaBox);
+        int rotation = CGPDFPageGetRotationAngle(page);
+        CGSize size = rotation % 180 ? CGSizeMake(box.size.height, box.size.width) : box.size;
+        size_t width = (size_t)ceil(size.width * scale), height = (size_t)ceil(size.height * scale);
+        if (width == 0 || height == 0 || width > RevenantMaximumBytes / 4 / height) {
+            RevenantAssetRefuse(unsupported, @"a vector page of an unusable size");
+        } else {
+            NSMutableData *pixels = [NSMutableData dataWithLength:width * height * 4];
+            CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+            CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, width, height, 8, width * 4, space, kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+            CGColorSpaceRelease(space);
+            if (context) {
+                CGAffineTransform transform = CGAffineTransformIdentity;
+                switch (((rotation % 360) + 360) % 360) {
+                    case 90:
+                        transform = CGAffineTransformMake(0, -1, 1, 0, 0, box.size.width);
+                        break;
+                    case 180:
+                        transform = CGAffineTransformMake(-1, 0, 0, -1, box.size.width, box.size.height);
+                        break;
+                    case 270:
+                        transform = CGAffineTransformMake(0, 1, -1, 0, box.size.height, 0);
+                        break;
+                    default:
+                        break;
+                }
+                transform = CGAffineTransformTranslate(transform, -box.origin.x, -box.origin.y);
+                transform = CGAffineTransformConcat(transform, CGAffineTransformMakeScale(scale, scale));
+                CGContextConcatCTM(context, transform);
+                CGContextDrawPDFPage(context, page);
+                CGContextRelease(context);
+                image = RevenantCGImageFromBGRA(pixels, width, height);
+            }
+        }
+    } else {
+        RevenantAssetRefuse(unsupported, @"a PDF that CoreGraphics does not open");
+    }
+    if (document)
+        CGPDFDocumentRelease(document);
+    if (provider)
+        CGDataProviderRelease(provider);
     return image;
 }
 
@@ -359,7 +425,14 @@ static CGImageRef RevenantCreateImage(RevenantAssetCatalog *catalog, RevenantAss
         CGImageRef source = RevenantCreateImage(catalog, target, depth + 1, unsupported);
         if (!source)
             return NULL;
-        CGImageRef cropped = CGImageCreateWithImageInRect(source, CGRectMake(frameX, frameY, frameWidth, frameHeight));
+        size_t sourceWidth = CGImageGetWidth(source), sourceHeight = CGImageGetHeight(source);
+        if (frameWidth == 0 || frameHeight == 0 || frameX > sourceWidth || frameWidth > sourceWidth - frameX || frameY > sourceHeight || frameHeight > sourceHeight - frameY) {
+            CGImageRelease(source);
+            RevenantAssetRefuse(unsupported, @"an internal link whose frame lies outside its atlas");
+            return NULL;
+        }
+        CGFloat top = sourceHeight - (frameY + frameHeight);
+        CGImageRef cropped = CGImageCreateWithImageInRect(source, CGRectMake(frameX, top, frameWidth, frameHeight));
         CGImageRelease(source);
         return cropped;
     }

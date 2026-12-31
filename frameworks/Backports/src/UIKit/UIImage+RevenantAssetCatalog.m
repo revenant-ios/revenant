@@ -17,12 +17,35 @@ static UIImageOrientation RevenantImageOrientation(NSInteger exif)
     }
 }
 
+static UIImage *RevenantAssetVectorUIImage(RevenantAssetCatalog *catalog, NSString *name, RevenantAssetVariant variant)
+{
+    RevenantAssetRendition *vector = [catalog renditionNamed:name variant:variant layout:RevenantAssetLayoutVector];
+    if (!vector)
+        return nil;
+    NSString *reason = nil;
+    CGFloat scale = variant.scale;
+    CGImageRef pixels = RevenantAssetCreateVectorImage(vector, scale, &reason);
+    if (!pixels) {
+        if (reason)
+            RevenantAssetLogUnsupported(name, reason);
+        return nil;
+    }
+    UIImage *image = [UIImage imageWithCGImage:pixels scale:scale orientation:UIImageOrientationUp];
+    CGImageRelease(pixels);
+    if (vector.flags & RevenantAssetFlagTemplate)
+        image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    return image;
+}
+
 UIImage *RevenantAssetUIImageNamed(NSString *name, NSBundle *bundle, UITraitCollection *traits)
 {
     if (![name isKindOfClass:[NSString class]] || !name.length)
         return nil;
     RevenantAssetCatalog *catalog = RevenantAssetCatalogInBundle(bundle);
     RevenantAssetVariant variant = RevenantAssetVariantForTraits(traits);
+    UIImage *vector = RevenantAssetVectorUIImage(catalog, name, variant);
+    if (vector)
+        return vector;
     RevenantAssetRendition *rendition = [catalog renditionNamed:name variant:variant layout:RevenantAssetLayoutAny];
     if (!rendition && name.pathExtension.length)
         rendition = [catalog renditionNamed:name.stringByDeletingPathExtension variant:variant layout:RevenantAssetLayoutAny];
