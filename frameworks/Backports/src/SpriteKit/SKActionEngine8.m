@@ -10,42 +10,78 @@
 static char RevenantSKNodeStateKey;
 static BOOL revenant_stepping = NO;
 
-@interface RevenantSKNodeState : NSObject
-@property (nonatomic, weak) SKNode *node;
-@property (nonatomic, strong) NSMutableArray<RevenantSKActionRun *> *runs;
-@property (nonatomic) NSTimeInterval lastTime;
-@property (nonatomic) BOOL hasLastTime;
-@property (nonatomic) BOOL registered;
-@property (nonatomic) BOOL inRegistry;
+@interface RevenantSKNodeState : NSObject {
+@package
+    __unsafe_unretained SKNode *_node;
+    NSMutableArray<RevenantSKActionRun *> *_runs;
+    CFArrayRef _runList;
+    NSTimeInterval _lastTime;
+    BOOL _hasLastTime;
+    BOOL _registered;
+    BOOL _listed;
+    NSUInteger _slot;
+}
 @end
+
+static struct {
+    __unsafe_unretained RevenantSKNodeState **slots;
+    NSUInteger count;
+    NSUInteger capacity;
+} revenant_registry;
+
+static void revenant_registry_compact(void)
+{
+    NSUInteger kept = 0;
+    for (NSUInteger index = 0; index < revenant_registry.count; index++) {
+        __unsafe_unretained RevenantSKNodeState *state = revenant_registry.slots[index];
+        if (!state) {
+            continue;
+        }
+        if (!state->_registered) {
+            state->_listed = NO;
+            continue;
+        }
+        state->_slot = kept;
+        revenant_registry.slots[kept++] = state;
+    }
+    revenant_registry.count = kept;
+}
+
+static void revenant_registry_add(__unsafe_unretained RevenantSKNodeState *state)
+{
+    BOOL compacted = revenant_registry.count == revenant_registry.capacity && !revenant_stepping;
+    if (compacted) {
+        revenant_registry_compact();
+    }
+    if (revenant_registry.count == revenant_registry.capacity || (revenant_registry.count * 2 > revenant_registry.capacity && compacted)) {
+        NSUInteger capacity = MAX(revenant_registry.capacity * 2, (NSUInteger)64);
+        revenant_registry.slots = (__unsafe_unretained RevenantSKNodeState **)reallocf(revenant_registry.slots, capacity * sizeof(*revenant_registry.slots));
+        revenant_registry.capacity = capacity;
+    }
+    state->_listed = YES;
+    state->_slot = revenant_registry.count;
+    revenant_registry.slots[revenant_registry.count++] = state;
+}
 
 @implementation RevenantSKNodeState
 
-@synthesize node = _node;
-@synthesize runs = _runs;
-@synthesize lastTime = _lastTime;
-@synthesize hasLastTime = _hasLastTime;
-@synthesize registered = _registered;
-@synthesize inRegistry = _inRegistry;
+- (void)dealloc
+{
+    if (_listed) {
+        revenant_registry.slots[_slot] = nil;
+    }
+}
 
 @end
-
-static NSMutableArray<RevenantSKNodeState *> *revenant_registry(void)
-{
-    static NSMutableArray<RevenantSKNodeState *> *registry = nil;
-    if (!registry) {
-        registry = [NSMutableArray array];
-    }
-    return registry;
-}
 
 static RevenantSKNodeState *revenant_state(SKNode *node, BOOL create)
 {
     RevenantSKNodeState *state = objc_getAssociatedObject(node, &RevenantSKNodeStateKey);
     if (!state && create) {
         state = [[RevenantSKNodeState alloc] init];
-        state.node = node;
-        state.runs = [NSMutableArray array];
+        state->_node = node;
+        state->_runs = [NSMutableArray array];
+        state->_runList = (__bridge CFArrayRef)state->_runs;
         objc_setAssociatedObject(node, &RevenantSKNodeStateKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return state;
@@ -53,21 +89,20 @@ static RevenantSKNodeState *revenant_state(SKNode *node, BOOL create)
 
 static void revenant_register(RevenantSKNodeState *state)
 {
-    if (state.registered) {
+    if (state->_registered) {
         return;
     }
-    state.registered = YES;
-    state.hasLastTime = NO;
-    if (!state.inRegistry) {
-        state.inRegistry = YES;
-        [revenant_registry() addObject:state];
+    state->_registered = YES;
+    state->_hasLastTime = NO;
+    if (!state->_listed) {
+        revenant_registry_add(state);
     }
 }
 
-static void revenant_unregister(RevenantSKNodeState *state)
+static void revenant_unregister(__unsafe_unretained RevenantSKNodeState *state)
 {
-    state.registered = NO;
-    state.hasLastTime = NO;
+    state->_registered = NO;
+    state->_hasLastTime = NO;
 }
 
 static RevenantSKActionRun *revenant_run_with_key(RevenantSKNodeState *state, NSString *key)
@@ -75,8 +110,8 @@ static RevenantSKActionRun *revenant_run_with_key(RevenantSKNodeState *state, NS
     if (!key) {
         return nil;
     }
-    for (RevenantSKActionRun *run in state.runs) {
-        if (!run.removed && [run.key isEqualToString:key]) {
+    for (RevenantSKActionRun *run in state->_runs) {
+        if (!run->_removed && [run->_key isEqualToString:key]) {
             return run;
         }
     }
@@ -85,20 +120,20 @@ static RevenantSKActionRun *revenant_run_with_key(RevenantSKNodeState *state, NS
 
 static void revenant_drop(RevenantSKNodeState *state, RevenantSKActionRun *run)
 {
-    run.removed = YES;
+    run->_removed = YES;
     if (!revenant_stepping) {
-        [state.runs removeObject:run];
-        if (state.runs.count == 0) {
+        [state->_runs removeObject:run];
+        if (state->_runs.count == 0) {
             revenant_unregister(state);
         }
     }
 }
 
-static void revenant_compact(RevenantSKNodeState *state)
+static void revenant_compact(__unsafe_unretained RevenantSKNodeState *state)
 {
-    NSMutableArray<RevenantSKActionRun *> *runs = state.runs;
+    NSMutableArray<RevenantSKActionRun *> *runs = state->_runs;
     for (NSUInteger index = runs.count; index-- > 0;) {
-        if (runs[index].removed) {
+        if (runs[index]->_removed) {
             [runs removeObjectAtIndex:index];
         }
     }
@@ -114,8 +149,7 @@ void RevenantSKRunAction(SKNode *node, SKAction *action, NSString *key, void (^c
     if (existing) {
         revenant_drop(state, existing);
     }
-    RevenantSKActionRun *run = [[RevenantSKActionRun alloc] initWithAction:action key:key completion:completion];
-    [state.runs addObject:run];
+    [state->_runs addObject:[[RevenantSKActionRun alloc] initWithAction:action key:key completion:completion]];
     revenant_register(state);
 }
 
@@ -134,11 +168,11 @@ void RevenantSKRemoveAllActions(SKNode *node)
     if (!state) {
         return;
     }
-    for (RevenantSKActionRun *run in state.runs) {
-        run.removed = YES;
+    for (RevenantSKActionRun *run in state->_runs) {
+        run->_removed = YES;
     }
     if (!revenant_stepping) {
-        [state.runs removeAllObjects];
+        [state->_runs removeAllObjects];
     }
     revenant_unregister(state);
 }
@@ -146,7 +180,8 @@ void RevenantSKRemoveAllActions(SKNode *node)
 SKAction *RevenantSKActionForKey(SKNode *node, NSString *key)
 {
     RevenantSKNodeState *state = revenant_state(node, NO);
-    return state ? revenant_run_with_key(state, key).action : nil;
+    RevenantSKActionRun *run = state ? revenant_run_with_key(state, key) : nil;
+    return run ? run->_action : nil;
 }
 
 BOOL RevenantSKHasActions(SKNode *node)
@@ -155,96 +190,81 @@ BOOL RevenantSKHasActions(SKNode *node)
     if (!state) {
         return NO;
     }
-    for (RevenantSKActionRun *run in state.runs) {
-        if (!run.removed) {
+    for (RevenantSKActionRun *run in state->_runs) {
+        if (!run->_removed) {
             return YES;
         }
     }
     return NO;
 }
 
-static SKNode *revenant_root(SKNode *node)
+#if defined(REVENANT_HOST_BUILD)
+
+BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained SKScene *scene, BOOL *paused, BOOL *frozen)
 {
     SKNode *root = node;
+    *paused = node.paused;
+    *frozen = NO;
     while (root.parent) {
         root = root.parent;
+        *paused = *paused || root.paused;
+        *frozen = *frozen || root.speed != 1;
     }
-    return root;
+    return root == scene;
 }
 
-static BOOL revenant_frozen_by_ancestor(SKNode *node)
-{
-    for (SKNode *ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
-        if (ancestor.speed != 1) {
-            return YES;
-        }
-    }
-    return NO;
-}
+#endif
 
-static BOOL revenant_paused_with_ancestors(SKNode *node)
+static void revenant_step_node(__unsafe_unretained RevenantSKNodeState *state, __unsafe_unretained SKNode *node, BOOL paused, NSTimeInterval now)
 {
-    for (SKNode *current = node; current; current = current.parent) {
-        if (current.paused) {
-            return YES;
-        }
-    }
-    return NO;
-}
-
-static void revenant_step_node(RevenantSKNodeState *state, SKNode *node, SKScene *scene, NSTimeInterval now)
-{
-    if (revenant_frozen_by_ancestor(node)) {
-        return;
-    }
-    NSMutableArray<RevenantSKActionRun *> *runs = state.runs;
-    BOOL paused = revenant_paused_with_ancestors(node);
-    if (paused) {
-        for (RevenantSKActionRun *run in runs) {
-            if (!run.begun && !run.removed) {
-                run.begun = YES;
-                run.ignorePause = YES;
-                run.deadFrames = 2;
-            }
-        }
-    }
+    CFArrayRef runs = state->_runList;
+    CFIndex started = CFArrayGetCount(runs);
     BOOL anyRunning = NO;
-    for (RevenantSKActionRun *run in runs) {
-        if (!run.removed && (!paused || run.ignorePause)) {
-            anyRunning = YES;
-            break;
+    for (CFIndex index = 0; index < started; index++) {
+        __unsafe_unretained RevenantSKActionRun *run = (__bridge RevenantSKActionRun *)CFArrayGetValueAtIndex(runs, index);
+        if (run->_removed) {
+            continue;
         }
+        if (paused && !run->_begun) {
+            run->_begun = YES;
+            run->_ignorePause = YES;
+            run->_deadFrames = 2;
+        }
+        anyRunning = anyRunning || !paused || run->_ignorePause;
     }
     if (!anyRunning) {
         return;
     }
-    NSTimeInterval dt = 0;
-    if (state.hasLastTime) {
-        dt = now - state.lastTime;
-    }
-    state.lastTime = now;
-    state.hasLastTime = YES;
+    NSTimeInterval dt = state->_hasLastTime ? now - state->_lastTime : 0;
+    state->_lastTime = now;
+    state->_hasLastTime = YES;
     NSTimeInterval nodeDt = dt * node.speed;
-    NSUInteger started = runs.count;
-    for (NSUInteger index = 0; index < started && index < runs.count; index++) {
-        RevenantSKActionRun *run = runs[index];
-        if (run.removed || (paused && !run.ignorePause)) {
+    BOOL ended = NO;
+    for (CFIndex index = 0; index < started; index++) {
+        __unsafe_unretained RevenantSKActionRun *run = (__bridge RevenantSKActionRun *)CFArrayGetValueAtIndex(runs, index);
+        if (run->_removed) {
+            ended = YES;
             continue;
         }
-        run.begun = YES;
-        if (run.deadFrames > 0) {
-            run.deadFrames--;
+        if (paused && !run->_ignorePause) {
             continue;
         }
-        NSTimeInterval rest = 0;
-        if ([run advanceOn:node by:nodeDt leftover:&rest]) {
-            run.removed = YES;
-            if (run.completion) {
-                run.completion();
+        run->_begun = YES;
+        if (run->_deadFrames > 0) {
+            run->_deadFrames--;
+            continue;
+        }
+        if (RevenantSKAdvanceRun(run, node, nodeDt)) {
+            run->_removed = YES;
+            if (run->_completion) {
+                run->_completion();
             }
         }
+        ended = ended || run->_removed;
     }
-    revenant_compact(state);
+    if (ended || !state->_registered) {
+        revenant_compact(state);
+    }
 }
 
 void RevenantSKStepActions(SKScene *scene, NSTimeInterval now)
@@ -252,25 +272,23 @@ void RevenantSKStepActions(SKScene *scene, NSTimeInterval now)
     if (scene.paused || revenant_stepping) {
         return;
     }
-    NSMutableArray<RevenantSKNodeState *> *registry = revenant_registry();
     revenant_stepping = YES;
-    NSUInteger count = registry.count;
-    for (NSUInteger index = 0; index < count && index < registry.count; index++) {
-        RevenantSKNodeState *state = registry[index];
-        SKNode *node = state.node;
-        if (!node || !state.registered || revenant_root(node) != scene) {
+    NSUInteger count = revenant_registry.count;
+    for (NSUInteger index = 0; index < count; index++) {
+        __unsafe_unretained RevenantSKNodeState *state = revenant_registry.slots[index];
+        if (!state || !state->_registered) {
             continue;
         }
-        revenant_step_node(state, node, scene, now);
+        BOOL paused = NO;
+        BOOL frozen = NO;
+        if (!RevenantSKFindScene(state->_node, scene, &paused, &frozen) || frozen) {
+            continue;
+        }
+        __attribute__((objc_precise_lifetime)) SKNode *node = state->_node;
+        revenant_step_node(state, node, paused, now);
     }
     revenant_stepping = NO;
-    for (NSUInteger index = registry.count; index-- > 0;) {
-        RevenantSKNodeState *state = registry[index];
-        if (!state.registered) {
-            state.inRegistry = NO;
-            [registry removeObjectAtIndex:index];
-        }
-    }
+    revenant_registry_compact();
 }
 
 #if !defined(REVENANT_HOST_BUILD)

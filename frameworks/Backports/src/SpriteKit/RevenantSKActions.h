@@ -57,44 +57,25 @@ typedef struct {
 + (instancetype)revenantUnbuiltNamed:(NSString *)name text:(NSString *)text;
 @end
 
-@interface SKAction (RevenantRuntime)
-- (RevenantSKActionKind)revenantKind;
-- (NSUInteger)revenantChannelCount;
-- (RevenantSKChannelSpec)revenantChannelAtIndex:(NSUInteger)index;
-- (NSArray<SKAction *> *)revenantChildren;
-- (NSInteger)revenantRepeatCount;
-- (BOOL)revenantIsInstant;
-- (void)revenantPerformInstantOn:(SKNode *)node;
-- (void)revenantCustomOn:(SKNode *)node elapsed:(CGFloat)elapsed;
-- (float)revenantTimingValueAt:(float)fraction;
-- (NSData *)revenantPathPoints;
-- (NSData *)revenantPathCumulative;
-- (BOOL)revenantAsOffset;
-- (BOOL)revenantOrientToPath;
-- (NSArray *)revenantTextures;
-- (NSTimeInterval)revenantTimePerFrame;
-- (BOOL)revenantRestoresTexture;
-- (NSString *)revenantUnbuiltText;
-@end
-
-@interface RevenantSKActionRun : NSObject
+@interface RevenantSKActionRun : NSObject {
+@package
+    SKAction *_action;
+    NSString *_key;
+    void (^_completion)(void);
+    BOOL _removed;
+    BOOL _begun;
+    BOOL _ignorePause;
+    NSInteger _deadFrames;
+}
 - (instancetype)initWithAction:(SKAction *)action key:(NSString *)key completion:(void (^)(void))completion;
-@property (nonatomic, readonly) SKAction *action;
-@property (nonatomic, readonly) NSString *key;
-@property (nonatomic, readonly) void (^completion)(void);
-@property (nonatomic, readonly) BOOL started;
-@property (nonatomic, readonly) BOOL finishedRun;
-@property (nonatomic) BOOL removed;
-@property (nonatomic) BOOL begun;
-@property (nonatomic) BOOL ignorePause;
-@property (nonatomic) NSInteger deadFrames;
-- (BOOL)advanceOn:(SKNode *)node by:(NSTimeInterval)dt leftover:(NSTimeInterval *)leftover;
 @end
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+BOOL RevenantSKAdvanceRun(__unsafe_unretained RevenantSKActionRun *run, __unsafe_unretained SKNode *node, NSTimeInterval dt);
+BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained SKScene *scene, BOOL *paused, BOOL *frozen);
 void RevenantSKRunAction(SKNode *node, SKAction *action, NSString *key, void (^completion)(void));
 void RevenantSKRemoveActionForKey(SKNode *node, NSString *key);
 void RevenantSKRemoveAllActions(SKNode *node);

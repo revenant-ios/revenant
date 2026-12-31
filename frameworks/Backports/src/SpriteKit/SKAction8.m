@@ -148,6 +148,7 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
 }
 
 @implementation SKAction {
+@package
     RevenantSKActionKind _kind;
     NSTimeInterval _duration;
     CGFloat _speed;
@@ -660,41 +661,6 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
     return revenant_compound(RevenantSKActionKindRepeat, @[action], -1);
 }
 
-- (RevenantSKActionKind)revenantKind { return _kind; }
-- (NSUInteger)revenantChannelCount { return _channelCount; }
-- (RevenantSKChannelSpec)revenantChannelAtIndex:(NSUInteger)index { return _channels[index]; }
-- (NSArray<SKAction *> *)revenantChildren { return _children; }
-- (NSInteger)revenantRepeatCount { return _repeatCount; }
-- (NSData *)revenantPathPoints { return _pathPoints; }
-- (NSData *)revenantPathCumulative { return _pathCumulative; }
-- (BOOL)revenantAsOffset { return _asOffset; }
-- (BOOL)revenantOrientToPath { return _orientToPath; }
-- (NSArray *)revenantTextures { return _textures; }
-- (NSTimeInterval)revenantTimePerFrame { return _timePerFrame; }
-- (BOOL)revenantRestoresTexture { return _restoresTexture; }
-- (NSString *)revenantUnbuiltText { return _unbuiltText; }
-
-- (BOOL)revenantIsInstant
-{
-    switch (_kind) {
-        case RevenantSKActionKindBlock:
-        case RevenantSKActionKindHide:
-        case RevenantSKActionKindUnhide:
-        case RevenantSKActionKindRemove:
-        case RevenantSKActionKindTexture:
-        case RevenantSKActionKindUnbuilt:
-            return YES;
-        case RevenantSKActionKindChannels:
-        case RevenantSKActionKindWait:
-        case RevenantSKActionKindCustom:
-        case RevenantSKActionKindFollowPath:
-        case RevenantSKActionKindAnimate:
-            return _duration <= 0;
-        default:
-            return NO;
-    }
-}
-
 - (void)revenantPerformInstantOn:(SKNode *)node
 {
     switch (_kind) {
@@ -722,31 +688,6 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
             break;
         default:
             break;
-    }
-}
-
-- (void)revenantCustomOn:(SKNode *)node elapsed:(CGFloat)elapsed
-{
-    _customBlock(node, elapsed);
-}
-
-- (float)revenantTimingValueAt:(float)fraction
-{
-    float t = (float)revenant_clamp_unit(fraction);
-    if (_timingFunction) {
-        return _timingFunction(t);
-    }
-    switch (_timingMode) {
-        case SKActionTimingEaseIn:
-            return 2 * t * t - t * t * t;
-        case SKActionTimingEaseOut: {
-            float u = 1 - t;
-            return 1 - (2 * u * u - u * u * u);
-        }
-        case SKActionTimingEaseInEaseOut:
-            return 3 * t * t - 2 * t * t * t;
-        default:
-            return t;
     }
 }
 
@@ -909,101 +850,116 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
 
 @end
 
-@implementation RevenantSKActionRun {
-    SKAction *_action;
-    NSString *_key;
-    void (^_completion)(void);
-    BOOL _removed;
-    BOOL _begun;
-    BOOL _ignorePause;
-    NSInteger _deadFrames;
-    NSMutableArray<RevenantSKActionRun *> *_children;
-    NSUInteger _index;
-    BOOL _deferred;
-    NSInteger _remaining;
-    RevenantSKActionRun *_repeated;
-    BOOL _started;
-    BOOL _finished;
-    NSTimeInterval _leftover;
-    NSTimeInterval _elapsed;
-    CGFloat _start[REVENANT_CHANNEL_CAPACITY];
-    CGFloat _target[REVENANT_CHANNEL_CAPACITY];
-    CGFloat _delta[REVENANT_CHANNEL_CAPACITY];
-    float _previousEased;
-    CGPoint _origin;
-    NSUInteger _pathSegment;
-    SKTexture *_startTexture;
+typedef struct RevenantSKStep {
+    __unsafe_unretained SKAction *action;
+    struct RevenantSKStep *children;
+    NSUInteger childCount;
+    NSUInteger index;
+    NSInteger remaining;
+    BOOL deferred;
+    BOOL started;
+    BOOL finished;
+    NSTimeInterval leftover;
+    NSTimeInterval elapsed;
+    CGFloat start[REVENANT_CHANNEL_CAPACITY];
+    CGFloat target[REVENANT_CHANNEL_CAPACITY];
+    float previousEased;
+    CGPoint origin;
+    NSUInteger pathSegment;
+    CFTypeRef startTexture;
+} RevenantSKStep;
+
+static void revenant_step_reset(RevenantSKStep *step)
+{
+    step->index = 0;
+    step->deferred = NO;
+    step->started = NO;
+    step->finished = NO;
+    if (step->startTexture) {
+        CFRelease(step->startTexture);
+        step->startTexture = NULL;
+    }
+    for (NSUInteger index = 0; index < step->childCount; index++) {
+        revenant_step_reset(&step->children[index]);
+    }
 }
 
-@synthesize removed = _removed;
-@synthesize begun = _begun;
-@synthesize ignorePause = _ignorePause;
-@synthesize deadFrames = _deadFrames;
-
-- (instancetype)initWithAction:(SKAction *)action key:(NSString *)key completion:(void (^)(void))completion
+static void revenant_step_destroy(RevenantSKStep *step)
 {
-    if ((self = [super init])) {
-        _action = action;
-        _key = [key copy];
-        _completion = [completion copy];
+    if (step->startTexture) {
+        CFRelease(step->startTexture);
     }
-    return self;
+    for (NSUInteger index = 0; index < step->childCount; index++) {
+        revenant_step_destroy(&step->children[index]);
+    }
+    free(step->children);
 }
 
-- (SKAction *)action { return _action; }
-- (NSString *)key { return _key; }
-- (void (^)(void))completion { return _completion; }
-- (BOOL)started { return _started; }
-- (BOOL)finishedRun { return _finished; }
-
-- (BOOL)advanceOn:(SKNode *)node by:(NSTimeInterval)dt leftover:(NSTimeInterval *)leftover
+static void revenant_step_children(RevenantSKStep *step)
 {
-    if (_finished) {
-        if (leftover) {
-            *leftover = _leftover;
-        }
-        return YES;
+    if (step->children) {
+        return;
     }
-    BOOL done = NO;
-    NSTimeInterval rest = dt;
-    switch (_action.revenantKind) {
-        case RevenantSKActionKindSequence:
-            done = [self advanceSequenceOn:node dt:dt leftover:&rest];
-            break;
-        case RevenantSKActionKindGroup:
-            done = [self advanceGroupOn:node dt:dt leftover:&rest];
-            break;
-        case RevenantSKActionKindRepeat:
-            done = [self advanceRepeatOn:node dt:dt leftover:&rest];
-            break;
+    CFArrayRef children = (__bridge CFArrayRef)step->action->_children;
+    CFIndex count = children ? CFArrayGetCount(children) : 0;
+    if (count == 0) {
+        return;
+    }
+    step->children = calloc((size_t)count, sizeof(RevenantSKStep));
+    step->childCount = (NSUInteger)count;
+    for (CFIndex index = 0; index < count; index++) {
+        step->children[index].action = (__bridge SKAction *)CFArrayGetValueAtIndex(children, index);
+    }
+}
+
+static BOOL revenant_is_instant(__unsafe_unretained SKAction *action)
+{
+    switch (action->_kind) {
+        case RevenantSKActionKindBlock:
+        case RevenantSKActionKindHide:
+        case RevenantSKActionKindUnhide:
+        case RevenantSKActionKindRemove:
+        case RevenantSKActionKindTexture:
+        case RevenantSKActionKindUnbuilt:
+            return YES;
         case RevenantSKActionKindChannels:
         case RevenantSKActionKindWait:
         case RevenantSKActionKindCustom:
         case RevenantSKActionKindFollowPath:
         case RevenantSKActionKindAnimate:
-            done = [self advanceTimedOn:node dt:dt leftover:&rest];
-            break;
+            return action->_duration <= 0;
         default:
-            if (!_started) {
-                _started = YES;
-                [_action revenantPerformInstantOn:node];
-            }
-            done = YES;
-            break;
+            return NO;
     }
-    if (done) {
-        _finished = YES;
-        _leftover = rest;
-        if (leftover) {
-            *leftover = rest;
-        }
-    }
-    return done;
 }
 
-- (CGFloat)valueOf:(RevenantSKChannel)channel on:(SKNode *)node
+static float revenant_eased(__unsafe_unretained SKAction *action, float fraction)
 {
-    SKSpriteNode *sprite = [node isKindOfClass:[SKSpriteNode class]] ? (SKSpriteNode *)node : nil;
+    float t = (float)revenant_clamp_unit(fraction);
+    if (action->_timingFunction) {
+        return action->_timingFunction(t);
+    }
+    switch (action->_timingMode) {
+        case SKActionTimingEaseIn:
+            return 2 * t * t - t * t * t;
+        case SKActionTimingEaseOut: {
+            float u = 1 - t;
+            return 1 - (2 * u * u - u * u * u);
+        }
+        case SKActionTimingEaseInEaseOut:
+            return 3 * t * t - 2 * t * t * t;
+        default:
+            return t;
+    }
+}
+
+static __unsafe_unretained SKSpriteNode *revenant_sprite(__unsafe_unretained SKNode *node)
+{
+    return [node isKindOfClass:[SKSpriteNode class]] ? (SKSpriteNode *)node : nil;
+}
+
+static CGFloat revenant_channel_value(RevenantSKChannel channel, __unsafe_unretained SKNode *node)
+{
     switch (channel) {
         case RevenantSKChannelPositionX:
             return node.position.x;
@@ -1018,39 +974,39 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
         case RevenantSKChannelAlpha:
             return node.alpha;
         case RevenantSKChannelSpriteWidth:
-            return sprite.size.width;
+            return revenant_sprite(node).size.width;
         case RevenantSKChannelSpriteHeight:
-            return sprite.size.height;
+            return revenant_sprite(node).size.height;
         case RevenantSKChannelColorRed:
         case RevenantSKChannelColorGreen:
         case RevenantSKChannelColorBlue:
         case RevenantSKChannelColorAlpha: {
             CGFloat rgba[4] = {0, 0, 0, 1};
+            SKSpriteNode *sprite = revenant_sprite(node);
             if (sprite) {
                 revenant_rgba(sprite.color, rgba);
             }
             return rgba[channel - RevenantSKChannelColorRed];
         }
         case RevenantSKChannelBlendFactor:
-            return sprite.colorBlendFactor;
+            return revenant_sprite(node).colorBlendFactor;
         case RevenantSKChannelSpeed:
             return node.speed;
     }
     return 0;
 }
 
-- (void)captureChannelsOn:(SKNode *)node
+static void revenant_capture_channels(RevenantSKStep *step, __unsafe_unretained SKNode *node)
 {
-    SKAction *action = _action;
-    NSUInteger count = action.revenantChannelCount;
-    for (NSUInteger index = 0; index < count; index++) {
-        RevenantSKChannelSpec spec = [action revenantChannelAtIndex:index];
-        CGFloat current = [self valueOf:spec.channel on:node];
-        _delta[index] = spec.value;
-        _start[index] = current;
-        _target[index] = spec.value;
+    __unsafe_unretained SKAction *action = step->action;
+    for (NSUInteger index = 0; index < action->_channelCount; index++) {
+        RevenantSKChannelSpec spec = action->_channels[index];
+        CGFloat current = revenant_channel_value(spec.channel, node);
+        step->start[index] = current;
+        step->target[index] = spec.value;
         switch (spec.mode) {
             case RevenantSKChannelModeAbsolute:
+            case RevenantSKChannelModeRelative:
                 break;
             case RevenantSKChannelModeAbsoluteShortestArc: {
                 CGFloat difference = spec.value - current;
@@ -1060,47 +1016,42 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
                 while (difference > M_PI) {
                     difference -= M_PI * 2;
                 }
-                _start[index] = spec.value - difference;
+                step->start[index] = spec.value - difference;
                 break;
             }
-            case RevenantSKChannelModeRelative:
-                _target[index] = current + spec.value;
-                break;
             case RevenantSKChannelModeMultiplicative:
-                _target[index] = current * spec.value;
+                step->target[index] = current * spec.value;
                 break;
         }
     }
 }
 
-- (void)applyChannelsOn:(SKNode *)node eased:(float)eased step:(float)step
+static void revenant_apply_channels(RevenantSKStep *step, __unsafe_unretained SKNode *node, float eased, float advance)
 {
-    SKAction *action = _action;
-    NSUInteger count = action.revenantChannelCount;
-    if (count == 0) {
-        return;
-    }
-    CGPoint position = node.position;
-    SKSpriteNode *sprite = [node isKindOfClass:[SKSpriteNode class]] ? (SKSpriteNode *)node : nil;
-    CGSize size = sprite ? sprite.size : CGSizeZero;
+    __unsafe_unretained SKAction *action = step->action;
+    CGPoint position = CGPointZero;
+    CGSize size = CGSizeZero;
     CGFloat rgba[4] = {0, 0, 0, 1};
-    BOOL colorChanged = NO;
-    CGFloat blend = sprite ? sprite.colorBlendFactor : 0;
-    BOOL blendChanged = NO;
-    if (sprite) {
-        revenant_rgba(sprite.color, rgba);
-    }
-    for (NSUInteger index = 0; index < count; index++) {
-        RevenantSKChannelSpec spec = [action revenantChannelAtIndex:index];
+    BOOL placed = NO;
+    BOOL sized = NO;
+    BOOL colored = NO;
+    for (NSUInteger index = 0; index < action->_channelCount; index++) {
+        RevenantSKChannelSpec spec = action->_channels[index];
         CGFloat value = spec.mode == RevenantSKChannelModeRelative
-            ? [self valueOf:spec.channel on:node] + _delta[index] * step
-            : _start[index] + (_target[index] - _start[index]) * eased;
+            ? revenant_channel_value(spec.channel, node) + spec.value * advance
+            : step->start[index] + (step->target[index] - step->start[index]) * eased;
         switch (spec.channel) {
             case RevenantSKChannelPositionX:
-                position.x = value;
-                break;
             case RevenantSKChannelPositionY:
-                position.y = value;
+                if (!placed) {
+                    placed = YES;
+                    position = node.position;
+                }
+                if (spec.channel == RevenantSKChannelPositionX) {
+                    position.x = value;
+                } else {
+                    position.y = value;
+                }
                 break;
             case RevenantSKChannelRotation:
                 node.zRotation = value;
@@ -1115,134 +1066,144 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
                 node.alpha = value;
                 break;
             case RevenantSKChannelSpriteWidth:
-                size.width = value;
-                break;
             case RevenantSKChannelSpriteHeight:
-                size.height = value;
+                if (!sized) {
+                    sized = YES;
+                    size = revenant_sprite(node).size;
+                }
+                if (spec.channel == RevenantSKChannelSpriteWidth) {
+                    size.width = value;
+                } else {
+                    size.height = value;
+                }
                 break;
             case RevenantSKChannelColorRed:
             case RevenantSKChannelColorGreen:
             case RevenantSKChannelColorBlue:
             case RevenantSKChannelColorAlpha:
+                if (!colored) {
+                    colored = YES;
+                    SKSpriteNode *sprite = revenant_sprite(node);
+                    if (sprite) {
+                        revenant_rgba(sprite.color, rgba);
+                    }
+                }
                 rgba[spec.channel - RevenantSKChannelColorRed] = value;
-                colorChanged = YES;
                 break;
             case RevenantSKChannelBlendFactor:
-                blend = value;
-                blendChanged = YES;
+                revenant_sprite(node).colorBlendFactor = value;
                 break;
             case RevenantSKChannelSpeed:
                 node.speed = value;
                 break;
         }
     }
-    node.position = position;
-    if (sprite) {
-        if (size.width != sprite.size.width || size.height != sprite.size.height) {
-            sprite.size = size;
-        }
-        if (colorChanged) {
-            sprite.color = [SKColor colorWithRed:rgba[0] green:rgba[1] blue:rgba[2] alpha:rgba[3]];
-        }
-        if (blendChanged) {
-            sprite.colorBlendFactor = blend;
-        }
+    if (placed) {
+        node.position = position;
+    }
+    if (sized) {
+        revenant_sprite(node).size = size;
+    }
+    if (colored) {
+        revenant_sprite(node).color = [SKColor colorWithRed:rgba[0] green:rgba[1] blue:rgba[2] alpha:rgba[3]];
     }
 }
 
-- (void)applyPathOn:(SKNode *)node eased:(CGFloat)eased
+static void revenant_apply_path(RevenantSKStep *step, __unsafe_unretained SKNode *node, CGFloat eased)
 {
-    NSData *pointData = _action.revenantPathPoints;
-    NSData *cumulativeData = _action.revenantPathCumulative;
-    const CGPoint *points = pointData.bytes;
-    const CGFloat *cumulative = cumulativeData.bytes;
-    NSUInteger count = pointData.length / sizeof(CGPoint);
+    __unsafe_unretained SKAction *action = step->action;
+    CFDataRef pointData = (__bridge CFDataRef)action->_pathPoints;
+    CFDataRef cumulativeData = (__bridge CFDataRef)action->_pathCumulative;
+    NSUInteger count = pointData ? (NSUInteger)CFDataGetLength(pointData) / sizeof(CGPoint) : 0;
     if (count == 0) {
         return;
     }
+    const CGPoint *points = (const CGPoint *)CFDataGetBytePtr(pointData);
+    CGPoint origin = action->_asOffset ? step->origin : CGPointZero;
     if (count == 1) {
-        node.position = _action.revenantAsOffset ? CGPointMake(_origin.x + points[0].x, _origin.y + points[0].y) : points[0];
+        node.position = CGPointMake(origin.x + points[0].x, origin.y + points[0].y);
         return;
     }
+    const CGFloat *cumulative = (const CGFloat *)CFDataGetBytePtr(cumulativeData);
     CGFloat total = cumulative[count - 1];
     CGFloat distance = eased * total;
     CGFloat tolerance = total * 1e-9;
-    while (_pathSegment + 2 < count && cumulative[_pathSegment + 1] < distance - tolerance) {
-        _pathSegment++;
+    while (step->pathSegment + 2 < count && cumulative[step->pathSegment + 1] < distance - tolerance) {
+        step->pathSegment++;
     }
-    CGFloat segmentLength = cumulative[_pathSegment + 1] - cumulative[_pathSegment];
-    CGFloat t = segmentLength > 0 ? (distance - cumulative[_pathSegment]) / segmentLength : 0;
-    t = revenant_clamp_unit(t);
-    CGPoint from = points[_pathSegment];
-    CGPoint to = points[_pathSegment + 1];
-    CGPoint point = CGPointMake(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
-    node.position = _action.revenantAsOffset ? CGPointMake(_origin.x + point.x, _origin.y + point.y) : point;
-    if (_action.revenantOrientToPath && eased > 0) {
+    NSUInteger segment = step->pathSegment;
+    CGFloat length = cumulative[segment + 1] - cumulative[segment];
+    CGFloat t = revenant_clamp_unit(length > 0 ? (distance - cumulative[segment]) / length : 0);
+    CGPoint from = points[segment];
+    CGPoint to = points[segment + 1];
+    node.position = CGPointMake(origin.x + (from.x + (to.x - from.x) * t), origin.y + (from.y + (to.y - from.y) * t));
+    if (action->_orientToPath && eased > 0) {
         node.zRotation = atan2(to.y - from.y, to.x - from.x) - M_PI_2;
     }
 }
 
-- (void)applyAnimateOn:(SKNode *)node counted:(NSTimeInterval)counted done:(BOOL)done
+static void revenant_apply_textures(RevenantSKStep *step, __unsafe_unretained SKNode *node, NSTimeInterval counted, BOOL done)
 {
-    if (![node isKindOfClass:[SKSpriteNode class]]) {
+    __unsafe_unretained SKAction *action = step->action;
+    __unsafe_unretained SKSpriteNode *sprite = revenant_sprite(node);
+    NSUInteger count = action->_textures.count;
+    if (!sprite || count == 0) {
         return;
     }
-    SKSpriteNode *sprite = (SKSpriteNode *)node;
-    NSArray *textures = _action.revenantTextures;
-    NSUInteger count = textures.count;
-    if (count == 0) {
+    if (done && action->_restoresTexture) {
+        sprite.texture = (__bridge SKTexture *)step->startTexture;
         return;
     }
-    if (done && _action.revenantRestoresTexture) {
-        sprite.texture = _startTexture;
-        return;
-    }
-    NSTimeInterval perFrame = _action.revenantTimePerFrame;
     NSUInteger index = count - 1;
-    if (!done && perFrame > 0) {
-        NSUInteger computed = (NSUInteger)floor(counted / perFrame);
-        index = MIN(computed, count - 1);
+    if (!done && action->_timePerFrame > 0) {
+        index = MIN((NSUInteger)floor(counted / action->_timePerFrame), count - 1);
     }
-    sprite.texture = textures[index];
+    sprite.texture = action->_textures[index];
 }
 
-- (BOOL)advanceTimedOn:(SKNode *)node dt:(NSTimeInterval)dt leftover:(NSTimeInterval *)leftover
+static BOOL revenant_advance(RevenantSKStep *step, __unsafe_unretained SKNode *node, NSTimeInterval dt, NSTimeInterval *leftover);
+
+static BOOL revenant_advance_timed(RevenantSKStep *step, __unsafe_unretained SKNode *node, NSTimeInterval dt, NSTimeInterval *leftover)
 {
-    SKAction *action = _action;
-    NSTimeInterval speed = action.speed;
-    NSTimeInterval scaled = dt * speed;
-    NSTimeInterval duration = action.duration;
-    RevenantSKActionKind kind = action.revenantKind;
-    if (!_started) {
-        _started = YES;
-        _elapsed = 0;
-        _previousEased = 0;
-        _origin = node.position;
-        _pathSegment = 0;
-        if ([node isKindOfClass:[SKSpriteNode class]]) {
-            _startTexture = ((SKSpriteNode *)node).texture;
+    __unsafe_unretained SKAction *action = step->action;
+    NSTimeInterval speed = action->_speed;
+    NSTimeInterval duration = action->_duration;
+    RevenantSKActionKind kind = action->_kind;
+    if (!step->started) {
+        step->started = YES;
+        step->elapsed = 0;
+        step->previousEased = 0;
+        step->pathSegment = 0;
+        if (kind == RevenantSKActionKindFollowPath) {
+            step->origin = node.position;
+        } else if (kind == RevenantSKActionKindAnimate) {
+            step->startTexture = CFBridgingRetain(revenant_sprite(node).texture);
+        } else if (kind == RevenantSKActionKindChannels) {
+            revenant_capture_channels(step, node);
         }
-        [self captureChannelsOn:node];
     }
-    _elapsed += scaled;
-    BOOL done = duration <= 0 || _elapsed >= duration;
-    NSTimeInterval counted = done ? duration : _elapsed;
+    step->elapsed += dt * speed;
+    BOOL done = duration <= 0 || step->elapsed >= duration;
+    NSTimeInterval counted = done ? duration : step->elapsed;
     CGFloat fraction = duration > 0 ? (CGFloat)(counted / duration) : 1;
-    float eased = [action revenantTimingValueAt:(float)fraction];
-    float step = eased - _previousEased;
-    _previousEased = eased;
     switch (kind) {
-        case RevenantSKActionKindChannels:
-            [self applyChannelsOn:node eased:eased step:step];
+        case RevenantSKActionKindChannels: {
+            float eased = revenant_eased(action, (float)fraction);
+            float advance = eased - step->previousEased;
+            step->previousEased = eased;
+            revenant_apply_channels(step, node, eased, advance);
             break;
-        case RevenantSKActionKindFollowPath:
-            [self applyPathOn:node eased:(action.timingFunction || action.timingMode != SKActionTimingLinear) ? (CGFloat)eased : fraction];
+        }
+        case RevenantSKActionKindFollowPath: {
+            BOOL linear = !action->_timingFunction && action->_timingMode == SKActionTimingLinear;
+            revenant_apply_path(step, node, linear ? fraction : (CGFloat)revenant_eased(action, (float)fraction));
             break;
+        }
         case RevenantSKActionKindAnimate:
-            [self applyAnimateOn:node counted:counted done:done];
+            revenant_apply_textures(step, node, counted, done);
             break;
         case RevenantSKActionKindCustom:
-            [action revenantCustomOn:node elapsed:(CGFloat)counted];
+            action->_customBlock(node, (CGFloat)counted);
             break;
         default:
             break;
@@ -1250,61 +1211,46 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
     if (!done) {
         return NO;
     }
-    if (leftover) {
-        *leftover = speed > 0 ? (_elapsed - duration) / speed : 0;
-    }
+    *leftover = speed > 0 ? (step->elapsed - duration) / speed : 0;
     return YES;
 }
 
-- (BOOL)advanceSequenceOn:(SKNode *)node dt:(NSTimeInterval)dt leftover:(NSTimeInterval *)leftover
+static BOOL revenant_advance_sequence(RevenantSKStep *step, __unsafe_unretained SKNode *node, NSTimeInterval dt, NSTimeInterval *leftover)
 {
-    NSTimeInterval speed = _action.speed;
-    if (!_started) {
-        _started = YES;
-        _children = [NSMutableArray arrayWithCapacity:_action.revenantChildren.count];
-        for (SKAction *child in _action.revenantChildren) {
-            [_children addObject:[[RevenantSKActionRun alloc] initWithAction:child key:nil completion:nil]];
-        }
-    }
+    NSTimeInterval speed = step->action->_speed;
     NSTimeInterval current = dt;
-    while (_index < _children.count) {
-        RevenantSKActionRun *child = _children[_index];
-        if (!child.started && child.action.revenantIsInstant && _index > 0) {
-            if (!_deferred) {
-                _deferred = YES;
+    while (step->index < step->childCount) {
+        RevenantSKStep *child = &step->children[step->index];
+        if (step->index > 0 && !child->started && revenant_is_instant(child->action)) {
+            if (!step->deferred) {
+                step->deferred = YES;
                 return NO;
             }
-            _deferred = NO;
+            step->deferred = NO;
         }
         NSTimeInterval rest = 0;
-        if (![child advanceOn:node by:current * speed leftover:&rest]) {
+        if (!revenant_advance(child, node, current * speed, &rest)) {
             return NO;
         }
         current = speed > 0 ? rest / speed : 0;
-        _index++;
+        step->index++;
     }
     *leftover = current;
     return YES;
 }
 
-- (BOOL)advanceGroupOn:(SKNode *)node dt:(NSTimeInterval)dt leftover:(NSTimeInterval *)leftover
+static BOOL revenant_advance_group(RevenantSKStep *step, __unsafe_unretained SKNode *node, NSTimeInterval dt, NSTimeInterval *leftover)
 {
-    NSTimeInterval speed = _action.speed;
-    if (!_started) {
-        _started = YES;
-        _children = [NSMutableArray arrayWithCapacity:_action.revenantChildren.count];
-        for (SKAction *child in _action.revenantChildren) {
-            [_children addObject:[[RevenantSKActionRun alloc] initWithAction:child key:nil completion:nil]];
-        }
-    }
+    NSTimeInterval speed = step->action->_speed;
     BOOL all = YES;
-    for (RevenantSKActionRun *child in _children) {
-        if (child.finishedRun) {
+    for (NSUInteger index = 0; index < step->childCount; index++) {
+        RevenantSKStep *child = &step->children[index];
+        if (child->finished) {
             continue;
         }
         NSTimeInterval rest = 0;
-        if ([child advanceOn:node by:dt * speed leftover:&rest]) {
-            child->_leftover = speed > 0 ? rest / speed : 0;
+        if (revenant_advance(child, node, dt * speed, &rest)) {
+            child->leftover = speed > 0 ? rest / speed : 0;
         } else {
             all = NO;
         }
@@ -1313,41 +1259,35 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
         return NO;
     }
     NSTimeInterval least = dt;
-    BOOL first = YES;
-    for (RevenantSKActionRun *child in _children) {
-        if (first || child->_leftover < least) {
-            least = child->_leftover;
-            first = NO;
+    for (NSUInteger index = 0; index < step->childCount; index++) {
+        if (index == 0 || step->children[index].leftover < least) {
+            least = step->children[index].leftover;
         }
     }
     *leftover = least;
     return YES;
 }
 
-- (BOOL)advanceRepeatOn:(SKNode *)node dt:(NSTimeInterval)dt leftover:(NSTimeInterval *)leftover
+static BOOL revenant_advance_repeat(RevenantSKStep *step, __unsafe_unretained SKNode *node, NSTimeInterval dt, NSTimeInterval *leftover)
 {
-    NSTimeInterval speed = _action.speed;
-    SKAction *child = _action.revenantChildren.firstObject;
-    if (!_started) {
-        _started = YES;
-        _remaining = _action.revenantRepeatCount;
-        _repeated = [[RevenantSKActionRun alloc] initWithAction:child key:nil completion:nil];
-    }
+    NSTimeInterval speed = step->action->_speed;
     NSTimeInterval current = dt;
-    while (YES) {
+    RevenantSKStep *child = step->children;
+    while (child) {
+        NSTimeInterval given = current * speed;
         NSTimeInterval rest = 0;
-        if (![_repeated advanceOn:node by:current * speed leftover:&rest]) {
+        if (!revenant_advance(child, node, given, &rest)) {
             return NO;
         }
         current = speed > 0 ? rest / speed : 0;
-        if (_remaining > 0) {
-            _remaining--;
-            if (_remaining == 0) {
+        if (step->remaining > 0) {
+            step->remaining--;
+            if (step->remaining == 0) {
                 break;
             }
         }
-        _repeated = [[RevenantSKActionRun alloc] initWithAction:child key:nil completion:nil];
-        if (_remaining < 0 && child.revenantIsInstant) {
+        revenant_step_reset(child);
+        if (step->remaining <= 0 && rest >= given) {
             return NO;
         }
     }
@@ -1355,4 +1295,74 @@ static SKAction *revenant_compound(RevenantSKActionKind kind, NSArray<SKAction *
     return YES;
 }
 
+static BOOL revenant_advance(RevenantSKStep *step, __unsafe_unretained SKNode *node, NSTimeInterval dt, NSTimeInterval *leftover)
+{
+    if (step->finished) {
+        *leftover = step->leftover;
+        return YES;
+    }
+    __unsafe_unretained SKAction *action = step->action;
+    BOOL done = NO;
+    NSTimeInterval rest = dt;
+    switch (action->_kind) {
+        case RevenantSKActionKindSequence:
+        case RevenantSKActionKindGroup:
+        case RevenantSKActionKindRepeat:
+            if (!step->started) {
+                step->started = YES;
+                step->remaining = action->_repeatCount;
+                revenant_step_children(step);
+            }
+            done = action->_kind == RevenantSKActionKindSequence ? revenant_advance_sequence(step, node, dt, &rest)
+                : action->_kind == RevenantSKActionKindGroup ? revenant_advance_group(step, node, dt, &rest)
+                                                             : revenant_advance_repeat(step, node, dt, &rest);
+            break;
+        case RevenantSKActionKindChannels:
+        case RevenantSKActionKindWait:
+        case RevenantSKActionKindCustom:
+        case RevenantSKActionKindFollowPath:
+        case RevenantSKActionKindAnimate:
+            done = revenant_advance_timed(step, node, dt, &rest);
+            break;
+        default:
+            step->started = YES;
+            [action revenantPerformInstantOn:node];
+            done = YES;
+            break;
+    }
+    if (done) {
+        step->finished = YES;
+        step->leftover = rest;
+        *leftover = rest;
+    }
+    return done;
+}
+
+@implementation RevenantSKActionRun {
+@package
+    RevenantSKStep _step;
+}
+
+- (instancetype)initWithAction:(SKAction *)action key:(NSString *)key completion:(void (^)(void))completion
+{
+    if ((self = [super init])) {
+        _action = action;
+        _key = [key copy];
+        _completion = [completion copy];
+        _step.action = action;
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    revenant_step_destroy(&_step);
+}
+
 @end
+
+BOOL RevenantSKAdvanceRun(__unsafe_unretained RevenantSKActionRun *run, __unsafe_unretained SKNode *node, NSTimeInterval dt)
+{
+    NSTimeInterval leftover = 0;
+    return revenant_advance(&run->_step, node, dt, &leftover);
+}
