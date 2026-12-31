@@ -482,6 +482,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("secure_collections")
         add_tests("contacts_ui")
         add_tests("social_compose")
+        add_tests("photos_live_photo_view")
         on_test(function (target, opt)
             local case = path.filename(opt.name)
             local failures = import("driver", {rootdir = RUNTIME, anonymous = true}).failures(case, target)
