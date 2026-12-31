@@ -36,6 +36,11 @@ static NSString *const RevenantPhotosErrorDomain = @"PHPhotosErrorDomain";
 
 @end
 
+static void RevenantPhotosAnswered(void *answered)
+{
+    *(BOOL *)answered = YES;
+}
+
 @implementation RevenantPhotosStore
 
 + (RevenantPhotosThread *)thread
@@ -75,6 +80,35 @@ static NSString *const RevenantPhotosErrorDomain = @"PHPhotosErrorDomain";
     };
     [wrapped performSelector:@selector(run) onThread:[self thread] withObject:nil waitUntilDone:NO];
     dispatch_semaphore_wait(finished, DISPATCH_TIME_FOREVER);
+}
+
++ (void)workServingMainQueue:(void (^)(dispatch_block_t done))work
+{
+    if (![NSThread isMainThread]) {
+        [self work:work];
+        return;
+    }
+    static CFStringRef const mode = CFSTR("space.kern0x1b.photos.wait");
+    CFRunLoopRef loop = CFRunLoopGetMain();
+    CFRunLoopAddCommonMode(loop, mode);
+    BOOL answered = NO;
+    CFRunLoopSourceContext context = {.info = &answered, .perform = RevenantPhotosAnswered};
+    CFRunLoopSourceRef source = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &context);
+    CFRunLoopAddSource(loop, source, mode);
+    RevenantPhotosBlock *wrapped = [[RevenantPhotosBlock alloc] init];
+    wrapped.block = ^{
+        work(^{
+            CFRunLoopSourceSignal(source);
+            CFRunLoopWakeUp(loop);
+            CFRelease(source);
+        });
+    };
+    CFRetain(source);
+    [wrapped performSelector:@selector(run) onThread:[self thread] withObject:nil waitUntilDone:NO];
+    while (!answered)
+        CFRunLoopRunInMode(mode, DBL_MAX, true);
+    CFRunLoopRemoveSource(loop, source, mode);
+    CFRelease(source);
 }
 
 + (BOOL)canRead
@@ -300,7 +334,7 @@ static NSString *const RevenantPhotosErrorDomain = @"PHPhotosErrorDomain";
 {
     __block NSURL *written = nil;
     __block NSError *failed = nil;
-    [self work:^(dispatch_block_t done) {
+    [self workServingMainQueue:^(dispatch_block_t done) {
         write(^(NSURL *url, NSError *problem) {
             written = url;
             failed = problem;
