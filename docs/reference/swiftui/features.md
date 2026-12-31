@@ -19,7 +19,8 @@ which the build does not check.
 
 ## The look of iOS 6
 
-An application states what a control is, and the control is drawn the way iOS 6 draws it.
+An application states what a control is, and the control is drawn the way iOS 6 draws it. A control iOS 6 has is the system's
+own. A control it lacks is drawn in its style: gradients, a gloss, an edge and a shadow, never a flat shape.
 
 - **Symbols.** `Image(systemName:)` shows the icon of the running system where iOS 6 has one: the bar button set in a
   navigation bar or a toolbar, the tab bar set in a tab bar. The icon is read from UIKit at run time and is not part
@@ -32,6 +33,6 @@ An application states what a control is, and the control is drawn the way iOS 6 
 - **Rows.** A row that holds one line or one control is 44 points high; taller content keeps a margin of 11 points above and
   below.
 - **Search tokens.** Pills in the style of the recipients in Mail, in a strip under the search field.
-- **Sheets.** On an iPhone a sheet is the card of iOS 13, not the full screen of iOS 6, because an application may leave
-  the swipe down as the only way to close it.
+- **Sheets.** On an iPhone a sheet is a card with the bars of iOS 6. It is not full screen, because an application may leave the
+  swipe down as the only way to close it.
 - **Status bar.** The content starts under it. When it is hidden or shown again, the root view takes the new height.
