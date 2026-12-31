@@ -280,7 +280,7 @@ enum { kRevenantCompressionLZVN = 0x900 };
 static enum decode_status decode_codec(uint8_t *dst, size_t dst_size, const uint8_t *src, size_t src_size, void *scratch,
                                        compression_algorithm algorithm, size_t *n)
 {
-    switch (algorithm) {
+    switch ((unsigned)algorithm) {
     case kRevenantCompressionLZVN: return decode_lzvn(dst, dst_size, src, src_size, n);
     case COMPRESSION_LZFSE: return decode_lzfse(dst, dst_size, src, src_size, scratch, n);
     case COMPRESSION_ZLIB: return decode_zlib(dst, dst_size, src, src_size, n);
