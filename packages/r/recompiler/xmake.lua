@@ -5,7 +5,7 @@ package("recompiler")
     set_license("MIT")
 
     add_urls("https://github.com/revenant-ios/recompiler.git")
-    add_versions("2026.12.14", "c07fff81cddc5e67f93e17f1bb7fa58c63b5e736")
+    add_versions("2026.12.31", "feb9ce49a81927a1197f0239439474093a8a7f7d")
 
     on_install("macosx|arm64", function (package)
         os.vcp(path.join(os.curdir(), "LICENSE"), package:installdir("licenses"))
