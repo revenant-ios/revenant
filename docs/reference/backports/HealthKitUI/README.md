@@ -22,3 +22,7 @@ the view's radius, not Apple's measured values. A comparison with the Activity a
   one. Run with `REVENANT_RUNTIME_CASES=healthkit_activity_ring xmake test -P . backports_runtime/healthkit_activity_ring`
   in a `--tests=device` configuration, when no other emulator runs.
 - No host test: macOS has no HealthKitUI framework to compare with.
+
+Result on the emulator: the positive run passes every check, and the pixels match the palette and the sweeps: the move
+arc is (250, 17, 79), its track (50, 3, 16, alpha 51), the overflow lap of the exercise ring (102, 162, 29) and its
+first lap (146, 232, 42), the stand arc (0, 199, 255) and its track (0, 40, 51, alpha 51). The negative control fails.
