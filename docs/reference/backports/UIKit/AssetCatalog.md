@@ -13,7 +13,7 @@ the variables, the key format and the facet keys (one index of names to identifi
 on first use. A catalogue is cached per path, file number, modification date and size.
 
 A decoded image is kept in an `NSCache` by name, bundle and traits, and `imageNamed:` asks it before the system searches the
-bundle. On an iPhone 4S a repeated name takes 0.07 ms; without the cache order it takes 1.1 ms, nearly all of it the system's
+bundle. On an iPhone 4S a repeated name takes 0.07 ms; when the system searches first it takes 1.1 ms, nearly all of it the system's
 search. A name found nowhere takes 1.6 ms, against 1.5 ms before.
 
 For a deployment target of iOS 7 `actool` leaves a JPEG image set out of the catalogue and writes the file beside it, so such an
