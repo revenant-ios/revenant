@@ -51,8 +51,20 @@ static NSError *RevenantWatchConnectivityNotSupported(void)
 @property (nonatomic, readwrite) WCSessionFile *file;
 @end
 
+@interface WCSessionUserInfoTransfer ()
+@property (nonatomic, readwrite) BOOL currentComplicationInfo;
+@end
+
 @implementation WCSessionFileTransfer
 @synthesize file = _file;
+
+- (instancetype)initWithFile:(WCSessionFile *)file
+{
+    if ((self = [super init])) {
+        _file = file;
+    }
+    return self;
+}
 
 - (NSProgress *)progress
 {
@@ -76,10 +88,20 @@ static NSError *RevenantWatchConnectivityNotSupported(void)
 
 @implementation WCSessionUserInfoTransfer
 @synthesize userInfo = _userInfo;
+@synthesize currentComplicationInfo = _currentComplicationInfo;
+
+- (instancetype)initWithUserInfo:(NSDictionary<NSString *, id> *)userInfo currentComplicationInfo:(BOOL)currentComplicationInfo
+{
+    if ((self = [super init])) {
+        _userInfo = [userInfo copy];
+        _currentComplicationInfo = currentComplicationInfo;
+    }
+    return self;
+}
 
 - (BOOL)isCurrentComplicationInfo
 {
-    return NO;
+    return _currentComplicationInfo;
 }
 
 - (BOOL)isTransferring
@@ -228,14 +250,29 @@ static NSError *RevenantWatchConnectivityNotSupported(void)
     return @{};
 }
 
+- (void)failUserInfoTransfer:(WCSessionUserInfoTransfer *)transfer
+{
+    id<WCSessionDelegate> delegate = self.delegate;
+    if (!delegate || ![delegate respondsToSelector:@selector(session:didFinishUserInfoTransfer:error:)])
+        return;
+    NSError *error = RevenantWatchConnectivityNotSupported();
+    dispatch_async(_queue, ^{
+        [delegate session:self didFinishUserInfoTransfer:transfer error:error];
+    });
+}
+
 - (WCSessionUserInfoTransfer *)transferUserInfo:(NSDictionary<NSString *, id> *)userInfo
 {
-    return nil;
+    WCSessionUserInfoTransfer *transfer = [[WCSessionUserInfoTransfer alloc] initWithUserInfo:userInfo currentComplicationInfo:NO];
+    [self failUserInfoTransfer:transfer];
+    return transfer;
 }
 
 - (WCSessionUserInfoTransfer *)transferCurrentComplicationUserInfo:(NSDictionary<NSString *, id> *)userInfo
 {
-    return nil;
+    WCSessionUserInfoTransfer *transfer = [[WCSessionUserInfoTransfer alloc] initWithUserInfo:userInfo currentComplicationInfo:YES];
+    [self failUserInfoTransfer:transfer];
+    return transfer;
 }
 
 - (NSArray<WCSessionUserInfoTransfer *> *)outstandingUserInfoTransfers
@@ -245,7 +282,15 @@ static NSError *RevenantWatchConnectivityNotSupported(void)
 
 - (WCSessionFileTransfer *)transferFile:(NSURL *)file metadata:(NSDictionary<NSString *, id> *)metadata
 {
-    return nil;
+    WCSessionFileTransfer *transfer = [[WCSessionFileTransfer alloc] initWithFile:[[WCSessionFile alloc] initWithFileURL:file metadata:metadata]];
+    id<WCSessionDelegate> delegate = self.delegate;
+    if (delegate && [delegate respondsToSelector:@selector(session:didFinishFileTransfer:error:)]) {
+        NSError *error = RevenantWatchConnectivityNotSupported();
+        dispatch_async(_queue, ^{
+            [delegate session:self didFinishFileTransfer:transfer error:error];
+        });
+    }
+    return transfer;
 }
 
 - (NSArray<WCSessionFileTransfer *> *)outstandingFileTransfers
