@@ -318,7 +318,7 @@ else
                                   translationbehaviour = "translation_behaviour_test.lua", coretelephony = "coretelephony_test.lua",
                                   typing_oracle = "uitextview_typing_oracle_test.lua",
                                   library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
-                                  facts_folder = "facts_folder_test.lua"})
+                                  facts_folder = "facts_folder_test.lua", photos_adjustment = "photos_adjustment_test.lua"})
 end
 
 -- air2es needs toolchain@llvm with its libraries, so its check is declared where `--air2es=y` builds it.
