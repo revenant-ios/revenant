@@ -414,8 +414,19 @@ Removing the package gives every program its first library names back, byte for 
 - Between the moment an application appears and the moment its program is replaced, it starts as built, and dyld ends it.
 
 Not done: applications whose main program is still encrypted or signed in a way the jailbreak checks, applications that
-packages put in `/Applications`, a changed iOS version for the applications that ask for one, and the same treatment of libc++
-and the Swift runtime.
+packages put in `/Applications`, and the frameworks other than Foundation and UIKit.
+
+#### The Swift runtime and libc++
+
+Xcode writes `@rpath/libswiftCore.dylib` into an application, and `/usr/lib/swift` as its first run path when the
+application is built for iOS 12.2 or later. iOS 6 has no such folder, so the gateway's package puts links there to the
+libraries of revenant's runtime, and nothing in the application's file changes for it. dyld knows an image by its file,
+not by its name, so a library reached through the link and through its own path is loaded once. An application built for an
+older iOS carries its own runtime and looks nowhere else; it keeps that one.
+
+iOS 6 has a libc++, only an old one, so its name is one that `revenant-retarget` changes. The umbrella reexports
+revenant's libc++ first and the system's second: the newer library lacks 111 of the names the one of iOS 6.1.3 exports,
+and an application's own library may still ask for them.
 
 #### What a gateway library must do
 

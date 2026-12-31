@@ -2,6 +2,7 @@ local layout = import("revenant.apple.device_layout", {anonymous = true})
 
 local LABEL = "org.revenant.gateway"
 local APPLICATIONS = "/private/var/mobile/Applications"
+local SWIFT = "/usr/lib/swift"
 local SYSTEM_VERSION = "/System/Library/CoreServices/SystemVersion.plist"
 
 local function libraries(target)
@@ -14,6 +15,27 @@ local function libraries(target)
     end
     table.sort(found, function (a, b) return a.installed < b.installed end)
     return found
+end
+
+function shared_libraries(target, alias)
+    local platform = import("revenant.apple.platform", {anonymous = true})
+    local found = {}
+    for _, package in ipairs((platform.shared_packages(target, {alias}))) do
+        for _, installed in ipairs(table.orderkeys(package.held)) do
+            table.insert(found, {source = layout.within(package.root, installed), installed = installed})
+        end
+    end
+    assert(#found > 0, "target(%s) holds no shared library of %s", target:name(), alias)
+    return found
+end
+
+function shared_library(target, alias, name)
+    for _, library in ipairs(shared_libraries(target, alias)) do
+        if path.filename(library.installed) == name then
+            return library
+        end
+    end
+    raise("target(%s) finds no %s among the libraries of %s", target:name(), name, alias)
 end
 
 function changes(target, undo)
@@ -70,6 +92,11 @@ function install(target)
         local destination = layout.within(root, library.installed)
         os.mkdir(path.directory(destination))
         os.vcp(library.target:targetfile(), destination)
+    end
+    local swift = layout.within(root, SWIFT)
+    os.mkdir(swift)
+    for _, library in ipairs(shared_libraries(target, "swift-runtime")) do
+        os.ln(library.installed, path.join(swift, path.filename(library.installed)))
     end
     local plist = layout.within(root, job())
     io.writefile(plist, job_text(target))

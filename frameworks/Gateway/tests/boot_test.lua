@@ -1,9 +1,11 @@
 local emulator = import("revenant.emulator", {anonymous = true})
 local firmware = import("revenant.apple.firmware", {anonymous = true})
 local layout = import("revenant.apple.device_layout", {anonymous = true})
+local macho = import("revenant.apple.macho", {anonymous = true})
 local packaging = import("revenant.packaging", {anonymous = true})
 local reexport = import("reexport_test", {rootdir = os.scriptdir(), anonymous = true})
 local scratch = import("revenant.workspace", {anonymous = true}).scratch
+local scheduler = import("core.base.scheduler")
 
 local DEVICE = "iPhone4,1"
 local RELEASE = "6.1.3"
@@ -20,7 +22,8 @@ local CONVERSION = "-fno-objc-convert-messages-to-runtime-calls"
 local VARIANTS = {
     untouched = {flags = {CONVERSION}, lean = true},
     edited = {flags = {CONVERSION}, edited = true},
-    installed = {flags = {}, package = true, lean = true}
+    installed = {flags = {}, package = true, lean = true},
+    swift = {package = true, lean = true, swift = true}
 }
 
 local function install(rootfs, file, name)
@@ -39,12 +42,40 @@ local function compiled(target, folder, source, release, flags)
     return program
 end
 
-local function install_package(target, folder, rootfs)
-    local output = path.join(folder, "package")
-    packaging.write({target = "revenant-retarget", outputdir = output})
-    local debs = os.files(path.join(output, "*.deb"))
-    assert(#debs == 1, "the gateway is %d packages", #debs)
-    emulator.install_deb(debs[1], rootfs)
+local function as_xcode_names(target, folder)
+    local built = target:dep("GatewaySwiftProbe"):targetfile()
+    local program = path.join(folder, "swift-probe")
+    os.cp(built, program)
+    local arguments = {"-add_rpath", "/usr/lib/swift", "-add_rpath", "@executable_path/Frameworks"}
+    for _, library in ipairs(macho.images(macho.read(program))[1].libraries) do
+        local name = path.filename(library)
+        if library:startswith(layout.lib_root() .. "/") then
+            table.join2(arguments, {"-change", library, name:startswith("libswift") and "@rpath/" .. name or "/usr/lib/" .. name})
+        end
+    end
+    os.vrunv("xcrun", table.join("install_name_tool", arguments, program))
+    os.vrunv(path.join(target:pkg("ldid"):installdir(), "bin", "ldid"), {"-S", program})
+    return program
+end
+
+local function packages(target)
+    scheduler.co_lock("gateway.packages")
+    local debs = target:data("gateway.packages")
+    if not debs then
+        local output = path.join(scratch(), "gateway-boot", "packages")
+        emulator.remove(output)
+        packaging.write({target = "revenant-retarget", outputdir = output})
+        debs = os.files(path.join(output, "*.deb"))
+        target:data_set("gateway.packages", debs)
+    end
+    scheduler.co_unlock("gateway.packages")
+    return debs
+end
+
+local function install_package(target, rootfs)
+    for _, deb in ipairs(packages(target)) do
+        emulator.install_deb(deb, rootfs)
+    end
     local commands = {}
     for _, job in ipairs(os.files(path.join(emulator.guest_path(rootfs, JOBS), "*.plist"))) do
         table.insert(commands, "load " .. path.join(JOBS, path.filename(job)) .. "\n")
@@ -56,12 +87,12 @@ local function boot(target, system, folder, variant)
     local rootfs = path.join(folder, "rootfs")
     emulator.clone(system, rootfs)
     local gateways = path.directory(target:dep("UIKitGateway"):values("gateway.install"))
-    local program = compiled(target, folder, "probe.m", "10.0", table.join(variant.flags, "-fobjc-arc", "-framework", "Foundation", "-framework", "UIKit",
+    local program = variant.swift and as_xcode_names(target, folder) or compiled(target, folder, "probe.m", "10.0", table.join(variant.flags, "-fobjc-arc", "-framework", "Foundation", "-framework", "UIKit",
                                                                             "-DREVENANT_GATEWAY_FOLDER=\"" .. gateways .. "\"",
                                                                             "-DREVENANT_LIBSYSTEM_DRESSED=" .. (variant.package and 1 or 0)))
     local command = {PROBE}
     if variant.package then
-        install_package(target, folder, rootfs)
+        install_package(target, rootfs)
         install(rootfs, program, path.join(STAGED, APPLICATION))
         install(rootfs, compiled(target, folder, "install.c", RELEASE, {}), INSTALLER)
         command = {INSTALLER, STAGED, INSTALLED, APPLICATION}
@@ -88,8 +119,11 @@ local function boot(target, system, folder, variant)
                                   stop = function () return os.isfile(path.join(results, "verdict.json")) end})
     local verdict = emulator.verdict(booted.state, results, {frame = booted.frame, errors = booted.errors, scale = booted.scale,
                                                              host_seconds = booted.seconds, reports = emulator.reports(rootfs)})
-    local stdout = path.join(results, "test.stdout")
-    local text = os.isfile(stdout) and io.readfile(stdout) or ""
+    local text = ""
+    for _, stream in ipairs({"test.stdout", "test.stderr"}) do
+        local file = path.join(results, stream)
+        text = text .. (os.isfile(file) and io.readfile(file) or "")
+    end
     local reports = emulator.reports(rootfs)
     emulator.remove(rootfs)
     emulator.remove(path.join(folder, "tmp"))
