@@ -342,7 +342,7 @@ function device_class_inventory_file()
     return firmware.classes(firmware.rootfs(firmware.required("armv7", DEVICE_GLOBALS_RELEASE)), "armv7")
 end
 
-local function device_class_inventory()
+function device_class_inventory()
     if device_classes == nil then
         local file = device_class_inventory_file()
         device_classes = json.decode(io.readfile(file)).classes or {}

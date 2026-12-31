@@ -134,6 +134,13 @@ proxy inherits too.
   duplicated and not public lines) and `status.txt` (`implemented X of Y, reachable Z of W` per framework) beside
   `report`. It fails when a public symbol or method is missing, or when two libraries export the same class, function,
   global or method.
+- `xmake l -P . frameworks/Backports/tools/missing.lua [libdir] [file]`: the missing-API report. It reads the pinned SDK's facts
+  and `.tbd` files, the built `lib*Gateway.dylib` and `lib*Backports.dylib` files of `libdir` (default
+  `build/iphoneos/armv7/release`), and the iOS 6.1.3 image (its class inventory and its shared cache exports). It counts the
+  public classes, C functions and global variables that iOS 6 and the libraries lack, per framework (`to iOS 10` is those introduced
+  in iOS 10 or earlier, or with no release in the declaration), and per the iOS version that introduced them. It writes `missing.txt`
+  (the summary, then one `kind, framework, introduced, name` row per name) beside `file`. It does not fail: the count is read, not
+  checked.
 - `xmake f -P . -p iphoneos -a armv7 --component=Backports` then `xmake build -P . FoundationBackports`: one shared
   library per library, `lib<Name>.dylib` with its install name under `/private/var/revenant/lib/org.revenant.backports`. Each
   compiles `frameworks/Backports/src/<Framework>`, `frameworks/Backports/src/attach.c` and the skeleton of its framework. The build's deployment target is the only
