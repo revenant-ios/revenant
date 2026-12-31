@@ -1,48 +1,42 @@
-local PREFIXES = {
-    ["symbols"] = {""},
-    ["weak-symbols"] = {""},
-    ["weak-def-symbols"] = {""},
-    ["objc-classes"] = {"_OBJC_CLASS_$_", "_OBJC_METACLASS_$_"},
-    ["objc-ivars"] = {"_OBJC_IVAR_$_"},
-    ["objc-eh-types"] = {"_OBJC_EHTYPE_$_"}
-}
+local dyld = import("revenant.apple.dyld", {anonymous = true})
+local stubs = import("revenant.apple.sdkstubs", {anonymous = true})
 
-local function announced(sdk, install)
-    local stubs = import("revenant.apple.sdkstubs", {anonymous = true})
-    local files = {path.join(sdk, (install:gsub("%.dylib$", "")) .. ".tbd")}
-    if stubs.in_libsystem(install) then
-        files = table.join(files, os.files(path.join(sdk, "usr", "lib", "system", "*.tbd")))
-    end
+local LIBSYSTEM = "/usr/lib/libSystem.B.dylib"
+
+local function private(name)
+    return name:startswith("_Revenant") or name:startswith("_OBJC_CLASS_$_Revenant") or name:startswith("_OBJC_METACLASS_$_Revenant")
+end
+
+local function visible(objects)
     local names = {}
-    for _, file in ipairs(files) do
-        for _, doc in ipairs(stubs.documents(io.readfile(file))) do
-            for _, entry in ipairs(stubs.read(doc).exports) do
-                for list, prefixes in pairs(PREFIXES) do
-                    for _, symbol in ipairs(entry.lists[list]) do
-                        for _, prefix in ipairs(prefixes) do
-                            names[prefix .. symbol] = true
-                        end
-                    end
-                end
-            end
+    for line in os.iorunv("nm", table.join({"-gUm"}, objects)):gmatch("[^\n]+") do
+        if line:find(" external ", 1, true) and not line:find("private external", 1, true) then
+            table.insert(names, line:match("(%S+)$"))
         end
     end
     return names
 end
 
-function write(target, install)
+function write(target, installs)
     local toolchain = target:toolchain("apple-ios")
     toolchain:load()
-    local names = announced(toolchain:config("sdkdir"), install)
-    local exported = {}
-    for line in os.iorunv("nm", table.join({"-gUj"}, target:objectfiles())):gmatch("[^\n]+") do
-        if names[line] then
-            exported[line] = true
+    local owners = dyld.sdk_owners(toolchain:config("sdkdir"))
+    local exported, strays = {}, {}
+    for _, name in ipairs(visible(target:objectfiles())) do
+        local found = owners[name]
+        local provided = private(name)
+        for _, install in ipairs(found or {}) do
+            provided = provided or table.contains(installs, stubs.in_libsystem(install) and LIBSYSTEM or install)
+        end
+        if provided then
+            exported[name] = true
+        elseif found then
+            strays[name .. " (" .. table.concat(found, ", ") .. ")"] = true
         end
     end
-    local list = table.orderkeys(exported)
-    assert(#list > 0, "%s: nothing in its sources is a name that %s has in the SDK", target:name(), install)
+    assert(table.empty(strays), "%s defines names of libraries that frameworks/Backports/tools/gateway_list.lua does not say it provides: %s",
+           target:name(), table.concat(table.orderkeys(strays), "; "))
     local file = path.join(target:autogendir(), "exported.txt")
-    io.writefile(file, table.concat(list, "\n") .. "\n")
+    io.writefile(file, table.concat(table.orderkeys(exported), "\n") .. "\n")
     return file
 end

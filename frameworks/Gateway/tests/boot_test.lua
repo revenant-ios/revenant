@@ -97,9 +97,11 @@ local function boot(target, system, folder, variant)
         install(rootfs, compiled(target, folder, "install.c", RELEASE, {}), INSTALLER)
         command = {INSTALLER, STAGED, INSTALLED, APPLICATION}
     else
-        for _, name in ipairs({"CoreFoundation", "Foundation", "UIKit"}) do
-            local library = target:dep(name .. "Gateway")
-            install(rootfs, library:targetfile(), library:values("gateway.install"))
+        local additions = target:dep("UIKitGateway")
+        for _, library in ipairs(table.join(additions, additions:orderdeps())) do
+            if library:values("gateway.install") then
+                install(rootfs, library:targetfile(), library:values("gateway.install"))
+            end
         end
         install(rootfs, program, PROBE)
     end
