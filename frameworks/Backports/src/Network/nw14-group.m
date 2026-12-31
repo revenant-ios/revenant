@@ -1,7 +1,7 @@
 #include "../revenant_impl.h"
 #import "RevenantNW.h"
 
-nw_group_descriptor_t BACKPORT_IMPL(nw_group_descriptor_create_multicast)(nw_endpoint_t multicast_group)
+BACKPORT_RETAINED nw_group_descriptor_t BACKPORT_IMPL(nw_group_descriptor_create_multicast)(nw_endpoint_t multicast_group)
 {
     RevenantNWEndpointValue *group = (RevenantNWEndpointValue *)multicast_group;
     if (!group)

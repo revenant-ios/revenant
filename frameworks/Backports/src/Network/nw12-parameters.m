@@ -60,12 +60,12 @@ static bool revenant_defaulted(nw_parameters_configure_protocol_block_t configur
            configure == (nw_parameters_configure_protocol_block_t)BACKPORT_IMPL(_nw_parameters_configure_protocol_default_configuration);
 }
 
-nw_parameters_t BACKPORT_IMPL(nw_parameters_create)(void)
+BACKPORT_RETAINED nw_parameters_t BACKPORT_IMPL(nw_parameters_create)(void)
 {
     return revenant_parameters(revenant_stack(NULL, nw_protocol_copy_ip_definition()));
 }
 
-nw_parameters_t BACKPORT_IMPL(nw_parameters_create_secure_tcp)(nw_parameters_configure_protocol_block_t configure_tls,
+BACKPORT_RETAINED nw_parameters_t BACKPORT_IMPL(nw_parameters_create_secure_tcp)(nw_parameters_configure_protocol_block_t configure_tls,
                                                 nw_parameters_configure_protocol_block_t configure_tcp)
 {
     RevenantNWProtocolStack *stack = revenant_stack(nw_protocol_copy_tcp_definition(), nw_protocol_copy_ip_definition());
@@ -80,7 +80,7 @@ nw_parameters_t BACKPORT_IMPL(nw_parameters_create_secure_tcp)(nw_parameters_con
     return revenant_parameters(stack);
 }
 
-nw_parameters_t BACKPORT_IMPL(nw_parameters_create_secure_udp)(nw_parameters_configure_protocol_block_t configure_dtls,
+BACKPORT_RETAINED nw_parameters_t BACKPORT_IMPL(nw_parameters_create_secure_udp)(nw_parameters_configure_protocol_block_t configure_dtls,
                                                 nw_parameters_configure_protocol_block_t configure_udp)
 {
     RevenantNWProtocolStack *stack = revenant_stack(nw_protocol_copy_udp_definition(), nw_protocol_copy_ip_definition());
@@ -95,7 +95,7 @@ nw_parameters_t BACKPORT_IMPL(nw_parameters_create_secure_udp)(nw_parameters_con
     return revenant_parameters(stack);
 }
 
-nw_parameters_t BACKPORT_IMPL(nw_parameters_copy)(nw_parameters_t parameters)
+BACKPORT_RETAINED nw_parameters_t BACKPORT_IMPL(nw_parameters_copy)(nw_parameters_t parameters)
 {
     RevenantNWParameters *source = (RevenantNWParameters *)parameters;
     if (!source)
@@ -128,7 +128,7 @@ nw_parameters_t BACKPORT_IMPL(nw_parameters_copy)(nw_parameters_t parameters)
     return copy;
 }
 
-nw_protocol_stack_t BACKPORT_IMPL(nw_parameters_copy_default_protocol_stack)(nw_parameters_t parameters)
+BACKPORT_RETAINED nw_protocol_stack_t BACKPORT_IMPL(nw_parameters_copy_default_protocol_stack)(nw_parameters_t parameters)
 {
     RevenantNWParameters *value = (RevenantNWParameters *)parameters;
     if (!value)
@@ -140,7 +140,7 @@ nw_protocol_stack_t BACKPORT_IMPL(nw_parameters_copy_default_protocol_stack)(nw_
     return copy;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_parameters_copy_local_endpoint)(nw_parameters_t parameters)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_parameters_copy_local_endpoint)(nw_parameters_t parameters)
 {
     RevenantNWParameters *value = (RevenantNWParameters *)parameters;
     return value ? value->_localEndpoint : NULL;
@@ -283,7 +283,7 @@ void BACKPORT_IMPL(nw_parameters_set_required_interface_type)(nw_parameters_t pa
         value->_requiredInterfaceType = interface_type;
 }
 
-nw_interface_t BACKPORT_IMPL(nw_parameters_copy_required_interface)(nw_parameters_t parameters)
+BACKPORT_RETAINED nw_interface_t BACKPORT_IMPL(nw_parameters_copy_required_interface)(nw_parameters_t parameters)
 {
     RevenantNWParameters *value = (RevenantNWParameters *)parameters;
     if (!value || !value->_requiredInterface)

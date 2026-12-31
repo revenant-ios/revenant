@@ -8,7 +8,7 @@
 
 #pragma mark - definition and options
 
-nw_protocol_definition_t BACKPORT_IMPL(nw_framer_create_definition)(const char *identifier, uint32_t flags, nw_framer_start_handler_t start_handler)
+BACKPORT_RETAINED nw_protocol_definition_t BACKPORT_IMPL(nw_framer_create_definition)(const char *identifier, uint32_t flags, nw_framer_start_handler_t start_handler)
 {
     if (!identifier || !*identifier)
         return NULL;
@@ -20,7 +20,7 @@ nw_protocol_definition_t BACKPORT_IMPL(nw_framer_create_definition)(const char *
     return definition;
 }
 
-nw_protocol_options_t BACKPORT_IMPL(nw_framer_create_options)(nw_protocol_definition_t framer_definition)
+BACKPORT_RETAINED nw_protocol_options_t BACKPORT_IMPL(nw_framer_create_options)(nw_protocol_definition_t framer_definition)
 {
     if (!framer_definition)
         return NULL;
@@ -33,14 +33,14 @@ nw_protocol_options_t BACKPORT_IMPL(nw_framer_create_options)(nw_protocol_defini
 
 #pragma mark - messages
 
-nw_framer_message_t BACKPORT_IMPL(nw_framer_message_create)(nw_framer_t framer)
+BACKPORT_RETAINED nw_framer_message_t BACKPORT_IMPL(nw_framer_message_create)(nw_framer_t framer)
 {
     if (!framer)
         return NULL;
     return nw_framer_protocol_create_message(((RevenantNWFramer *)framer)->_definition);
 }
 
-nw_framer_message_t BACKPORT_IMPL(nw_framer_protocol_create_message)(nw_protocol_definition_t definition)
+BACKPORT_RETAINED nw_framer_message_t BACKPORT_IMPL(nw_framer_protocol_create_message)(nw_protocol_definition_t definition)
 {
     if (!definition)
         return NULL;
@@ -91,7 +91,7 @@ void BACKPORT_IMPL(nw_framer_message_set_object_value)(nw_framer_message_t messa
         [held->_objects removeObjectForKey:@(key)];
 }
 
-id BACKPORT_IMPL(nw_framer_message_copy_object_value)(nw_framer_message_t message, const char *key)
+BACKPORT_RETAINED id BACKPORT_IMPL(nw_framer_message_copy_object_value)(nw_framer_message_t message, const char *key)
 {
     RevenantNWProtocolMetadata *held = (RevenantNWProtocolMetadata *)message;
     if (!held || !key)
@@ -101,17 +101,17 @@ id BACKPORT_IMPL(nw_framer_message_copy_object_value)(nw_framer_message_t messag
 
 #pragma mark - the framer's own state
 
-nw_parameters_t BACKPORT_IMPL(nw_framer_copy_parameters)(nw_framer_t framer)
+BACKPORT_RETAINED nw_parameters_t BACKPORT_IMPL(nw_framer_copy_parameters)(nw_framer_t framer)
 {
     return framer ? ((RevenantNWFramer *)framer)->_parameters : NULL;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_framer_copy_local_endpoint)(nw_framer_t framer)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_framer_copy_local_endpoint)(nw_framer_t framer)
 {
     return framer ? ((RevenantNWFramer *)framer)->_localEndpoint : NULL;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_framer_copy_remote_endpoint)(nw_framer_t framer)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_framer_copy_remote_endpoint)(nw_framer_t framer)
 {
     return framer ? ((RevenantNWFramer *)framer)->_remoteEndpoint : NULL;
 }

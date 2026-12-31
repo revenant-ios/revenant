@@ -15,7 +15,7 @@ static UIImage *RevenantBlankComponentIcon(void)
     return icon;
 }
 
-UIImage *BACKPORT_IMPL(AudioComponentCopyIcon)(AudioComponent comp)
+BACKPORT_RETAINED UIImage *BACKPORT_IMPL(AudioComponentCopyIcon)(AudioComponent comp)
 {
     if (comp == NULL) {
         return nil;

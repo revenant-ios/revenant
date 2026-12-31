@@ -78,6 +78,10 @@ representations. Each dynamic library has its own namespace under two-level name
 library it was linked with, so the two modules do not collide.
 
 - The `BACKPORT_IMPL` forwarders apply to C functions and data constants, not to Swift symbols.
+- A C function that Apple declares as returning an owned object (`NW_RETURNS_RETAINED`, `OS_OBJECT_RETURNS_RETAINED`) is
+  defined with `BACKPORT_RETAINED`. `BACKPORT_IMPL` gives the definition another name, so it does not inherit Apple's
+  declaration, and without the mark the application releases an object it was never given. `backports/owned_results` compares
+  every definition with the SDK.
 - A comparison of an overlay with the system's Swift exports on iOS 12 or later measures coverage, not forwarding targets. The
   mangled names of two compilers differ in their details (`$S` and `$s` prefixes, witness-table names), so a raw set difference
   overstates the gap.
