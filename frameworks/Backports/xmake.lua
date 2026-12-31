@@ -690,7 +690,7 @@ if not is_plat("iphoneos") then
                nil, {"Foundation", "Network", "Security"}, {packages = {"boringssl"}})
     host_tests("QuartzCore", QUARTZCORE_TESTS, "UIKit", {"Foundation", "QuartzCore", "CoreGraphics", "Metal"},
                {syslinks = {"sqlite3"}, defines = {"REVENANT_HOST_BUILD"}})
-    host_tests("QuartzCore", {iosurface_contents = {"CALayer+IOSurfaceContents.m"}}, "Metal", {"Foundation", "QuartzCore", "CoreGraphics", "IOSurface"})
+    host_tests("QuartzCore", {iosurface_contents = {"CALayer+IOSurfaceContents.m"}}, "UIKit", {"Foundation", "QuartzCore", "CoreGraphics", "IOSurface"})
     host_tests("CoreMedia", {timebase = {"CMTimebase6.c"}}, nil, {"CoreMedia", "Foundation"})
     host_tests("CoreMedia", {hevc_format = {"CMVideoFormatDescriptionHEVC.m"}}, nil, {"CoreMedia", "CoreVideo", "Foundation"}, {extension = "c"})
     host_tests("CoreHaptics", {corehaptics = {"CHHapticConstants.m", "CHHapticDeviceCapability.m", "CHHapticEngine.m", "CHHapticEvent.m",
