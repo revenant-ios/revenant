@@ -1,5 +1,6 @@
 #import "RevenantSpriteKit.h"
 #import "RevenantSKActions.h"
+#import "RevenantSKPhysics.h"
 #include <fnmatch.h>
 
 static NSString *const RevenantSKInvalidArgument = @"NSInvalidArgumentException";
@@ -8,23 +9,6 @@ static NSString *const RevenantSKNilNode = @"Attemped to add nil node";
 static BOOL RevenantSKNameMatches(NSString *name, NSString *pattern)
 {
     return name != nil && fnmatch([pattern UTF8String], [name UTF8String], 0) == 0;
-}
-
-static CGAffineTransform RevenantSKLocalTransform(SKNode *node)
-{
-    CGAffineTransform scale = CGAffineTransformMakeScale(node.xScale, node.yScale);
-    CGAffineTransform rotation = CGAffineTransformMakeRotation(node.zRotation);
-    CGAffineTransform place = CGAffineTransformMakeTranslation(node.position.x, node.position.y);
-    return CGAffineTransformConcat(CGAffineTransformConcat(scale, rotation), place);
-}
-
-static CGAffineTransform RevenantSKAbsoluteTransform(SKNode *node)
-{
-    CGAffineTransform transform = CGAffineTransformIdentity;
-    for (SKNode *current = node; current != nil; current = current.parent) {
-        transform = CGAffineTransformConcat(transform, RevenantSKLocalTransform(current));
-    }
-    return transform;
 }
 
 static CGAffineTransform RevenantSKParentTransform(SKNode *node)
@@ -261,6 +245,16 @@ BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained S
             accumulated.origin.x, accumulated.origin.y, accumulated.size.width, accumulated.size.height];
 }
 
+static void revenant_register_fields(SKNode *node)
+{
+    if ([node isKindOfClass:[SKFieldNode class]]) {
+        RevenantSKRegisterField((SKFieldNode *)node);
+    }
+    for (SKNode *child in node.children) {
+        revenant_register_fields(child);
+    }
+}
+
 - (void)insertChild:(SKNode *)node atIndex:(NSUInteger)index
 {
     if (node == nil) {
@@ -276,6 +270,7 @@ BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained S
         }
     }
     [_children insertObject:node atIndex:index];
+    revenant_register_fields(node);
     node->_parent = self;
 }
 
@@ -284,10 +279,19 @@ BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained S
     [self insertChild:node atIndex:_children.count];
 }
 
+- (void)revenant_physicsLeaving
+{
+    RevenantSKPhysicsNodeLeft(self);
+    for (SKNode *child in _children) {
+        [child revenant_physicsLeaving];
+    }
+}
+
 - (void)removeChildrenInArray:(NSArray *)nodes
 {
     for (SKNode *node in nodes) {
         if (node->_parent == self) {
+            [node revenant_physicsLeaving];
             [_children removeObjectIdenticalTo:node];
             node->_parent = nil;
         }
@@ -297,6 +301,7 @@ BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained S
 - (void)removeAllChildren
 {
     for (SKNode *node in _children) {
+        [node revenant_physicsLeaving];
         node->_parent = nil;
     }
     [_children removeAllObjects];

@@ -11,7 +11,7 @@ int main(void)
         [scene addChild:node];
         RevenantSKRunAction(node, [RevenantSKAction playSoundFileNamed:@"chime.caf" waitForCompletion:NO], nil, nil);
         RevenantSKRunAction(node, [RevenantSKAction playSoundFileNamed:@"chime.caf" waitForCompletion:NO], nil, nil);
-        RevenantSKRunAction(node, [RevenantSKAction applyImpulse:CGVectorMake(1, 0) duration:1], nil, nil);
+        RevenantSKRunAction(node, [RevenantSKAction changeChargeTo:2 duration:1], nil, nil);
         for (double t = 1.0; t <= 2.01; t += 0.25) {
             RevenantSKStepActions(scene, t);
         }
