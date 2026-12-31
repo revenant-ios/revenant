@@ -109,11 +109,12 @@
 {
     self = [super init];
     if (self) {
-        _servers = [[coder decodeObjectOfClass:[NSArray class] forKey:@"servers"] copy];
+        NSSet *strings = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+        _servers = [[coder decodeObjectOfClasses:strings forKey:@"servers"] copy];
         _dnsProtocol = (NEDNSProtocol)[coder decodeIntegerForKey:@"dnsProtocol"];
-        _searchDomains = [[coder decodeObjectOfClass:[NSArray class] forKey:@"searchDomains"] copy];
+        _searchDomains = [[coder decodeObjectOfClasses:strings forKey:@"searchDomains"] copy];
         _domainName = [[coder decodeObjectOfClass:[NSString class] forKey:@"domainName"] copy];
-        _matchDomains = [[coder decodeObjectOfClass:[NSArray class] forKey:@"matchDomains"] copy];
+        _matchDomains = [[coder decodeObjectOfClasses:strings forKey:@"matchDomains"] copy];
         _matchDomainsNoSearch = [coder decodeBoolForKey:@"matchDomainsNoSearch"];
         _allowFailover = [coder decodeBoolForKey:@"allowFailover"];
     }

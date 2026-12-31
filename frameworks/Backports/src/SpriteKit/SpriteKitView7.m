@@ -149,6 +149,7 @@
     if ([scene respondsToSelector:@selector(delegate)] && [scene.delegate respondsToSelector:@selector(didSimulatePhysicsForScene:)]) {
         [scene.delegate didSimulatePhysicsForScene:scene];
     }
+    [scene revenant_applyConstraintsInTree];
     if ([scene respondsToSelector:@selector(didApplyConstraints)]) {
         [scene didApplyConstraints];
         if ([scene respondsToSelector:@selector(delegate)] && [scene.delegate respondsToSelector:@selector(didApplyConstraintsForScene:)]) {
