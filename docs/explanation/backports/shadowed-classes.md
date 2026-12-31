@@ -56,6 +56,9 @@ For each `shadow` line, an import of `<symbol>` is treated as unavailable on the
 library that exports `<symbol>`. Check the exporter with `nm -gU <library> | grep <symbol>`. Imports of classes that are not
 listed keep their current rule.
 
+The test of the recompiler makes small Backports libraries of its own. It takes `revenant_alias.h`, with
+`REVENANT_ALIAS`, from the package `backports-headers` (`revenant@backports-headers`), which installs the header as it is.
+
 [`recompiler/tools/translate.lua`](https://github.com/revenant-ios/recompiler/blob/main/tools/translate.lua) reads this list. `XL_SHADOWED_CLASSES` names another file. The recompiler's library mode
 is described in [library mode](https://github.com/revenant-ios/recompiler/blob/main/docs/reference/library-mode.md).
 

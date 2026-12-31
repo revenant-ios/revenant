@@ -69,7 +69,7 @@ if is_plat("iphoneos") and backports_gateway_targets then
         end
         add_packages("swift-runtime", "libcxx")
         add_ldflags("-Wl,-dead_strip_dylibs", {force = true})
-        set_values("revenant.depends", "swift-runtime", "libcxx")
+        set_values("revenant.depends", "libcxx")
         set_values("revenant.control", "src/packaging/control")
         set_values("revenant.version", "1.0.0")
         on_config(function (target)

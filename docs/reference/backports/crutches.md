@@ -44,12 +44,6 @@ No test in the tree covers the iOS 6 device path of an entry unless its Checked 
 - Removal: the export dependency for `NSDateInterval` (a Backports library that exports it, linked into the runtime); the probe then returns to
   typed receivers.
 
-### C7. Export dependency for weak classes and UIFocusSystem: pending
-
-- The runtime's UIKit overlay imports `_OBJC_CLASS_$_UIFocusSystem` weakly (guard table, `UIKit.swift:398`). A consumer that needs the class
-  unguarded cannot use it on iOS 6.
-- Removal: the runtime links the Backports UIKit library that exports the class, so the load check's exports include it. Not implemented.
-
 ## SceneKit
 
 ### C8. Reverb is a dry and wet split on the ASA send

@@ -128,6 +128,9 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [Demand: the API an app needs](guides/backports/demand.md) | how the demand tool lists what an app references from the SDK, against iOS 6.1.3 and the Backports |
 | [Out-of-tree apps: the Backports an app links](guides/backports/out-of-tree.md) | how an app built outside the checkout takes the Backports from its package |
 | [Write and install the Backports package](guides/backports/package.md) | the commands that write `org.revenant.backports` and the Swift runtime, and install them on the phone |
+| [ImageIO image metadata on iOS 6](reference/backports/ImageIO/README.md) | the `CGImageMetadata` API that iOS 6 lacks: paths, the XMP packet, the EXIF/TIFF/GPS/IPTC bridge, the macOS differences, and what is not built |
+| [WatchConnectivity on iOS 6](reference/backports/WatchConnectivity/README.md) | the session answers on a device without a watch, the error code they carry, and the choices the headers do not settle |
+| [VideoSubscriberAccount on iOS 6](reference/backports/VideoSubscriberAccount/README.md) | the value classes (request, provider response, metadata, application provider, manager result) against macOS, and the service-backed classes that are not built |
 | [libSystem compatibility calls](reference/backports/libSystem/README.md) | the missing `clock_getres` and `*at` file operations, host comparisons, iOS 6 timestamp precision and path snapshot limitation |
 | [libSystem: memset_s](reference/backports/libSystem/memset_s.md) | the C11 `memset_s` that iOS 6 lacks, its Darwin answers, who gets it and what it costs |
 | [libSystem: os_unfair_lock_lock and os_unfair_lock_unlock](reference/backports/libSystem/os_unfair_lock.md) | the iOS 10 lock on iOS 6: the wait queue behind it, the owner checks, the priority inversion on a jailbroken iOS 6 device, and the per-image queue |
@@ -187,7 +190,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [NaturalLanguage](reference/backports/NaturalLanguage/README.md) | the Swift forms of the recognizer, tokenizer, tagger, model and embedding members, and their refined Objective-C names |
 | [Network: nw_connection](reference/backports/Network/connection.md) | what a connection reports when it is refused, restarted, cancelled or closed by its peer, compared with Apple's library |
 | [NetworkExtension on iOS 6](reference/backports/NetworkExtension/README.md) | the on-demand rules and VPN protocol value classes compared with the macOS framework, and the VPN services not built |
-| [SpriteKit on iOS 6](reference/backports/SpriteKit/README.md) | the SKNode constraints applied each frame and checked against the framework, the value classes, Apple's region algebra where it differs, and the reach actions not built |
+| [SpriteKit on iOS 6](reference/backports/SpriteKit/README.md) | SKAction (follow-path, colour, resize, textures, timing), the frame order, the constraints, both checked against the framework; the sound, physics and reach actions that report once; and the Box2D physics plan |
 | [MultipeerConnectivity on iOS 6](reference/backports/MultipeerConnectivity/README.md) | MCPeerID's name rules and identity compared with the macOS framework, and the session, browser and advertiser services not built |
 | [PassKit](reference/backports/PassKit/README.md) | the `capability3DS`, `capabilityEMV`, `capabilityCredit` and `capabilityDebit` aliases of `PKMerchantCapability` |
 | [RealityFoundation: SceneKit](reference/backports/RealityFoundation/SceneKit.md) | RealityFoundation and RealityKit below iOS 8.0 |
@@ -209,6 +212,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [UIKit: popover background color](reference/backports/UIKit/PopoverBackgroundColor.md) | the iOS 7 color of a `UIPopoverController` drawn on iOS 6 by a popover background view, and what differs |
 | [UIKit: UILabel background](reference/backports/UIKit/UILabelBackground.md) | the opaque white default of a code-made label on iOS 6 and the later default the backports give it |
 | [UIKit: UITextField alignment](reference/backports/UIKit/UITextFieldAlignment.md) | the top vertical alignment a code-made text field starts with on iOS 6 and the centered start the backports give it |
+| [UIKit: Assets.car](reference/backports/UIKit/AssetCatalog.md) | the car read on iOS 6 for data sets, colours and images: what is chosen, what each encoding decodes to, and what is open |
 | [UIKit: UITextView typingAttributes](reference/backports/UIKit/UITextViewTypingAttributes.md) | the WebCore fault of `typingAttributes` on a text view with no selection on iOS 6.1.3, what a later UIKit answers, and the answer the backports give |
 | [UIKit: UICornerConfiguration](reference/backports/UIKit/CornerConfiguration.md) | per-corner radii, concentric corners and how a view is clipped to them on iOS 6 |
 | [CoreText: the font fallback cascade](reference/backports/CoreText/FontFallbackCascade.md) | the whole-database font walk on iOS 6.1.3 for a code point no font covers, the cascade ending in `LastResort` that every font gets, where it is attached (CoreText creators, UIFont), what is not done, and the runtime case |
