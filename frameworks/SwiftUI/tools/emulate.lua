@@ -175,7 +175,9 @@ local function snapshots(arguments)
         else
             differs = differs + 1
             print("DIFFERS %s", name)
-            local diff = os.iorunv("diff", {"-u", reference, shot}, {try = true}) or ""
+            local report = path.join(shots, name .. ".diff")
+            os.execv("diff", {"-u", reference, shot}, {try = true, stdout = report})
+            local diff = io.readfile(report)
             local count = 0
             for line in diff:gmatch("[^\n]*\n?") do
                 count = count + 1
