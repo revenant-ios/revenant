@@ -413,6 +413,11 @@ static NSInteger RevenantWeight(uint32_t attribute)
     return total;
 }
 
+- (BOOL)containsName:(NSString *)name
+{
+    return [name isKindOfClass:[NSString class]] && _facets[name] != nil;
+}
+
 - (RevenantAssetRendition *)renditionWithAttributes:(NSDictionary<NSNumber *, NSNumber *> *)attributes
 {
     NSNumber *identifier = attributes[@(RevenantAttributeIdentifier)] ?: @0;

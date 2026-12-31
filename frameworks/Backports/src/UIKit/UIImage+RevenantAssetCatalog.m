@@ -49,6 +49,8 @@ UIImage *RevenantAssetUIImageNamed(NSString *name, NSBundle *bundle, UITraitColl
     RevenantAssetRendition *rendition = [catalog renditionNamed:name variant:variant layout:RevenantAssetLayoutAny];
     if (!rendition && name.pathExtension.length)
         rendition = [catalog renditionNamed:name.stringByDeletingPathExtension variant:variant layout:RevenantAssetLayoutAny];
+    if (!rendition && [catalog containsName:name])
+        RevenantAssetLogUnsupported(name, @"an icon or multi-size set, which this reader does not choose by size");
     if (!rendition || rendition.layout == RevenantAssetLayoutColor)
         return nil;
     NSString *reason = nil;

@@ -55,6 +55,7 @@ static inline RevenantSpan RevenantSubspan(RevenantSpan span, size_t offset, siz
 + (nullable instancetype)catalogAtPath:(NSString *)path;
 - (nullable RevenantAssetRendition *)renditionNamed:(NSString *)name variant:(RevenantAssetVariant)variant layout:(RevenantAssetLayout)layout;
 - (nullable RevenantAssetRendition *)renditionWithAttributes:(NSDictionary<NSNumber *, NSNumber *> *)attributes;
+- (BOOL)containsName:(NSString *)name;
 @end
 
 @interface RevenantAssetRendition : NSObject
