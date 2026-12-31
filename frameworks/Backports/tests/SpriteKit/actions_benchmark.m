@@ -9,6 +9,7 @@ static const NSUInteger RevenantBenchFrames = 300;
 @property (nonatomic) double totalSeconds;
 @property (nonatomic) double worstSeconds;
 @property (nonatomic) NSUInteger frameCount;
+@property (nonatomic) BOOL measuresAfterPhysics;
 @end
 
 @implementation RevenantActionBenchScene
@@ -18,12 +19,26 @@ static const NSUInteger RevenantBenchFrames = 300;
     self.frameStart = CACurrentMediaTime();
 }
 
-- (void)didEvaluateActions
+- (void)revenant_recordFrame
 {
     double seconds = CACurrentMediaTime() - self.frameStart;
     self.totalSeconds += seconds;
     self.worstSeconds = MAX(self.worstSeconds, seconds);
     self.frameCount++;
+}
+
+- (void)didEvaluateActions
+{
+    if (!self.measuresAfterPhysics) {
+        [self revenant_recordFrame];
+    }
+}
+
+- (void)didSimulatePhysics
+{
+    if (self.measuresAfterPhysics) {
+        [self revenant_recordFrame];
+    }
 }
 
 @end
@@ -55,13 +70,24 @@ static SKNode *revenant_bench_node(SKScene *scene, NSUInteger index)
         for (NSUInteger index = 0; index < 500; index++) {
             revenant_bench_node(scene, index);
         }
-    } else {
+    } else if (scenario == 2) {
         name = @"500 nodes with a repeating group";
         for (NSUInteger index = 0; index < 500; index++) {
             SKNode *node = revenant_bench_node(scene, index);
             SKAction *move = [SKAction moveByX:4 y:0 duration:0.5];
             SKAction *spin = [SKAction rotateByAngle:M_PI duration:0.5];
             [node runAction:[SKAction repeatActionForever:[SKAction group:@[move, spin]]]];
+        }
+    } else {
+        name = @"100 dynamic bodies";
+        scene.measuresAfterPhysics = YES;
+        SKNode *floor = [SKNode node];
+        floor.physicsBody = [SKPhysicsBody bodyWithEdgeLoopFromRect:CGRectMake(0, 0, 320, 480)];
+        [scene addChild:floor];
+        for (NSUInteger index = 0; index < 100; index++) {
+            SKNode *node = revenant_bench_node(scene, index);
+            node.position = CGPointMake(20 + index % 10 * 28, 100 + index / 10 * 28);
+            node.physicsBody = [SKPhysicsBody bodyWithCircleOfRadius:10];
         }
     }
     scene.frameCount = 0;
@@ -74,7 +100,7 @@ static SKNode *revenant_bench_node(SKScene *scene, NSUInteger index)
         NSUInteger frames = scene.frameCount ?: 1;
         printf("ACTIONS_BENCH %s: %lu frames, mean %.1f us, worst %.1f us\n", label.UTF8String, (unsigned long)frames, scene.totalSeconds / frames * 1e6, scene.worstSeconds * 1e6);
         [self.view presentScene:nil];
-        if (scenario < 2) {
+        if (scenario < 3) {
             [self runScenario:scenario + 1];
         }
     });

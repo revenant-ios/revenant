@@ -207,7 +207,7 @@ if not is_plat("iphoneos") and is_arch("arm64", "x86_64") then
     add_requires("revenant@tessdata", {alias = "tessdata", configs = {languages = "all"}})
 end
 
-local HOST_LIBRARIES = {"boringssl", "lzfse", "lz4", "xz"}
+local HOST_LIBRARIES = {"boringssl", "lzfse", "lz4", "xz", "box2d"}
 
 if not is_plat("iphoneos") then
     add_requires("toolchain@iphoneos-sdk 26.2", {alias = "iphoneos-sdk", system = false})
@@ -367,6 +367,16 @@ if is_plat("iphoneos") and not SELECTED then
         set_values("app.plist-file", "tests/SpriteKit/actions-benchmark-Info.plist")
     target_end()
 
+    target("SpriteKitPhysicsBenchmark")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/physics_benchmark.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/SpriteKit/physics-benchmark-Info.plist")
+    target_end()
+
     target("SpriteKitConstraintsDisplayLink")
         add_rules("revenant::app")
         set_default(false)
@@ -439,6 +449,7 @@ else
         spritekit_actions_more = "spritekit_actions_more_test.lua",
         spritekit_actions_variants = "spritekit_actions_variants_test.lua",
         spritekit_constraints = "spritekit_constraints_test.lua",
+        spritekit_physics = "spritekit_physics_test.lua",
         spritekit_values = "spritekit_values_test.lua",
         storekit = "storekit_test.lua",
         translationbehaviour = "translation_behaviour_test.lua",
