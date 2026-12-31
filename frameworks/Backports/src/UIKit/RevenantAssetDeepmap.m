@@ -54,10 +54,8 @@ static int RevenantDeepmapAbs(int value)
 
 static NSData *RevenantDeepmapCompressed(RevenantSpan data, size_t limit, NSString *_Nullable *_Nullable unsupported)
 {
-    if (!RevenantAssetIsAppleStream(data)) {
-        RevenantAssetRefuse(unsupported, @"deepmap data without Apple block framing");
-        return nil;
-    }
+    if (!RevenantAssetIsAppleStream(data))
+        return RevenantAssetDecompress(RevenantEncodingLZVN, data, limit, unsupported);
     return RevenantAssetDecodeAppleStreams(data, limit);
 }
 
@@ -422,7 +420,7 @@ static NSData *RevenantDeepmapDecodeLegacyImage(RevenantSpan data, uint32_t widt
     RevenantReadLE32(data, 0, &version);
     RevenantReadLE32(data, 8, &low);
     RevenantReadLE32(data, 12, &high);
-    if (version != 1) {
+    if (version != 1 && version != 5) {
         RevenantAssetRefuse(unsupported, [NSString stringWithFormat:@"a deepmap wrapper of version %u", version]);
         return nil;
     }

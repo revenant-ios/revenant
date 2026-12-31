@@ -63,15 +63,53 @@ static void check_vector(CUICatalog *coreui, RevenantAssetCatalog *reader, NSStr
     CGImageRelease(image);
 }
 
-static void check_refused(RevenantAssetCatalog *reader, NSString *name, uint16_t scale)
+static BOOL native_gray_equal(CGImageRef theirs, CGImageRef ours)
+{
+    size_t w = CGImageGetWidth(ours), h = CGImageGetHeight(ours);
+    if (CGImageGetWidth(theirs) != w || CGImageGetHeight(theirs) != h)
+        return NO;
+    NSMutableData *pixels = [NSMutableData dataWithLength:w * h * 4];
+    CGContextRef context = CGBitmapContextCreate(pixels.mutableBytes, w, h, 8, w * 4, CGImageGetColorSpace(ours), kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+    CGContextDrawImage(context, CGRectMake(0, 0, w, h), ours);
+    CGContextRelease(context);
+    NSData *native = (__bridge_transfer NSData *)CGDataProviderCopyData(CGImageGetDataProvider(theirs));
+    size_t stride = CGImageGetBytesPerRow(theirs);
+    const uint8_t *n = native.bytes, *o = pixels.bytes;
+    for (size_t y = 0; y < h; y++)
+        for (size_t x = 0; x < w; x++)
+            if (o[(y * w + x) * 4] != n[y * stride + x * 2] || o[(y * w + x) * 4 + 3] != n[y * stride + x * 2 + 1])
+                return NO;
+    return YES;
+}
+
+static void check_encoded(CUICatalog *coreui, RevenantAssetCatalog *reader, NSString *name, uint16_t scale, uint32_t encoding)
 {
     NSString *label = [NSString stringWithFormat:@"%@ at %ux", name, scale];
     RevenantAssetRendition *rendition = [reader renditionNamed:name variant:variant(scale) layout:RevenantAssetLayoutAny];
+    revenant_check(rendition != nil, [[label stringByAppendingString:@" is found in the catalogue"] UTF8String], @"no rendition");
+    if (!rendition)
+        return;
+    RevenantSpan payload = [rendition payload];
+    uint32_t held = 0;
+    if (payload.length >= 16 && !memcmp(payload.bytes, "MLEC", 4))
+        held = payload.bytes[8] | payload.bytes[9] << 8 | payload.bytes[10] << 16 | payload.bytes[11] << 24;
+    revenant_check(held == encoding, [[label stringByAppendingFormat:@" is stored with encoding %u", encoding] UTF8String], [NSString stringWithFormat:@"the rendition is stored with encoding %u", held]);
     NSString *reason = nil;
-    CGImageRef image = rendition ? RevenantAssetCreateImage(reader, rendition, &reason) : NULL;
-    if (image)
-        CGImageRelease(image);
-    revenant_check(image == NULL && reason.length > 0, [[label stringByAppendingString:@" is refused with a reason, not drawn wrongly"] UTF8String], @"the decoder draws it or gives no reason");
+    CGImageRef image = RevenantAssetCreateImage(reader, rendition, &reason);
+    revenant_check(image != NULL, [[label stringByAppendingString:@" decodes"] UTF8String], [NSString stringWithFormat:@"the decoder refuses it: %@", reason ?: @"malformed"]);
+    if (!image)
+        return;
+    BOOL same = NO;
+    for (id lookup in coreui_images(coreui, name, scale)) {
+        CGImageRef theirs = [(CUINamedImage *)lookup image];
+        NSString *appearance = [(CUINamedImage *)lookup appearance];
+        if (!theirs || (appearance && ![@[@"UIAppearanceAny", @"NSAppearanceNameSystem", @"NSAppearanceNameAqua"] containsObject:appearance]))
+            continue;
+        if (CGImageGetBitsPerPixel(theirs) == 16 ? native_gray_equal(theirs, image) : [canonical(theirs) isEqualToData:canonical(image)])
+            same = YES;
+    }
+    revenant_check(same, [[label stringByAppendingString:@" has the pixels CoreUI has"] UTF8String], @"CoreUI has different pixels");
+    CGImageRelease(image);
 }
 
 static void check_image(CUICatalog *coreui, RevenantAssetCatalog *reader, NSString *name, uint16_t scale, BOOL template)
@@ -158,10 +196,34 @@ int main(int argc, char **argv)
         if (!reader || !coreui)
             return revenant_finish();
 
+        NSString *uncompressed = [work stringByAppendingPathComponent:@"compiled-7.0"];
+        if (asset_catalog_compile(source, uncompressed, @"7.0")) {
+            NSString *old = [uncompressed stringByAppendingPathComponent:@"Assets.car"];
+            RevenantAssetCatalog *old7 = [RevenantAssetCatalog catalogAtPath:old];
+            CUICatalog *coreui7 = asset_catalog_coreui(old);
+            revenant_check(old7 != nil && coreui7 != nil, "the 7.0 image catalogue opens in the reader and in CoreUI", @"one of them refuses it");
+            check_encoded(coreui7, old7, @"Pattern", 1, 0);
+            check_encoded(coreui7, old7, @"Vector", 1, 1);
+            check_encoded(coreui7, old7, @"Vector", 3, 2);
+        } else {
+            revenant_check(NO, "the image fixture compiles for iOS 7", @"actool failed at 7.0");
+        }
+        NSString *lzfse = [work stringByAppendingPathComponent:@"compiled-9.0"];
+        if (asset_catalog_compile(source, lzfse, @"9.0")) {
+            NSString *car9 = [lzfse stringByAppendingPathComponent:@"Assets.car"];
+            RevenantAssetCatalog *reader9 = [RevenantAssetCatalog catalogAtPath:car9];
+            CUICatalog *coreui9 = asset_catalog_coreui(car9);
+            revenant_check(reader9 != nil && coreui9 != nil, "the 9.0 image catalogue opens in the reader and in CoreUI", @"one of them refuses it");
+            check_encoded(coreui9, reader9, @"Vector", 3, 4);
+            check_encoded(coreui9, reader9, @"Gray", 1, 1);
+        } else {
+            revenant_check(NO, "the image fixture compiles for iOS 9", @"actool failed at 9.0");
+        }
+
         check_image(coreui, reader, @"Pattern", 1, NO);
         check_image(coreui, reader, @"Pattern", 2, NO);
         check_image(coreui, reader, @"Photo", 1, NO);
-        check_refused(reader, @"Gray", 1);
+        check_encoded(coreui, reader, @"Gray", 1, 10);
         check_vector(coreui, reader, @"Vector", 1);
         check_vector(coreui, reader, @"Vector", 2);
         check_vector(coreui, reader, @"Vector", 3);

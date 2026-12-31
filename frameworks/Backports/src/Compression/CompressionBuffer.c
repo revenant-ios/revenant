@@ -260,10 +260,28 @@ static enum decode_status decode_lzfse(uint8_t *dst, size_t dst_size, const uint
     return decoded(n, 0, lzfse_holds_no_bytes(src, src_size) ? kDecodeDone : kDecodeFailed);
 }
 
+static enum decode_status decode_lzvn(uint8_t *dst, size_t dst_size, const uint8_t *src, size_t src_size, size_t *n)
+{
+    lzvn_decoder_state state;
+    memset(&state, 0, sizeof state);
+    state.src = src;
+    state.src_end = src + src_size;
+    state.dst = dst;
+    state.dst_begin = dst;
+    state.dst_end = dst + dst_size;
+    state.dst_current = dst;
+    lzvn_decode(&state);
+    if (!state.end_of_stream) return decoded(n, 0, kDecodeFailed);
+    return decoded(n, (size_t)(state.dst - dst), kDecodeDone);
+}
+
+enum { kRevenantCompressionLZVN = 0x900 };
+
 static enum decode_status decode_codec(uint8_t *dst, size_t dst_size, const uint8_t *src, size_t src_size, void *scratch,
                                        compression_algorithm algorithm, size_t *n)
 {
     switch (algorithm) {
+    case kRevenantCompressionLZVN: return decode_lzvn(dst, dst_size, src, src_size, n);
     case COMPRESSION_LZFSE: return decode_lzfse(dst, dst_size, src, src_size, scratch, n);
     case COMPRESSION_ZLIB: return decode_zlib(dst, dst_size, src, src_size, n);
     case COMPRESSION_LZ4: return decode_lz4_frame(dst, dst_size, src, src_size, n);

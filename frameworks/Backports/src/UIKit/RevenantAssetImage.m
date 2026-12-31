@@ -180,8 +180,8 @@ static void RevenantFormatToBGRA(NSString *format, const uint8_t *src, size_t st
                 d[2] = s[2];
                 d[3] = opaque ? 255 : s[3];
             } else if ([format isEqualToString:@"GA8 "]) {
-                d[0] = d[1] = d[2] = s[1];
-                d[3] = opaque ? 255 : s[0];
+                d[0] = d[1] = d[2] = s[0];
+                d[3] = opaque ? 255 : s[1];
             } else if ([format isEqualToString:@"GRAY"]) {
                 d[0] = d[1] = d[2] = s[0];
                 d[3] = 255;

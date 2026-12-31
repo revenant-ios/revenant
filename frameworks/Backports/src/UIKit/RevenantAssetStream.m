@@ -71,6 +71,8 @@ NSData *RevenantAssetDecodeAppleStreams(RevenantSpan data, size_t limit)
     return out;
 }
 
+static const compression_algorithm RevenantCompressionLZVN = (compression_algorithm)0x900;
+
 NSData *RevenantAssetDecompress(uint32_t encoding, RevenantSpan data, size_t limit, NSString *_Nullable *_Nullable unsupported)
 {
     NSMutableData *out = [NSMutableData dataWithLength:limit];
@@ -79,8 +81,9 @@ NSData *RevenantAssetDecompress(uint32_t encoding, RevenantSpan data, size_t lim
         return RevenantAssetDecodeAppleStreams(data, limit);
     }
     if (encoding == RevenantEncodingLZVN) {
-        RevenantAssetRefuse(unsupported, @"raw LZVN without Apple block framing");
-        return nil;
+        n = compression_decode_buffer(out.mutableBytes, limit, data.bytes, data.length, NULL, RevenantCompressionLZVN);
+        if (!n)
+            RevenantAssetRefuse(unsupported, @"raw LZVN that does not decode to its declared size");
     } else if (encoding == RevenantEncodingZIP) {
         RevenantSpan raw = data;
         if (data.length >= 10 && data.bytes[0] == 0x1f && data.bytes[1] == 0x8b) {

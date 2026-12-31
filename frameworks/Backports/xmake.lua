@@ -320,7 +320,7 @@ else
                                   library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
                                   facts_folder = "facts_folder_test.lua", missing_report = "missing_report_test.lua",
                                   constant_values = "constant_values_test.lua", data_classes = "data_classes_test.lua",
-                                  photos_adjustment = "photos_adjustment_test.lua",
+                                  photos_adjustment = "photos_adjustment_test.lua", assetimage = "asset_image_backport_test.lua",
                                   photos_content_editing_output = "photos_content_editing_output_test.lua"})
 end
 
@@ -720,6 +720,5 @@ if not is_plat("iphoneos") then
     host_tests("UIKit", {tightening = {"RevenantTightening.m"}, corner_path = {"RevenantCornerPath.c"}, label_background = {"RevenantLabelBackground.m"}, popover_arrow = {"RevenantPopoverArrow.c"}}, nil, {"Foundation", "CoreGraphics"})
     host_tests("UIKit", {asset_catalog = {"RevenantAssetCatalog.m"}}, nil, {"Foundation"}, {arguments = function (target, tests) return {path.join(target:autogendir(), "asset_catalog"), path.join(tests, "asset_catalog")} end})
     host_tests("UIKit", {asset_color = {"RevenantAssetColor.m", "RevenantAssetCatalog.m", "RevenantColorSpace.c"}}, nil, {"Foundation", "CoreGraphics"}, {arguments = function (target, tests) return {path.join(target:autogendir(), "asset_color"), path.join(tests, "asset_catalog")} end})
-    host_tests("UIKit", {asset_image = {"RevenantAssetImage.m", "RevenantAssetCatalog.m", "RevenantAssetStream.m", "RevenantAssetDeepmap.m"}}, nil, {"Foundation", "CoreGraphics", "ImageIO"}, {syslinks = {"compression"}, arguments = function (target, tests) return {path.join(target:autogendir(), "asset_image"), path.join(tests, "asset_image")} end})
     host_tests("AuthenticationServices", {authorization = {"ASAuthorizationController.m", "ASAuthorizationPlatformPublicKeyCredentialProvider.m", "ASAuthorizationPlatformPublicKeyCredentialRequests.m", "ASAuthorizationRequest.m", "ASConstants13_0.m", "RevenantASAppleIDButtonMetrics.m"}}, nil, {"Foundation", "AuthenticationServices", "AppKit"}, {defines = {"REVENANT_HOST_BUILD"}})
 end
