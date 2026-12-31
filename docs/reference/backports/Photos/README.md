@@ -23,10 +23,17 @@ adjustment data and Live Photo pairings are unavailable.
 requestLivePhotoForAsset fails with PHPhotosErrorRequestNotSupportedForAsset: a Live Photo needs iOS 9.1. cancelImageRequest
 stops delivery of a request that has not yet been delivered, and the result carries PHImageCancelledKey.
 
+PHAdjustmentData is the value an editing app keeps with an edit. It copies the format identifier and the format version when
+it is initialized and keeps the data object itself, so a later change to the data is visible through it. Nil arguments are
+stored as nil without an exception. The object has no setters and does not copy itself. The library of iOS 6 has no
+adjustment data to deliver, and a change request still refuses to write it.
+
 ## Tests
 
 The host tests cover representation selection and the cache's byte limit, eviction order, oversized objects and recency
-on a hit.
+on a hit. `frameworks/Backports/tests/photos_adjustment_test.lua` runs one program against the macOS Photos framework and
+against the backport: the values, the copy of the strings, the shared data, the nil arguments and the plain initializer
+must print the same lines.
 
 The runtime test `frameworks/Backports/tests/runtime/cases/photos_assets.m` creates and fetches a photo, checks its
 local-availability result, requests a thumbnail, and verifies that a change observer can refetch its result. On the emulator
