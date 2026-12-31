@@ -422,6 +422,40 @@ static void bodyActions(void)
     bodyAction("action change mass by 0.01 duration 0.5", [SKAction changeMassBy:0.01 duration:0.5], YES, 10);
 }
 
+static void twoDynamicBodies(uint32_t catA, uint32_t colA, uint32_t catB, uint32_t colB, CGFloat radiusB, const char *label)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(800, 400)];
+    worldOf(scene).gravity = CGVectorMake(0, 0);
+    SKPhysicsBody *bodyA = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    bodyA.categoryBitMask = catA;
+    bodyA.collisionBitMask = colA;
+    bodyA.linearDamping = 0;
+    bodyA.velocity = CGVectorMake(100, 0);
+    SKNode *a = nodeAt(scene, CGPointMake(100, 200), bodyA);
+    SKPhysicsBody *bodyB = [SKPhysicsBody bodyWithCircleOfRadius:radiusB];
+    bodyB.categoryBitMask = catB;
+    bodyB.collisionBitMask = colB;
+    bodyB.linearDamping = 0;
+    SKNode *b = nodeAt(scene, CGPointMake(130, 200), bodyB);
+    SKRenderer *renderer = rendererFor(scene);
+    for (NSUInteger index = 0; index <= 60; index++) {
+        tick(scene, renderer, index);
+    }
+    printf("two dynamic %s: a %.4f velocity %.4f b %.4f velocity %.4f\n", label, a.position.x, bodyOf(a).velocity.dx, b.position.x, bodyOf(b).velocity.dx);
+}
+
+static void twoDynamicMasks(void)
+{
+    twoDynamicBodies(1, 0, 2, 0xFFFFFFFF, 10, "equal masses, A none, B all");
+    twoDynamicBodies(1, 0xFFFFFFFF, 2, 0, 10, "equal masses, A all, B none");
+    twoDynamicBodies(1, 0xFFFFFFFF, 2, 0xFFFFFFFF, 10, "equal masses, both all");
+    twoDynamicBodies(1, 0, 2, 0, 10, "equal masses, both none");
+    twoDynamicBodies(1, 0, 2, 0xFFFFFFFF, 20, "B heavier, A none, B all");
+    twoDynamicBodies(1, 0xFFFFFFFF, 2, 0, 20, "B heavier, A all, B none");
+    twoDynamicBodies(1, 0xFFFFFFFF, 2, 0xFFFFFFFF, 20, "B heavier, both all");
+    twoDynamicBodies(1, 0, 2, 0, 20, "B heavier, both none");
+}
+
 static void coding(void)
 {
     SKPhysicsBody *body = [SKPhysicsBody bodyWithCircleOfRadius:10];
@@ -474,6 +508,7 @@ int main(void)
         limitJoint();
         bodyActions();
         coding();
+        twoDynamicMasks();
     }
     return 0;
 }

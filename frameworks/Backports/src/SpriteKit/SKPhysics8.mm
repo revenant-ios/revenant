@@ -53,6 +53,9 @@
 
 static const float32 REVENANT_SK_SUBSTEP = 1.0f / 120.0f;
 static const double REVENANT_SK_SUBSTEPS_PER_FRAME = 2.0;
+static const float32 REVENANT_SK_LINEAR_SLOP = 0.0045f;
+static const float32 REVENANT_SK_POLYGON_RADIUS = 2.0f * REVENANT_SK_LINEAR_SLOP;
+static const float32 REVENANT_SK_VELOCITY_THRESHOLD = 0.1f;
 static const int32 REVENANT_SK_VELOCITY_ITERATIONS = 8;
 static const int32 REVENANT_SK_POSITION_ITERATIONS = 3;
 
@@ -122,8 +125,11 @@ struct RevenantRecord {
     std::deque<RevenantFixtureInfo> fixtures;
     std::vector<RevenantPendingForce> pending;
     bool queued;
+    bool allowsRotation;
+    CGPoint lastPosition;
+    CGFloat lastRotation;
 
-    RevenantRecord() : body(nil), node(nil), b2body(NULL), pin(NULL), queued(false) {}
+    RevenantRecord() : body(nil), node(nil), b2body(NULL), pin(NULL), queued(false), allowsRotation(true), lastPosition(CGPointZero), lastRotation(0) {}
 };
 
 struct RevenantEvent {
@@ -135,13 +141,16 @@ struct RevenantEvent {
     CGVector normal;
 };
 
+static bool revenant_responds(b2Fixture *fixture, b2Fixture *other)
+{
+    RevenantFixtureInfo *info = (RevenantFixtureInfo *)fixture->GetUserData();
+    RevenantFixtureInfo *otherInfo = (RevenantFixtureInfo *)other->GetUserData();
+    return fixture->GetBody()->GetType() == b2_dynamicBody && (info->collision & otherInfo->category);
+}
+
 static bool revenant_collides(b2Fixture *fixtureA, b2Fixture *fixtureB)
 {
-    RevenantFixtureInfo *a = (RevenantFixtureInfo *)fixtureA->GetUserData();
-    RevenantFixtureInfo *b = (RevenantFixtureInfo *)fixtureB->GetUserData();
-    bool dynamicA = fixtureA->GetBody()->GetType() == b2_dynamicBody;
-    bool dynamicB = fixtureB->GetBody()->GetType() == b2_dynamicBody;
-    return (dynamicA && (a->collision & b->category)) || (dynamicB && (b->collision & a->category));
+    return revenant_responds(fixtureA, fixtureB) || revenant_responds(fixtureB, fixtureA);
 }
 
 class RevenantContactFilter : public b2ContactFilter {
@@ -186,7 +195,13 @@ public:
 
     void PreSolve(b2Contact *contact, const b2Manifold *oldManifold) override
     {
-        if (!revenant_collides(contact->GetFixtureA(), contact->GetFixtureB())) {
+        b2Fixture *fixtureA = contact->GetFixtureA();
+        b2Fixture *fixtureB = contact->GetFixtureB();
+        bool respondsA = revenant_responds(fixtureA, fixtureB);
+        bool respondsB = revenant_responds(fixtureB, fixtureA);
+        if (respondsA || respondsB) {
+            contact->SetResponse(respondsA, respondsB);
+        } else {
             contact->SetEnabled(false);
         }
     }
@@ -215,6 +230,8 @@ struct RevenantWorldState {
     {
         listener.events = &events;
         listener.impulses = &impulses;
+        world->SetLinearSlop(REVENANT_SK_LINEAR_SLOP);
+        world->SetVelocityThreshold(REVENANT_SK_VELOCITY_THRESHOLD);
         world->SetContactFilter(&filter);
         world->SetContactListener(&listener);
     }
@@ -417,6 +434,9 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
     RevenantRecord *record = new RevenantRecord();
     record->body = body;
     record->node = node;
+    record->allowsRotation = body.allowsRotation;
+    record->lastPosition = node.position;
+    record->lastRotation = node.zRotation;
     _state->records.push_back(record);
 
     b2BodyDef def;
@@ -525,11 +545,19 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
     }
 
     for (RevenantRecord *record : _state->records) {
-        if (!record->b2body || record->b2body->GetType() != b2_dynamicBody) {
+        b2Body *b2body = record->b2body;
+        if (!b2body || b2body->GetType() != b2_dynamicBody) {
             continue;
         }
-        record->b2body->SetTransform(RevenantMetres(record->node.position), (float32)record->node.zRotation);
-        record->b2body->SetAwake(true);
+        __unsafe_unretained SKNode *node = record->node;
+        CGPoint position = node.position;
+        CGFloat rotation = node.zRotation;
+        if (position.x != record->lastPosition.x || position.y != record->lastPosition.y || rotation != record->lastRotation) {
+            b2body->SetTransform(RevenantMetres(position), (float32)rotation);
+            record->lastPosition = position;
+            record->lastRotation = rotation;
+        }
+        b2body->SetAwake(true);
     }
 
     if (_jointsPending) {
@@ -573,14 +601,22 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
     _state->forced.clear();
 
     for (RevenantRecord *record : _state->records) {
-        if (!record->b2body || record->b2body->GetType() != b2_dynamicBody) {
+        b2Body *b2body = record->b2body;
+        if (!b2body || b2body->GetType() != b2_dynamicBody) {
             continue;
         }
-        CGPoint position = RevenantPoints(record->b2body->GetPosition());
-        CGFloat rotation = record->b2body->GetAngle();
-        record->node.position = position;
-        if (record->body.allowsRotation) {
-            record->node.zRotation = rotation;
+        __unsafe_unretained SKNode *node = record->node;
+        CGPoint position = RevenantPoints(b2body->GetPosition());
+        if (position.x != record->lastPosition.x || position.y != record->lastPosition.y) {
+            node.position = position;
+            record->lastPosition = position;
+        }
+        if (record->allowsRotation) {
+            CGFloat rotation = b2body->GetAngle();
+            if (rotation != record->lastRotation) {
+                node.zRotation = rotation;
+                record->lastRotation = rotation;
+            }
         }
     }
 
@@ -1140,6 +1176,7 @@ enum {
     } else if (_shapeKind == RevenantShapeRectangle) {
         b2PolygonShape shape;
         shape.SetAsBox(RevenantMetresOf(_size.width / 2), RevenantMetresOf(_size.height / 2), RevenantMetres(_center), 0);
+        shape.m_radius = REVENANT_SK_POLYGON_RADIUS;
         fixture.shape = &shape;
         b2body->CreateFixture(&fixture);
     } else if (_shapeKind == RevenantShapePolygon) {
@@ -1152,11 +1189,13 @@ enum {
         }
         b2PolygonShape shape;
         shape.Set(points.data(), (int32)points.size());
+        shape.m_radius = REVENANT_SK_POLYGON_RADIUS;
         fixture.shape = &shape;
         b2body->CreateFixture(&fixture);
     } else if (_shapeKind == RevenantShapeEdge) {
         b2EdgeShape shape;
         shape.Set(RevenantMetres(RevenantPointOfValue(_points[0])), RevenantMetres(RevenantPointOfValue(_points[1])));
+        shape.m_radius = REVENANT_SK_POLYGON_RADIUS;
         fixture.shape = &shape;
         fixture.density = 0;
         b2body->CreateFixture(&fixture);
@@ -1166,6 +1205,7 @@ enum {
             points.push_back(RevenantMetres(RevenantPointOfValue(value)));
         }
         b2ChainShape shape;
+        shape.m_radius = REVENANT_SK_POLYGON_RADIUS;
         if (_shapeKind == RevenantShapeEdgeLoop) {
             shape.CreateLoop(points.data(), (int32)points.size());
         } else {
@@ -1271,6 +1311,9 @@ enum {
 - (void)setAllowsRotation:(BOOL)allows
 {
     _allowsRotation = allows;
+    if (_record) {
+        _record->allowsRotation = allows;
+    }
     if (_record && _record->b2body) {
         _record->b2body->SetFixedRotation(!allows);
     }
@@ -1760,7 +1803,9 @@ enum {
     def.enableLimit = _shouldEnableLimits;
     def.lowerTranslation = RevenantMetresOf(_lowerDistanceLimit);
     def.upperTranslation = RevenantMetresOf(_upperDistanceLimit);
-    return bodyA->GetWorld()->CreateJoint(&def);
+    b2PrismaticJoint *joint = static_cast<b2PrismaticJoint *>(bodyA->GetWorld()->CreateJoint(&def));
+    joint->SetLinearSlop(REVENANT_SK_LINEAR_SLOP);
+    return joint;
 }
 
 @end
