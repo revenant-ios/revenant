@@ -152,11 +152,14 @@ static void damage(NSString *car, NSString *folder)
         NSString *path = [folder stringByAppendingPathComponent:[NSString stringWithFormat:@"cut-%lu.car", (unsigned long)index++]];
         [[bytes subdataWithRange:NSMakeRange(0, length)] writeToFile:path atomically:NO];
         RevenantAssetCatalog *catalog = [RevenantAssetCatalog catalogAtPath:path];
-        for (NSString *name in @[@"Pattern", @"Gray", @"Photo"]) {
+        for (NSString *name in @[@"Pattern", @"Gray", @"Photo", @"Nine", @"Horizontal", @"AlignedNine"]) {
             RevenantAssetRendition *rendition = [catalog renditionNamed:name variant:variant(2) layout:RevenantAssetLayoutAny];
             CGImageRef image = rendition ? RevenantAssetCreateImage(catalog, rendition, NULL) : NULL;
             if (image)
                 CGImageRelease(image);
+            RevenantAssetResizing resizing;
+            if (rendition)
+                (void)RevenantAssetResizingOf(rendition, &resizing, NULL);
         }
     }
     for (NSUInteger offset = 0; offset < bytes.length; offset += 5) {
@@ -165,14 +168,52 @@ static void damage(NSString *car, NSString *folder)
         NSString *path = [folder stringByAppendingPathComponent:[NSString stringWithFormat:@"flip-%lu.car", (unsigned long)offset]];
         [mutated writeToFile:path atomically:NO];
         RevenantAssetCatalog *catalog = [RevenantAssetCatalog catalogAtPath:path];
-        for (NSString *name in @[@"Pattern", @"Gray", @"Photo"]) {
+        for (NSString *name in @[@"Pattern", @"Gray", @"Photo", @"Nine", @"Horizontal", @"AlignedNine"]) {
             RevenantAssetRendition *rendition = [catalog renditionNamed:name variant:variant(1) layout:RevenantAssetLayoutAny];
             CGImageRef image = rendition ? RevenantAssetCreateImage(catalog, rendition, NULL) : NULL;
             if (image)
                 CGImageRelease(image);
+            RevenantAssetResizing resizing;
+            if (rendition)
+                (void)RevenantAssetResizingOf(rendition, &resizing, NULL);
         }
         ((uint8_t *)mutated.mutableBytes)[offset] = original;
     }
+}
+
+static BOOL same_insets(OracleEdgeInsets oracle, RevenantAssetInsets ours)
+{
+    return fabs(oracle.top - ours.top) < 1e-9 && fabs(oracle.left - ours.left) < 1e-9 && fabs(oracle.bottom - ours.bottom) < 1e-9 && fabs(oracle.right - ours.right) < 1e-9;
+}
+
+static void check_resizing(CUICatalog *coreui, RevenantAssetCatalog *reader, NSString *name, uint16_t scale)
+{
+    NSString *label = [NSString stringWithFormat:@"%@ resizing and alignment at %ux", name, scale];
+    RevenantAssetRendition *rendition = [reader renditionNamed:name variant:variant(scale) layout:RevenantAssetLayoutAny];
+    revenant_check(rendition != nil, [[label stringByAppendingString:@" finds the rendition"] UTF8String], @"no rendition");
+    if (!rendition)
+        return;
+    CUINamedImage *theirs = nil;
+    for (id lookup in coreui_images(coreui, name, scale))
+        if (!theirs && [[(CUINamedImage *)lookup appearance] isEqualToString:@"UIAppearanceAny"])
+            theirs = lookup;
+    revenant_check(theirs != nil, [[label stringByAppendingString:@" is held by CoreUI"] UTF8String], @"CoreUI has no light image");
+    if (!theirs)
+        return;
+    RevenantAssetResizing ours;
+    NSString *reason = nil;
+    BOOL described = RevenantAssetResizingOf(rendition, &ours, &reason);
+    revenant_check(described, [[label stringByAppendingString:@" is read"] UTF8String], [NSString stringWithFormat:@"refused: %@", reason ?: @"malformed"]);
+    if (!described)
+        return;
+    revenant_check(ours.sliced == [theirs hasSliceInformation], [[label stringByAppendingString:@" is sliced as CoreUI slices it"] UTF8String], @"the slicing differs");
+    if (ours.sliced) {
+        revenant_check((NSInteger)ours.mode == [theirs resizingMode], [[label stringByAppendingString:@" has CoreUI's resizing mode"] UTF8String], @"the resizing mode differs");
+        revenant_check(same_insets([theirs edgeInsets], ours.capInsets), [[label stringByAppendingString:@" has CoreUI's cap insets"] UTF8String], @"the cap insets differ");
+    }
+    revenant_check(ours.aligned == [theirs hasAlignmentInformation], [[label stringByAppendingString:@" has alignment information as CoreUI does"] UTF8String], @"the alignment presence differs");
+    if (ours.aligned)
+        revenant_check(same_insets([theirs alignmentEdgeInsets], ours.alignmentInsets), [[label stringByAppendingString:@" has CoreUI's alignment insets"] UTF8String], @"the alignment insets differ");
 }
 
 int main(int argc, char **argv)
@@ -228,6 +269,14 @@ int main(int argc, char **argv)
         check_vector(coreui, reader, @"Vector", 2);
         check_vector(coreui, reader, @"Vector", 3);
         check_image(coreui, reader, @"Template", 1, YES);
+        for (uint16_t scale = 1; scale <= 2; scale++) {
+            check_resizing(coreui, reader, @"Nine", scale);
+            check_resizing(coreui, reader, @"Tile", scale);
+            check_resizing(coreui, reader, @"Horizontal", scale);
+            check_resizing(coreui, reader, @"Vertical", scale);
+            check_resizing(coreui, reader, @"Aligned", scale);
+            check_resizing(coreui, reader, @"AlignedNine", scale);
+        }
 
         NSString *folder = [work stringByAppendingPathComponent:@"damaged-images"];
         [[NSFileManager defaultManager] createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];

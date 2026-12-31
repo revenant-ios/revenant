@@ -65,9 +65,21 @@ UIImage *RevenantAssetUIImageNamed(NSString *name, NSBundle *bundle, UITraitColl
     CGImageRelease(pixels);
     if (rendition.flags & RevenantAssetFlagTemplate)
         image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    RevenantAssetInsets insets;
-    if (RevenantAssetCapInsets(rendition, &insets))
-        image = [image resizableImageWithCapInsets:UIEdgeInsetsMake(insets.top, insets.left, insets.bottom, insets.right) resizingMode:UIImageResizingModeStretch];
+    RevenantAssetResizing resizing;
+    NSString *reason = nil;
+    if (!RevenantAssetResizingOf(rendition, &resizing, &reason)) {
+        RevenantAssetLogUnsupported(name, reason ?: @"a resizing description this reader cannot read");
+        return image;
+    }
+    if (resizing.sliced) {
+        RevenantAssetInsets caps = resizing.capInsets;
+        UIImageResizingMode mode = resizing.mode == RevenantAssetResizingModeTile ? UIImageResizingModeTile : UIImageResizingModeStretch;
+        image = [image resizableImageWithCapInsets:UIEdgeInsetsMake(caps.top, caps.left, caps.bottom, caps.right) resizingMode:mode];
+    }
+    if (resizing.aligned) {
+        RevenantAssetInsets align = resizing.alignmentInsets;
+        image = [image imageWithAlignmentRectInsets:UIEdgeInsetsMake(align.top, align.left, align.bottom, align.right)];
+    }
     return image;
 }
 

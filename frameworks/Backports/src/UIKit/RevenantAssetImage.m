@@ -15,6 +15,7 @@ static const uint32_t RevenantBitmapChunksFollow = 1;
 static const uint32_t RevenantBitmapOpaque = 2;
 static const uint32_t RevenantLayoutInternalLink = 1003;
 static const uint32_t RevenantResourceSlices = 1001;
+static const uint32_t RevenantResourceMetrics = 1003;
 static const uint32_t RevenantResourceOrientation = 1006;
 static const uint32_t RevenantResourceRowBytes = 1007;
 static const uint32_t RevenantResourceInternalLink = 1010;
@@ -457,26 +458,83 @@ CGImageRef RevenantAssetCreateImage(RevenantAssetCatalog *catalog, RevenantAsset
     return RevenantCreateImage(catalog, rendition, 0, unsupported);
 }
 
-BOOL RevenantAssetCapInsets(RevenantAssetRendition *rendition, RevenantAssetInsets *insets)
+static uint32_t RevenantSliceLayout(RevenantAssetRendition *rendition)
 {
-    NSData *resource = [rendition resourceWithIdentifier:RevenantResourceSlices];
-    RevenantSpan span = {resource.bytes, resource.length};
-    uint32_t count = 0;
-    if (span.length < 4 || !RevenantReadLE32(span, 0, &count) || count == 0 || (size_t)count * 16 > span.length - 4)
-        return NO;
+    if (rendition.layout != RevenantLayoutInternalLink)
+        return rendition.layout;
+    NSData *link = [rendition resourceWithIdentifier:RevenantResourceInternalLink];
+    RevenantSpan span = {link.bytes, link.length};
+    uint16_t layout = 0;
+    if (!RevenantReadLE16(span, 24, &layout))
+        return 0;
+    return layout;
+}
+
+static BOOL RevenantSliceShape(uint32_t layout, RevenantAssetResizingMode *mode, BOOL *ninePart, BOOL *vertical)
+{
+    switch (layout) {
+        case 20: *mode = RevenantAssetResizingModeTile; *ninePart = NO; *vertical = NO; return YES;
+        case 21: *mode = RevenantAssetResizingModeStretch; *ninePart = NO; *vertical = NO; return YES;
+        case 23: *mode = RevenantAssetResizingModeTile; *ninePart = NO; *vertical = YES; return YES;
+        case 24: *mode = RevenantAssetResizingModeStretch; *ninePart = NO; *vertical = YES; return YES;
+        case 30: *mode = RevenantAssetResizingModeTile; *ninePart = YES; *vertical = NO; return YES;
+        case 31: *mode = RevenantAssetResizingModeStretch; *ninePart = YES; *vertical = NO; return YES;
+        default: return NO;
+    }
+}
+
+BOOL RevenantAssetResizingOf(RevenantAssetRendition *rendition, RevenantAssetResizing *resizing, NSString *_Nullable *_Nullable unsupported)
+{
+    *resizing = (RevenantAssetResizing){0};
     double scale = rendition.scale ? rendition.scale / 100.0 : 1;
-    double width = rendition.width, height = rendition.height;
-    for (uint32_t index = 0; index < count; index++) {
-        uint32_t x = 0, y = 0, w = 0, h = 0;
-        size_t at = 4 + 16 * (size_t)index;
-        if (!RevenantReadLE32(span, at, &x) || !RevenantReadLE32(span, at + 4, &y) || !RevenantReadLE32(span, at + 8, &w) || !RevenantReadLE32(span, at + 12, &h))
+    NSData *metrics = [rendition resourceWithIdentifier:RevenantResourceMetrics];
+    RevenantSpan metricSpan = {metrics.bytes, metrics.length};
+    uint32_t metricCount = 0;
+    if (RevenantReadLE32(metricSpan, 0, &metricCount) && metricCount >= 1) {
+        uint32_t left = 0, top = 0, right = 0, bottom = 0;
+        if (!RevenantReadLE32(metricSpan, 4, &left) || !RevenantReadLE32(metricSpan, 8, &top) || !RevenantReadLE32(metricSpan, 12, &right) || !RevenantReadLE32(metricSpan, 16, &bottom))
             return NO;
-        if (x > 0 && y > 0 && x + w < width && y + h < height) {
-            *insets = (RevenantAssetInsets){y / scale, x / scale, (height - (y + h)) / scale, (width - (x + w)) / scale};
-            return YES;
+        if (left || top || right || bottom) {
+            resizing->aligned = YES;
+            resizing->alignmentInsets = (RevenantAssetInsets){(int32_t)top / scale, (int32_t)left / scale, (int32_t)bottom / scale, (int32_t)right / scale};
         }
     }
-    return NO;
+    NSData *slices = [rendition resourceWithIdentifier:RevenantResourceSlices];
+    RevenantSpan span = {slices.bytes, slices.length};
+    uint32_t count = 0;
+    if (!RevenantReadLE32(span, 0, &count) || count == 0 || (size_t)count * 16 > span.length - 4)
+        return NO;
+    if (count == 1)
+        return YES;
+    RevenantAssetResizingMode mode = RevenantAssetResizingModeTile;
+    BOOL ninePart = NO, vertical = NO;
+    uint32_t layout = RevenantSliceLayout(rendition);
+    if (!RevenantSliceShape(layout, &mode, &ninePart, &vertical) || count != (ninePart ? 9 : 3)) {
+        if (unsupported)
+            *unsupported = [NSString stringWithFormat:@"a sliced layout %u with %u slices, which this reader does not decode", layout, count];
+        return NO;
+    }
+    uint32_t centre = ninePart ? 4 : 1;
+    uint32_t x = 0, y = 0, w = 0, h = 0;
+    size_t at = 4 + 16 * (size_t)centre;
+    if (!RevenantReadLE32(span, at, &x) || !RevenantReadLE32(span, at + 4, &y) || !RevenantReadLE32(span, at + 8, &w) || !RevenantReadLE32(span, at + 12, &h))
+        return NO;
+    double width = rendition.width, height = rendition.height;
+    if (x + (double)w > width || y + (double)h > height)
+        return NO;
+    RevenantAssetInsets insets = {0, 0, 0, 0};
+    if (!vertical || ninePart) {
+        insets.left = x / scale;
+        insets.right = (width - (x + w)) / scale;
+    }
+    if (vertical || ninePart) {
+        insets.bottom = y / scale;
+        insets.top = (height - (y + h)) / scale;
+    }
+    resizing->sliced = YES;
+    resizing->mode = mode;
+    resizing->capInsets = insets;
+    return YES;
 }
 
 NSInteger RevenantAssetEXIFOrientation(RevenantAssetRendition *rendition)

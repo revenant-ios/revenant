@@ -17,12 +17,24 @@
 - (CGColorRef)cgColor;
 @end
 
+typedef struct {
+    CGFloat top;
+    CGFloat left;
+    CGFloat bottom;
+    CGFloat right;
+} OracleEdgeInsets;
+
 @interface CUINamedImage : CUINamedLookup
 - (CGImageRef)image;
 - (CGImageRef)createImageFromPDFRenditionWithScale:(double)scale;
 - (double)scale;
 - (BOOL)isTemplate;
 - (BOOL)isVectorBased;
+- (BOOL)hasSliceInformation;
+- (NSInteger)resizingMode;
+- (OracleEdgeInsets)edgeInsets;
+- (BOOL)hasAlignmentInformation;
+- (OracleEdgeInsets)alignmentEdgeInsets;
 @end
 
 @interface CUICatalog : NSObject
