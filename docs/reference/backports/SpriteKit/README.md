@@ -325,21 +325,19 @@ Not built, and what is measured. Each is reported once and has no effect.
 
 ### Timing on the iPhone 4S (iOS 6.1.3)
 
-`SpriteKitPhysicsBenchmark` (600 frames per run, the physics step only, the device build of commit `e87c76c27`):
+`SpriteKitPhysicsBenchmark` (600 frames per run, the physics step only, the device build of commit `570b38c17`):
 
 | dynamic bodies | per frame, three runs |
 | --- | --- |
-| 10 | 453, 453, 464 µs |
-| 100 | 2670, 2648, 2663 µs |
+| 10 | 451, 449, 458 µs |
+| 100 | 2622, 2622, 2633 µs |
 
-At 100 bodies the step takes about 16% of a 60 Hz frame. From the two counts the cost is about 209 µs per frame plus
-about 24 µs per body.
+At 100 bodies the step takes about 16% of a 60 Hz frame. From the two counts the cost is about 211 µs per frame plus
+about 24 µs per body. Build `e87c76c27`, before the fields took their node's transform, gave 453 to 464 and 2648 to 2670 µs.
+The scene has no field; the cost of a field on the phone is not measured.
 
 On the host (macOS, the same step, 100 bodies), a sample profile has the Box2D step at about 90% of the time: the
 solver, the contact update and the time of impact against the edge loop (about 29% inclusive). The backport's own code
 (the pending list, the transform writes and the node reads) is about 1%. Writing each body's transform every frame was
 removed, which made no measurable host difference (100.7 to 102.5 µs for 100 bodies, within the noise). So the fixed
 cost on the phone is inside the Box2D step, and a profile on the phone is needed to split it further.
-
-The benchmark program is built for armv7 from the same source; its rebuild after the patched package is pinned is not
-done yet.
