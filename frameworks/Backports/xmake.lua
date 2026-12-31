@@ -338,7 +338,7 @@ option("backports_libs", {type = "string", default = "", showmenu = true,
 
 local RUNTIME = path.absolute(path.join(os.scriptdir(), "tests", "runtime"))
 local RUNTIME_LIBS = get_config("backports_libs")
-local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports", "ContactsBackports", "CoreMLBackports", "HealthKitBackports"}
+local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports", "ContactsBackports", "ContactsUIBackports", "CoreMLBackports", "HealthKitBackports"}
 local RUNTIME_LINKS = table.join(RUNTIME_DIRECT, {"CoreFoundationBackports", "CoreGraphicsBackports", "GraphicsBackports"})
 
 if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
@@ -363,7 +363,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI")
         add_syslinks("objc")
     target_end()
 
@@ -480,6 +480,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("trait_style_default")
         add_tests("protocol_ck_key_value_setting")
         add_tests("secure_collections")
+        add_tests("contacts_ui")
         on_test(function (target, opt)
             local case = path.filename(opt.name)
             local failures = import("driver", {rootdir = RUNTIME, anonymous = true}).failures(case, target)
@@ -715,6 +716,7 @@ if not is_plat("iphoneos") then
     host_tests("LinkPresentation", {metadata = {"RevenantLinkPresentation.m", "RevenantLinkFetch.m", "LPLinkMetadata.m", "LPMetadataProvider.m"}}, nil, {"Foundation", "LinkPresentation"}, {defines = {"REVENANT_HOST_BUILD"}})
     host_tests("DeviceCheck", {device = {"DCDevice.m", "DCAppAttestService.m"}}, nil, {"Foundation", "DeviceCheck"}, {defines = {"REVENANT_HOST_BUILD"}})
     host_tests("WebKit", {webkit = {"WKSnapshotConfiguration.m", "WKURLSchemes.m", "WKSecurityOrigin.m"}}, nil, {"Foundation", "WebKit", "CoreGraphics"}, {defines = {"REVENANT_HOST_BUILD"}})
+    host_tests("ContactsUI", {picker_logic = {"RevenantContactPickerLogic.m"}}, nil, {"Foundation", "Contacts"})
     host_tests("Photos", {image_source = {"RevenantPhotosImageSource.c"}, image_cache = {"RevenantPhotosImageCache.m"}, photo_moves = {"RevenantPhotoMoves.c"}, live_photo_request_options = {"PHLivePhotoRequestOptions.m"}})
     host_tests("PDFKit", {layout = {"RevenantPDFLayout.m"}}, nil, {"Foundation", "CoreGraphics"})
     host_tests("PDFKit", {writer = {"RevenantPDFObjects.m", "RevenantPDFImage.m", "RevenantPDFCopy.m"}}, nil, {"Foundation", "CoreGraphics", "ImageIO", "CoreText", "PDFKit", "AppKit"}, {syslinks = {"z"}})
