@@ -23,8 +23,8 @@ framework. The value classes `SKRange`, `SKConstraint`, `SKReachConstraints` and
 
 Each frame, the scene runs its steps in the order Apple documents, on the backport's `SKView` display link:
 `update:`, then the node actions (`RevenantSKStepActions`, in `SpriteKitView7.m`), then `didEvaluateActions`, then
-physics (none is built), then `didSimulatePhysics`, then the constraints, then `didApplyConstraints`, then
-`didFinishUpdate`.
+the physics world (`RevenantSKStepPhysics`, in `SKPhysics8.mm`), then `didSimulatePhysics`, then the constraints, then
+`didApplyConstraints`, then `didFinishUpdate`.
 
 ## Actions
 
@@ -107,9 +107,8 @@ the action), then complete at once without doing anything. This is the reporting
 
 - Sound: `playSoundFileNamed:waitForCompletion:`, `play`, `pause`, `stop`, `changeVolumeTo/By`,
   `changePlaybackRateTo/By`. There is no sound output in the backport yet.
-- Physics: `applyForce:duration:`, `applyForce:atPoint:duration:`, `applyTorque:duration:`,
-  `applyImpulse:duration:`, `applyImpulse:atPoint:duration:`, `applyAngularImpulse:duration:`, `changeMassTo:duration:`,
-  `changeMassBy`, `changeChargeTo/By`, `falloffTo/By`, `strengthTo/By`. There are no physics bodies (see the plan below).
+- Fields: `changeChargeTo/By`, `falloffTo/By`, `strengthTo/By`. Charge, falloff and strength act through `SKFieldNode`,
+  which is not built yet, so these six actions are reported and do nothing. The body actions are built (see Physics).
 - Reach: `reachTo:rootNode:duration:`, `reachToNode:rootNode:duration:`. `SKReachConstraints` holds its limits and nothing
   reads them; the inverse kinematics solver is not written, and the framework's choice between solutions is not measured.
 
@@ -128,48 +127,66 @@ report once, then complete. Warp geometry and stereo output are not built.
 - `rotateToAngle:shortestUnitArc:` and `followPath` with `orientToPath` on an absolute path that does not start at the
   node: not measured beyond the cases above.
 
-## Physics: measured on macOS, not built
+## Physics: built on Box2D 2.2.1, compared with the framework
 
-The physics world is not built in this round. What the macOS framework does was measured by
-`frameworks/Backports/tests/SpriteKit/physics_oracle_main.m` (run through `SKRenderer updateAtTime:`, 60 frames a second)
-so that a later implementation compares the same quantities:
+The physics classes are built on `packages/b/box2d` (Box2D 2.2.1, zlib licence). `SKPhysicsWorld`, `SKPhysicsBody`,
+`SKPhysicsContact` and the five `SKPhysicsJoint` classes are in `SKPhysics8.mm`; the body actions are in
+`SKPhysicsActions8.m`; the scene accessor and the benchmark function are in `SKPhysicsScene8.m`. The test
+`frameworks/Backports/tests/spritekit_physics_test.lua` compiles one program, `tests/SpriteKit/physics_oracle_main.m`,
+against the macOS framework and against the backport, and compares the printed lines.
 
-- Units: a circle of radius 10 points has an area of 0.0140, which is its area in square metres at 150 points to the
-  metre (π·10² / 150² ≈ 0.01396). Its `mass` is that area times `density` (1 by default), so mass is in kilograms.
-- Gravity: the default is (0, −9.8) metres per second squared, which is about −1470 points per second squared at 150
-  points to the metre. Free fall from rest over 15 frames reaches about −387 points per second; over 60 frames about
-  −1420. After a quarter second the position is 146.6, against 154.1 from the closed form: about 7 points apart. The
-  framework steps the world in its own way, so the comparison is on velocity and on the quantities below. The tolerance
-  is not set yet: it has to come from the framework's own difference between two runs with the same frames, measured
-  before an implementation is compared with it.
-- Impulse: `applyImpulse:(10, 0)` on the mass 0.0140 gives a velocity of 713.8 points per second, which is impulse ÷ mass
-  with the impulse taken in points. In the first updated frame the body moved 23.8 points, about twice the 11.9 that the
-  velocity gives over one 1/60 step. The cause is not identified; the measurement is recorded as it is.
-- Contacts: a radius-10 circle dropped on an edge loop of a 400-point square gives two `didBeginContact` and one
-  `didEndContact` over five seconds (a bounce), and it does not report `resting` by then. Contacts are compared by count
-  and by the pair of bodies, not by the frame of each event.
-- Resting: the framework's `resting` flag is not set while the body still bounces, so the comparison is made after the
-  body has stopped moving, with `resting` read at that time.
+The measured rules the backport follows (all from the framework, through `SKRenderer updateAtTime:`):
 
-A physics implementation must reproduce these quantities; it does not have to reproduce the framework's step values.
+- Units: 150 points to the metre. Mass is the area in square metres times `density`, so a circle of radius 10 has mass
+  0.013963. Gravity is (0, −9.8) metres per second squared, about −1470 points per second squared.
+- Steps: a frame runs two substeps of 1/120 second for each unit of `speed`, so speed 2 runs four. Free fall matches to
+  about 0.005 points at 60 frames only with this step.
+- Damping: the framework applies `v ← v / (1 + h·c)` per substep, with `c` the damping and `h` the substep. Box2D 2.2.1
+  multiplies by `1 − h·c`, so the backport gives Box2D the coefficient `c / (1 + c·h)`, which is the same map.
+- Defaults: restitution 0.2 (a body, and an edge loop too), friction 0.2, linear and angular damping 0.1, density 1, and
+  dynamic, allowsRotation and affectedByGravity all YES. An edge loop reports `dynamic` YES but has no mass and does not
+  move.
+- Restitution combines by the larger of the two bodies' values: 0.6 against 0.2 bounces as 0.2 against 0.6 does.
+- Forces: `applyForce` acts on every substep of the frame it was queued in, then is cleared, so a force lasts one frame.
+  `applyImpulse` changes the velocity at once by impulse ÷ mass. `applyTorque` and `applyAngularImpulse` take raw Box2D
+  units; both saturate at 60π radians per second, Box2D's rotation limit per substep.
+- Body actions with a duration: a force or torque acts on each frame of the duration except its first, with an impulse
+  spread as impulse ÷ duration. `changeMassTo` and `changeMassBy` move the mass linearly and keep the final value.
+- Contacts: a contact exists when a dynamic body's `collisionBitMask` includes the other body's category; a static body's
+  mask is ignored. `contactTestBitMask` reports begin and end without a response. `collisionImpulse` is the sum of the
+  normal impulses in points.
+- Resting: the node's transform is written into each dynamic body every frame, which wakes it. A body at rest sleeps after
+  half a second, so `resting` is YES for the frame that ends the first half second and NO afterwards.
+- Joints: pin (revolute), spring (distance), fixed (weld), limit (rope) and sliding (prismatic, without limits) match. The
+  reactions are Box2D's last substep impulse in raw units.
+- Queries: `bodyAtPoint`, `bodyInRect` and the ray methods match on presence. A ray hit's normal is the unit normal times
+  150, as the framework returns it.
+- Coding: a secure-coded body and pin joint decode to the same values, and `copy` keeps the values.
 
-SpriteKit's physics (`SKPhysicsBody`, `SKPhysicsWorld`, `SKPhysicsContact`, `SKPhysicsJoint`, `SKFieldNode`, and the body
-actions above) is not built. The plan:
+### Tolerance
 
-- **Engine and pin.** The repository already pins Box2D 2.2.1 (`packages/b/box2d`, zlib licence) for the UIKit dynamics
-  backport, and says PhysicsKit on iOS 7 carries this release. That makes it the first candidate: the same package serves
-  both, and the macOS oracle may run the same engine version. Its licence file must be in `LICENSES/` with a REUSE
-  annotation if it is not there yet. A newer Box2D (v3, MIT) would need its own package, a new licence entry, and a check
-  that its C11 atomics link on iOS 6.
-- **Classes.** `SKPhysicsBody` (shapes from circle, rectangle, path or texture; dynamic, mass, friction, restitution,
-  damping, bit masks, gravity, rotation, pinning, resting and velocity), `SKPhysicsWorld` (gravity, speed, contact
-  delegate), `SKPhysicsContact` (begin and end, with the bodies and the point), `SKPhysicsJoint` (pin, spring, fixed,
-  sliding, limit), `SKFieldNode`, and the body actions listed above. Each class is written as a value-holding part
-  first, then the world step.
-- **Frame.** The world steps between `didEvaluateActions` and `didSimulatePhysics`, copying node transforms into bodies
-  and back. The step size and sub-stepping are measured from the framework, not assumed.
-- **Comparison.** The macOS framework runs a scene with bodies through `SKRenderer updateAtTime:`. The backport runs the
-  same scene on the same nodes and compares positions, angles, contact order and counts after each frame, to a tolerance
-  set by a first measurement of the framework's own rounding. Joints and contacts get their own scenes.
-- **Limits to state when built.** No physics on the device is tested until the phone runs the comparison; the frame cost
-  on the A5 is measured on the device, not on the host.
+The comparison accepts a difference of 0.02, or 0.05% of the framework's value if that is larger. This is not a
+run-to-run tolerance: the framework gives identical output on identical runs. It is the residual between the framework and
+Box2D 2.2.1 on this scene set, measured with the test: the largest absolute residual is 1.46 points per second on a
+3490 point per second body action (0.042%), and the largest residual at rest is 0.0145 points (0.13% of 10.9). Those
+values are what the tolerance covers. A tighter test needs a different engine version, which is the owner's decision.
+
+### Not matched or not built
+
+- The prismatic joint's limit stops 0.075 points from the framework's limit (Box2D 2.2.1's limit solver). The test uses
+  the sliding joint without its limit, so the limit is not in the test.
+- Two dynamic bodies, one of which does not respond to the other's category: the framework leaves that body's velocity
+  unchanged; Box2D responds on both sides. The contact is created, but the response is not one-sided.
+- `SKFieldNode`, `sampleFieldsAt:`, and the charge, falloff and strength actions: not built.
+- `bodyWithTexture:size:` and `bodyWithTexture:alphaThreshold:size:` (iOS 8 API): not built. They need the texture's
+  alpha mask, which the backport does not read.
+- Mass changes: the inertia changes with the mass in the backport; the framework's inertia change is not measured.
+- Bodies that are not in a scene: forces, torques and impulses on them are not queued; an impulse changes the stored
+  velocity. The framework's behaviour there is not measured.
+- Timing on the device: the benchmark (`RevenantSKPhysicsBenchmark`, run by `SpriteKitPhysicsBenchmark`, and the
+  100-body scenario of `SpriteKitActionsBenchmark`) is built for armv7 but has not been run on a phone; the host cannot
+  time the A5.
+
+Still open: `SKFieldNode` and the field-driven parts of physics (see Not matched or not built above). The device has the
+physics accessors (`SKNode.physicsBody`, `SKScene.physicsWorld`) and the frame step; the step's cost on the A5 is to be
+measured with `SpriteKitPhysicsBenchmark` on a phone, and no figure is recorded here until it is.
