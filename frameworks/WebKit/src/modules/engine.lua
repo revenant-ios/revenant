@@ -581,7 +581,7 @@ function install(package)
         stage.bundle(package, ctx)
     else
         local firmware = import("revenant.apple.firmware", {anonymous = true})
-        import("symbols", {rootdir = os.scriptdir(), anonymous = true}).verify(build, firmware.shared_cache(firmware.rootfs(package:dep("iphoneos-firmware")), "armv7"))
+        import("symbols", {rootdir = os.scriptdir(), anonymous = true}).verify(build, firmware.shared_cache(firmware.rootfs(package:dep("iphoneos-firmware")), "armv7"), stage.carried(package))
         stage.system(package, ctx)
     end
     stage.materialize(package:installdir(), build)

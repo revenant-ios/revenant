@@ -32,7 +32,7 @@ and built for armv7. Each package carries its upstream license file under
 | libxml2 | 2.15.4 | MIT | `packages/l/libxml2` |
 | libxslt | 1.1.45 | MIT | `packages/l/libxslt` |
 | woff2 | commit of 2026.06.29, as the recipe names | MIT | `packages/w/woff2` |
-| brotli | 1.2.0 | MIT | `packages/b/brotli` |
+| brotli | 1.2.1 | MIT | `packages/b/brotli` |
 | wasm3 | 0.9.1-beta.1 | MIT | `packages/w/wasm3` |
 
 ## Tools that build it

@@ -10,7 +10,8 @@ local header = [[
 #
 # undefined <framework> <symbol>  an import the device has been checked against. A new
 #   import is not added here: the gate judges it against the iOS 6.0 cache and accepts it
-#   when the library it names exports it there, and rejects it otherwise. A rejected import
+#   when the library it names exports it there, or is a library the engine brings along and
+#   exports it, and rejects it otherwise. A rejected import
 #   joins this list only after a device check that resolves it.
 # class <framework> <symbol>      an Objective-C class UIKit and Safari
 #   link by name. Losing one is the same death, from the other side.
@@ -35,11 +36,32 @@ function binary(build, framework)
     end
 end
 
+local function staged_libraries(build)
+    local layout = import("revenant.apple.device_layout", {anonymous = true})
+    return os.files(path.join(layout.within(build, layout.lib("rev-fw")), "*.dylib"))
+end
+
 local function cache_source()
     return toolchain("apple.firmware").cache_of(ARCHITECTURE, RELEASE)
 end
 
-function judge(build, cachefile)
+local function exports_of(files)
+    local macho = toolchain("apple.macho")
+    local exports = {}
+    for _, file in ipairs(files) do
+        local names = {}
+        for line in nm({"-gU"}, file):gmatch("[^\n]+") do
+            local symbol = line:match("(%S+)%s*$")
+            if symbol then
+                names[symbol] = true
+            end
+        end
+        exports[macho.images(macho.read(file))[1].identity] = names
+    end
+    return exports
+end
+
+function judge(build, cachefile, carried)
     local dyld = toolchain("apple.dyld")
     local files, paths, defined, classes = {}, {}, {}, {}
     for _, framework in ipairs(frameworks) do
@@ -60,10 +82,14 @@ function judge(build, cachefile)
         end
     end
     local verdicts = dyld.import_verdicts(cachefile or cache_source(), paths)
+    local brought = exports_of(carried or staged_libraries(build))
     local imports = {}
     for _, item in ipairs(files) do
         for _, verdict in ipairs(verdicts[item.file]) do
             if not defined[verdict.name] then
+                if not verdict.accepted and (brought[verdict.library] or {})[verdict.name] then
+                    verdict.accepted, verdict.reason = true, nil
+                end
                 verdict.framework = item.framework
                 verdict.entry = "undefined " .. item.framework .. " " .. verdict.name
                 table.insert(imports, verdict)
@@ -102,8 +128,8 @@ function write_pin(build)
     return #sorted
 end
 
-function compare(build, cachefile)
-    local imports, classes = judge(build, cachefile)
+function compare(build, cachefile, carried)
+    local imports, classes = judge(build, cachefile, carried)
     local baseline = pinned()
     local report = {new = {}, accepted = {}, rejected = {}, lost = {}, classes = classes}
     for _, verdict in ipairs(imports) do
@@ -124,9 +150,9 @@ function compare(build, cachefile)
     return report
 end
 
-function verify(build, cachefile)
-    local report = compare(build, cachefile)
-    print(string.format("symbols: %d imports the pin does not list, %d accepted and %d rejected by the iOS %s cache",
+function verify(build, cachefile, carried)
+    local report = compare(build, cachefile, carried)
+    print(string.format("symbols: %d imports the pin does not list, %d accepted and %d rejected by the iOS %s cache and the libraries the engine brings",
                         #report.new, #report.accepted, #report.rejected, RELEASE))
     for _, verdict in ipairs(report.accepted) do
         print(string.format("  accepted %s, exported from %s", verdict.entry, verdict.library))

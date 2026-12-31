@@ -7,8 +7,8 @@ package("brotli")
     end
     set_policy("package.strict_compatibility", true)
 
-    add_urls("https://github.com/google/brotli/archive/028fb5a23661f123017c060daa546b55cf4bde29.tar.gz")
-    add_versions("v1.2.0", "0afe09a53c8bad9861c8dd1fc1284308d54f19d2979ba3541cfdcc9b05fe360f")
+    add_urls("https://github.com/google/brotli/archive/db24a98aed38a16de78cc05ca15cdd8dc2a0d92d.tar.gz")
+    add_versions("v1.2.1", "113b9685dfc14dd2f3360d077283266eec2fbdfb0fe3e5600f11be151da0d68e")
     add_deps("cmake", "ninja", {kind = "binary"})
     add_links("brotlienc", "brotlidec", "brotlicommon")
 
