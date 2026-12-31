@@ -4,6 +4,7 @@ local LABEL = "org.revenant.gateway"
 local APPLICATIONS = "/private/var/mobile/Applications"
 local SWIFT = "/usr/lib/swift"
 local UMBRELLAS = layout.lib(LABEL) .. "/umbrellas"
+local TRIGGERED = "interest " .. layout.system_applications() .. "\n"
 local SYSTEM_VERSION = "/System/Library/CoreServices/SystemVersion.plist"
 
 local function libraries(target)
@@ -70,7 +71,7 @@ local function job_text(target)
         "\t<key>ProgramArguments</key>",
         "\t<array>"
     }
-    for _, argument in ipairs(table.join(program(target), "--watch", SYSTEM_VERSION, changes(target), APPLICATIONS)) do
+    for _, argument in ipairs(table.join(program(target), "--watch", "--except", layout.lib_root() .. "/", SYSTEM_VERSION, changes(target), APPLICATIONS)) do
         table.insert(lines, "\t\t<string>" .. argument .. "</string>")
     end
     return table.concat(table.join(lines, "\t</array>", "\t<key>KeepAlive</key>", "\t<true/>", "</dict>", "</plist>"), "\n") .. "\n"
@@ -107,8 +108,17 @@ function install(target)
     local plist = layout.within(root, job())
     io.writefile(plist, job_text(target))
     local folder = maintainer_scripts(target)
-    local undo = table.concat(table.join(program(target), SYSTEM_VERSION, changes(target, true), APPLICATIONS), " ")
-    io.writefile(path.join(folder, "postinst"), script(on_device({"    launchctl load " .. job()})))
+    local undo = table.concat(table.join(program(target), SYSTEM_VERSION, changes(target, true), APPLICATIONS, layout.system_applications()), " ")
+    local change = table.concat(table.join(program(target), "--except", layout.lib_root() .. "/", SYSTEM_VERSION, changes(target), layout.system_applications()), " ")
+    io.writefile(path.join(folder, "triggers"), TRIGGERED)
+    io.writefile(path.join(folder, "postinst"), script(on_device({
+        "    if [ \"$1\" = configure ]; then",
+        "        launchctl load " .. job(),
+        "    fi",
+        "    if ! " .. change .. "; then",
+        "        echo \"the files named above were left as they are\" >&2",
+        "    fi"
+    })))
     io.writefile(path.join(folder, "prerm"), script(on_device({
         "    launchctl unload " .. job(),
         "    if [ \"$1\" = remove ] && ! " .. undo .. "; then",

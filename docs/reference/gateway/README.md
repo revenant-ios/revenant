@@ -23,17 +23,19 @@ else in the cache moves: no segment grows, no image's link-edit data shifts, and
 bytes — the program itself verifies this for every early image's header page before it exits, and the whole copy is
 otherwise identical to `CACHE` outside the headers it was asked to change.
 
-    revenant-retarget [--watch] SYSTEM_VERSION_PLIST LIBRARY=REPLACEMENT... FILE_OR_FOLDER...
+    revenant-retarget [--watch] [--except PREFIX] SYSTEM_VERSION_PLIST LIBRARY=REPLACEMENT... FILE_OR_FOLDER...
 
 | Argument | What it is |
 | --- | --- |
 | `--watch` | go over the folders inside one folder, then wait: a folder that is added, or whose own entries change, is gone over again; the program does not end |
+| `--except PREFIX` | leave alone a program that names a library whose path starts with `PREFIX`; the package gives the folder of revenant's own libraries, because a program built with them already has the additions |
 | `SYSTEM_VERSION_PLIST` | `/System/Library/CoreServices/SystemVersion.plist` of the running system; a program whose load commands name an SDK no newer than its `ProductVersion` is left alone |
 | `LIBRARY=REPLACEMENT` | the library name to replace in a program's load commands, and the name to write; the new name must fit in the place of the old one |
-| `FILE_OR_FOLDER` | the programs to change; a folder is searched, links are not followed, files that are no Mach-O are skipped |
+| `FILE_OR_FOLDER` | the programs to change; a folder is searched, a link is followed only when it is named here, files that are no Mach-O are skipped |
 
 It prints the path of each program it changed. A program it cannot read or change is named on standard error and left as it
-was, the others are still changed, and the exit status is 1. Swapping both sides of every `LIBRARY=REPLACEMENT` undoes the change.
+was, the others are still changed, and the exit status is 1. An encrypted
+program from the App Store is refused: whether iOS still starts it after the change is not known. Swapping both sides of every `LIBRARY=REPLACEMENT` undoes the change.
 
 | Target | What it is |
 | --- | --- |
@@ -79,7 +81,9 @@ The package depends on the packages of the Swift runtime and of libc++, which `x
 `launchctl` of iOS 6 loads a job that is not Apple's only when `kern.bootargs` holds `cs_enforcement_disable=1`, which the
 jailbreak leaves there. The test boots the emulator with that argument; without it `launchctl` answers `no plist was returned`.
 
-Installing it starts the job. Removing it stops the job and gives every changed program its first library names back.
+Installing it starts the job and goes over `/Applications` once. After that `dpkg` calls the package, by its trigger on that
+folder, when another package has put files there; the job does not watch it, because `dpkg` writes a file there in parts.
+Removing the package stops the job and gives every changed program its first library names back.
 
 ## The release an application sees
 
@@ -137,7 +141,7 @@ The two large initializers are revenant's own work; bringing them down is
 | `gateway_boot/frameworks` | emulator (`--tests=device`) | with the package installed, an iOS 10 program linked to more than 60 of Apple's frameworks starts and finds a class of each, most of which iOS 6 lacks; a `CAMetalLayer` gives a drawable once it has a device |
 | `gateway_boot/swift` | emulator (`--tests=device`) | with the package and those it depends on installed, a program in Swift and C++ that names its libraries as Xcode writes them starts, uses Codable, Dispatch, `UIAlertController` and `std::to_chars` for `double`, and has one Swift runtime loaded |
 | `gateway_owners/6.0`, `gateway_owners/6.1.3` | host | on the firmware: the libraries the list says iOS 6 has are there, the others are not, and the libraries names moved from are there |
-| `gateway_retarget/system_apps` | host | on the applications of iOS 6.1.3: nothing changes on their own release; on an older one only the library names and the digest of their page change; the change is undone byte for byte; `--watch` sees applications that are present, added, added again and replaced, and goes on after a damaged one |
+| `gateway_retarget/system_apps` | host | on the applications of iOS 6.1.3: nothing changes on their own release; on an older one only the library names and the digest of their page change; the change is undone byte for byte; `--watch` sees applications that are present, added, added again and replaced, and goes on after a damaged one; a program with revenant's own libraries is left alone, an encrypted one is refused, and a named link is followed |
 
 `CoreFoundation` and `libSystem` cannot be reexported from the cache: `launchd` loads them before the jailbreak can act, so
 any change to their header pages risks the boot. An application's own file can name them, which is what `revenant-retarget` does.

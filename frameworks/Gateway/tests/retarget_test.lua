@@ -105,6 +105,44 @@ local function undone(program, older, source, folder)
     assert(io.readfile(file, {encoding = "binary"}) == before, "the reverse change does not restore the file byte for byte")
 end
 
+local function left_alone(program, older, source, folder)
+    local file = path.join(folder, "left")
+    local function run(...)
+        local arguments = table.join({...}, command(older, file))
+        return try {function () return os.iorunv(program, arguments) end, catch {function (errors) return nil, tostring(errors) end}}
+    end
+    os.cp(source, file)
+    os.vrunv(program, {older, FRAMEWORKS .. "UIKit.framework/UIKit=/private/var/revenant/lib/a/UIKit", file})
+    local own = io.readfile(file, {encoding = "binary"})
+    assert(run("--except", "/private/var/revenant/lib/") == "" and io.readfile(file, {encoding = "binary"}) == own,
+           "a program that names a library of the excepted folder is changed")
+    assert(run("--except", "/private/var/other/"):trim() == file, "a program that names no library of the excepted folder is unchanged")
+
+    local bytes = io.readfile(source, {encoding = "binary"})
+    local uuid = assert(bytes:find("\27\0\0\0\24\0\0\0", 1, true), "%s has no LC_UUID", source)
+    local function encrypted(cryptid)
+        local text = bytes:sub(1, uuid - 1) .. "\33\0\0\0\24\0\0\0\0\16\0\0\0\16\0\0" .. string.char(cryptid) .. "\0\0\0\0\0\0\0" .. bytes:sub(uuid + 24)
+        io.writefile(file, text, {encoding = "binary"})
+        return text
+    end
+    local text = encrypted(1)
+    local result = os.execv(program, command(older, file), {try = true, stdout = os.nuldev(), stderr = path.join(folder, "encrypted.err")})
+    assert(result ~= 0 and io.readfile(path.join(folder, "encrypted.err")):find("left: the program is encrypted", 1, true),
+           "an encrypted program is not refused with the reason")
+    assert(io.readfile(file, {encoding = "binary"}) == text, "an encrypted program changed")
+    encrypted(0)
+    assert(run():trim() == file, "a program whose encryption was removed is unchanged")
+end
+
+local function link_is_followed(program, older, source, folder)
+    local real = path.join(folder, "stash")
+    os.mkdir(path.join(real, "Example.app"))
+    os.cp(source, path.join(real, "Example.app", "Example"))
+    os.ln(real, path.join(folder, "linked"))
+    os.vrunv(program, command(older, path.join(folder, "linked")))
+    assert(libraries(path.join(real, "Example.app", "Example")):find("/usr/lib/revenant/UIKit", 1, true), "the folder a named link leads to is unchanged")
+end
+
 function passes(target)
     local cache = firmware.cache_of("armv7", "6.1.3")
     local rootfs = cache:sub(1, cache:find("/System/Library/Caches/", 1, true) - 1)
@@ -148,6 +186,8 @@ function passes(target)
     assert(os.islink(path.join(application, "link")), "a link became a file")
     local source = path.join(rootfs, "Applications", "MobileSafari.app", "MobileSafari")
     undone(program, older, source, folder)
+    left_alone(program, older, source, folder)
+    link_is_followed(program, older, source, folder)
     installs_are_seen(program, older, source, folder)
     os.rm(folder)
     return true
