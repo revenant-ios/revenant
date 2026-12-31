@@ -68,6 +68,7 @@ static SKNode *revenant_check_node(SKNode *parent, NSString *name, CGPoint posit
 
 int main(int argc, char *argv[])
 {
+    setlinebuf(stdout);
     @autoreleasepool {
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([RevenantConstraintCheckDelegate class]));
     }

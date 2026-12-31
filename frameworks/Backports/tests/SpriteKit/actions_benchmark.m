@@ -96,6 +96,7 @@ static SKNode *revenant_bench_node(SKScene *scene, NSUInteger index)
 
 int main(int argc, char *argv[])
 {
+    setlinebuf(stdout);
     @autoreleasepool {
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([RevenantActionBenchDelegate class]));
     }
