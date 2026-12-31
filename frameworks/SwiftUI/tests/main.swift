@@ -3887,5 +3887,11 @@ actions.removeLast()()
 styledField.flush()
 equal(frames(styledField).map(\.width), [60], "an update reaches a text field through its style")
 
+enum TallDetent: CustomPresentationDetent { static func height(in context: Context) -> CGFloat? { context.maxDetentValue / 2 } }
+enum ShortDetent: CustomPresentationDetent { static func height(in context: Context) -> CGFloat? { 40 } }
+equal(Set<PresentationDetent>([.height(200), .height(300), .height(200), .fraction(0.25), .fraction(0.5), .medium, .large, .large,
+                               .custom(TallDetent.self), .custom(ShortDetent.self), .custom(TallDetent.self)]).count, 8,
+      "a detent is told from another by its height, its fraction or its type")
+
 print("\(checks - failures)/\(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

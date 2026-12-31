@@ -71,11 +71,25 @@ An empty UIKit program on an iPhone 4S with iOS 6.1.3, best of a series:
 
 | | Start | Resident |
 | --- | --- | --- |
-| without the gateway | 27 ms | |
+| without the gateway | 27 ms | 1384 KB |
 | through the gateway, every method added at start | 126 ms | 4400 KB |
-| through the gateway | 92 ms | 4152 KB |
+| through the gateway, a category's methods added when first asked for | 93 ms | 4168 KB |
+| the same, and the URL resource keys and accessibility actions set up when first needed | 90 ms | 4100 KB |
 
-The rest is the loading of the five libraries and their own set-up; the open part is
+Where dyld spends the start, from its `DYLD_PRINT_STATISTICS`:
+
+| Part | Without | Through the gateway |
+| --- | --- | --- |
+| loading the images (106 and 119) | 9.1 ms | 14.3 ms |
+| rebasing (49 and 71,310 places) | 0.2 ms | 6.0 ms |
+| binding (7 and 7,119 places) | 0.5 ms | 4.0 ms |
+| libSystem's initializer, in which the Objective-C runtime registers the classes of all images | 10.4 ms | 22.2 ms |
+| the initializer of `libUIKitGateway` | | 28.1 ms |
+| the initializer of `libFoundationGateway` | | 6.7 ms |
+| the initializer of `libCoreFoundationGateway` | | 0.6 ms |
+| the initializers of Apple's other libraries | 2.4 ms | 2.4 ms |
+
+The two large initializers are revenant's own work; bringing them down is
 [#380](https://github.com/revenant-ios/revenant/issues/380).
 
 ## Tests
