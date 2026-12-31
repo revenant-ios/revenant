@@ -193,6 +193,12 @@ local function libcxx_lib(package)
     return path.join(package:dep("libcxx"):installdir(), "lib")
 end
 
+function carried(package)
+    return table.imap(runtime, function (_, library)
+        return path.join(libcxx_lib(package), library.built)
+    end)
+end
+
 function system(package, ctx)
     local root = path.join(package:installdir(), "stage")
     os.tryrm(root)

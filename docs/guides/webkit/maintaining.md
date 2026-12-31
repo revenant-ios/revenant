@@ -79,9 +79,10 @@ quietly take away".
 The gate is a question, not a verdict. It prints every new undefined import and judges
 each one against the iOS 6.0 armv7 cache (the `iphoneos-firmware` package `6.0+iPod4.1`,
 which the WebKit project requires). An import is accepted when the library its binary names for it, by the
-two-level ordinal, exports the symbol in that cache. It is rejected otherwise, with the
-reason. A flat-namespace import, an ordinal that names no library, or a library the
-cache does not hold is rejected too. Only a rejected import needs a decision: a device
+two-level ordinal, exports the symbol in that cache, or when that library is one the engine
+brings along (its C++ library) and that build of it exports the symbol. It is rejected
+otherwise, with the reason. A flat-namespace import, an ordinal that names no library, or a library
+neither has is rejected too. Only a rejected import needs a decision: a device
 check that shows the device resolves it, then `frameworks/WebKit/tools/symbol_check.lua --pin`,
 so the baseline records it. The judgement is `import_verdicts` in
 `toolchain:modules/revenant/apple/dyld.lua`. `xmake l -P . frameworks/WebKit/tests/gate/symbols_test.lua`
@@ -90,14 +91,11 @@ tests it on fixtures and needs `REVENANT_LD64` set to the `bin/ld` of the
 
 ### The C++ library
 
-The engine binds its C++ library as `@rpath/libc++.1.dylib`, while the iOS 6.0 cache
-holds that library as `/usr/lib/libc++.1.dylib`. The gate therefore judges an import
-bound to the `@rpath` name against the cache's `libc++.1` (`LIBRARY_ALIASES` in
-`dyld.lua`). No other `@rpath` name is remapped, and an `@rpath` library the cache does
-not hold is rejected. On the phone the name resolves to the carried `librev-c++` or to
-the system `libc++.1`. The rule holds while `librev-c++` exports what the cache's
-`libc++.1` exports for the engine's imports. For a new C++ import, check it with
-`nm -gU` on the `librev-c++` build as well before pinning it.
+The engine is linked with the `revenant@libcxx` package and brings that build along as
+`librev-c++`, so an import bound to it is judged by what that build exports
+(`stage.carried`), not by the `libc++.1` of the iOS 6.0 cache. An import bound to
+`@rpath/libc++.1.dylib` is judged against the cache's `/usr/lib/libc++.1.dylib`
+(`LIBRARY_ALIASES` in `dyld.lua`); no other `@rpath` name is remapped.
 
 A dependency on a library symbol newer than the system's version is refused at load
 on the device, with no crash log and no output, and no build reports it. For example,

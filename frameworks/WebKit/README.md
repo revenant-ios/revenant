@@ -35,7 +35,8 @@ Each takes `--help` for its full usage; one line each:
 - `tools/required_encodings.lua`: writes `tests/host/required-encodings.txt` from the patched tree's ICU codec table;
   run after moving the series to a newer upstream.
 - `tools/symbol_check.lua`: compares the engine's imported symbols and exported Objective-C classes against
-  `carry-symbols.txt`, accepting an import the iOS 6.0 cache itself exports.
+  `carry-symbols.txt`, accepting an import that the iOS 6.0 cache or a library the engine
+  brings along exports.
 
 ## License
 
