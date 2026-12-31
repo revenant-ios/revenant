@@ -5,6 +5,8 @@ local publics = import("public", {rootdir = os.scriptdir(), anonymous = true})
 local sdkfiles = import("sdk", {rootdir = os.scriptdir(), anonymous = true})
 local facts = import("facts", {rootdir = os.scriptdir(), anonymous = true})
 local skeleton = import("skeleton", {rootdir = os.scriptdir(), anonymous = true})
+local constant_values = import("constant_values", {rootdir = os.scriptdir(), anonymous = true})
+local data_classes = import("data_classes", {rootdir = os.scriptdir(), anonymous = true})
 local memo = import("memo", {rootdir = os.scriptdir(), anonymous = true})
 local markers = import("markers", {rootdir = os.scriptdir(), anonymous = true})
 local libraries = import("library_list", {rootdir = os.scriptdir(), anonymous = true}).backports_libraries()
@@ -342,7 +344,7 @@ function device_class_inventory_file()
     return firmware.classes(firmware.rootfs(firmware.required("armv7", DEVICE_GLOBALS_RELEASE)), "armv7")
 end
 
-local function device_class_inventory()
+function device_class_inventory()
     if device_classes == nil then
         local file = device_class_inventory_file()
         device_classes = json.decode(io.readfile(file)).classes or {}
@@ -713,10 +715,69 @@ function publish_skeleton(root, write, key)
     end)
 end
 
+local DATA_CLASS_FRAMEWORKS = {"Intents"}
+
+local function data_classes_of(state, implemented)
+    local bodies, generated, refused = {}, {}, {}
+    for _, name in ipairs(DATA_CLASS_FRAMEWORKS) do
+        local umbrella = sdkfiles.umbrella_header(state.sdk, name)
+        if umbrella then
+            local found = data_classes.model(facts.ast_dump(state.sdk, state.version, umbrella), sdkfiles.framework_root(state.sdk, name), implemented)
+            bodies[name] = found.source ~= "" and found.source or nil
+            for _, class in ipairs(found.generated) do
+                generated[class] = true
+            end
+            for class, reason in pairs(found.rejected) do
+                table.insert(refused, name .. "\t" .. class .. "\t" .. reason)
+            end
+        end
+    end
+    table.sort(refused)
+    return bodies, generated, refused
+end
+
+local function constant_values_file()
+    return path.join(os.scriptdir(), "constant-values.txt")
+end
+
+local function recorded_constant_values(state)
+    local recorded = constant_values.read_recorded(constant_values_file())
+    if recorded.sdk ~= state.version then
+        raise("%s was recorded for the iPhoneOS %s SDK, not %s: run xmake l -P . frameworks/Backports/tools/generate.lua constant-values on macOS",
+            constant_values_file(), recorded.sdk, state.version)
+    end
+    return recorded
+end
+
 function main(...)
     local args = {...}
     if args[1] == "facts" then
         return worker(args)
+    end
+    if args[1] == "constant-values" then
+        local state = timing.run("generate: state (facts cache, rows, images)", everything)
+        local names, seen = {}, {}
+        for _, framework in ipairs(state.frameworks) do
+            for _, row in ipairs(framework.rows) do
+                if row.kind == "global variable" and not seen[row.name] then
+                    seen[row.name] = true
+                    table.insert(names, {framework = framework.name, name = row.name})
+                end
+            end
+        end
+        local found = constant_values.read_macos(names)
+        local values = 0
+        for _ in pairs(found.values) do
+            values = values + 1
+        end
+        local absent = 0
+        for _ in pairs(found.absent) do
+            absent = absent + 1
+        end
+        constant_values.write_recorded(constant_values_file(), state.version, constant_values.macos_origin(), found.values)
+        print(string.format("constant-values: %d string constants of the iPhoneOS %s SDK have a value on this macOS, %d are absent from it, %d are not strings; written to %s",
+            values, state.version, absent, #names - values - absent, constant_values_file()))
+        return
     end
     if args[1] == "device-globals" then
         local state = timing.run("generate: state (facts cache, rows, images)", everything)
@@ -750,11 +811,28 @@ function main(...)
             implemented = implemented_names()
             references = references_of_src(device)
         end)
+        local values = recorded_constant_values(state).values
+        local bodies, generated, refused
+        timing.run("generate: data classes of the frameworks that declare them", function ()
+            bodies, generated, refused = data_classes_of(state, implemented)
+        end)
+        local known = {}
+        for name in pairs(implemented) do
+            known[name] = true
+        end
+        local generated_count = 0
+        for name in pairs(generated) do
+            known[name] = true
+            generated_count = generated_count + 1
+        end
         local totals = timing.run("generate: skeleton.write", function ()
             return publish_skeleton(sdkfiles.build_root(), function (staged)
-                return skeleton.write(staged, pending, implemented, state.images, owners, definitions, device, references)
+                return skeleton.write(staged, pending, known, state.images, owners, definitions, device, references, values, bodies,
+                    {["data-classes-refused.txt"] = #refused > 0 and (table.concat(refused, "\n") .. "\n") or ""})
             end, key)
         end)
+        print(string.format("data classes: %d generated from the declarations, %d refused and left to the skeleton (%s)", generated_count,
+            #refused, path.join(sdkfiles.build_root(), "skeleton", "data-classes-refused.txt")))
         local skipped = 0
         for _, framework in ipairs(pending) do
             for _, stranger in ipairs(framework.strangers) do
@@ -767,5 +845,7 @@ function main(...)
         print(string.format("skeleton: %d ObjC methods, %d classes, %d protocols, %d globals (%d not copied, %d bound to the device image), %d C functions, %d trampolines, %d implemented in src (%d of them absent from the facts), %d Swift symbols, %d unavailable on iOS (not stubbed) under %s",
             totals.objc, totals.classes, totals.protocols, totals.globals, totals.globals_uncopied, totals.device_bound, totals.c, totals.trampolines, totals.c_in_src, totals.src_only, totals.swift, skipped,
             path.join(sdkfiles.build_root(), "skeleton")))
+        print(string.format("constant values: %d of %d globals carry a recorded value, used where the system lacks the name (%s)", totals.globals_valued,
+            totals.globals, constant_values_file()))
     end)
 end
