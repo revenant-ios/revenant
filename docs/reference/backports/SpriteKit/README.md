@@ -167,26 +167,68 @@ The measured rules the backport follows (all from the framework, through `SKRend
 
 The comparison accepts a difference of 0.02, or 0.05% of the framework's value if that is larger. This is not a
 run-to-run tolerance: the framework gives identical output on identical runs. It is the residual between the framework and
-Box2D 2.2.1 on this scene set, measured with the test: the largest absolute residual is 1.46 points per second on a
-3490 point per second body action (0.042%), and the largest residual at rest is 0.0145 points (0.13% of 10.9). Those
-values are what the tolerance covers. A tighter test needs a different engine version, which is the owner's decision.
+Box2D on this scene set, measured with the test. With the framework's slop, edge radius and restitution threshold
+(see below) the largest absolute residual is 1.46 points per second on a 3490 point per second body action (0.042%),
+and the largest residual at rest is 0.0003 points.
+
+Textured bodies have their own tolerance, because the convex decomposition is the backport's and not the framework's:
+the area and the mass within 3%, and the landing position of a body within 2 points. The measured worst cases are 2.7%
+in area (the lowest threshold and the default) and 1.7 points sideways for the disk.
+
+### Settings the framework uses, measured
+
+- Linear slop: 0.0045 metres. With it the prismatic limit stops at the same point as the framework (129.3250); with the
+  released 0.005 it stopped 0.075 points short. The rest offset of a circle on an edge also depends on it.
+- Edge and polygon radius: twice the slop. A chain clone must keep the radius (a fix in the fork).
+- Restitution threshold: 0.1 metres per second (15 points per second). A restitution bounce starts at an approach of 16
+  points per second; 10 and 15 give no bounce.
+- Contact response: a dynamic body responds to a contact when its `collisionBitMask` includes the other body's
+  category. A contact exists when either body responds. A body that does not respond keeps its velocity; the other body
+  responds as if the first had infinite mass.
+
+These settings and the one-sided response are Box2D features that the released 2.2.1 does not have. They are in the local
+fork patch series on `patched/2.2.1` (four commits: the per-contact response, the world's slop, the world's restitution
+threshold, the chain clone's radius), which is not pushed yet. The physics code does not build against the released
+package until the recipe pins that fork commit.
 
 ### Not matched or not built
 
-- The prismatic joint's limit stops 0.075 points from the framework's limit (Box2D 2.2.1's limit solver). The test uses
-  the sliding joint without its limit, so the limit is not in the test.
-- Two dynamic bodies, one of which does not respond to the other's category: the framework leaves that body's velocity
-  unchanged; Box2D responds on both sides. The contact is created, but the response is not one-sided.
-- `SKFieldNode`, `sampleFieldsAt:`, and the charge, falloff and strength actions: not built.
-- `bodyWithTexture:size:` and `bodyWithTexture:alphaThreshold:size:` (iOS 8 API): not built. They need the texture's
-  alpha mask, which the backport does not read.
-- Mass changes: the inertia changes with the mass in the backport; the framework's inertia change is not measured.
+- Restitution in a one-sided impact: the framework gives an effective restitution of 0.195 for equal masses and 0.167
+  when the body that responds is four times heavier, where Box2D gives 0.2 in both. The three lines are listed in the test
+  as not matched (differences 0.47, 0.43 and 3.46 points per second).
+- Texture bodies: the outline is the backport's own: a contour through the centres of the opaque boundary pixels,
+  simplified to one pixel, convex decomposition with holes bridged. Area is within 2.7% at the lowest threshold and at the
+  default threshold 0.05; the framework's default area for the disk is 0.0781, the backport's 0.0802. The framework's area
+  is not monotonic in the threshold, so no single threshold reproduces it exactly. The landing position differs by up to
+  1.7 points sideways for the disk (the decomposition is not symmetric) and 0.3 points vertically.
+- `SKFieldNode` and the field actions (charge, falloff, strength): not built. Measured on macOS so far, for
+  `sampleFieldsAt:` with strength 1 and falloff 0: linear gravity returns strength times its direction, independent of
+  distance. The radial, spring, electric and vortex fields are centred on the scene origin, not on the field node (the
+  node's position has no effect on the sample or on a body): radial gravity is 22500 / d² (d in points), spring is
+  −strength·p/150, electric is 150·strength / d along the radius, vortex is a unit tangent times strength. Magnetic, drag
+  and velocity fields give zero at rest (they depend on the body's velocity). Noise and turbulence are random and are not
+  measured. Custom returns the block's value.
+- Mass changes: the inertia scales with the mass in the backport; the framework's inertia change is not measured.
 - Bodies that are not in a scene: forces, torques and impulses on them are not queued; an impulse changes the stored
   velocity. The framework's behaviour there is not measured.
-- Timing on the device: the benchmark (`RevenantSKPhysicsBenchmark`, run by `SpriteKitPhysicsBenchmark`, and the
-  100-body scenario of `SpriteKitActionsBenchmark`) is built for armv7 but has not been run on a phone; the host cannot
-  time the A5.
 
-Still open: `SKFieldNode` and the field-driven parts of physics (see Not matched or not built above). The device has the
-physics accessors (`SKNode.physicsBody`, `SKScene.physicsWorld`) and the frame step; the step's cost on the A5 is to be
-measured with `SpriteKitPhysicsBenchmark` on a phone, and no figure is recorded here until it is.
+### Timing on the iPhone 4S (iOS 6.1.3)
+
+`SpriteKitPhysicsBenchmark` (600 frames per run, the physics step only, the device build of commit `e87c76c27`):
+
+| dynamic bodies | per frame, three runs |
+| --- | --- |
+| 10 | 453, 453, 464 µs |
+| 100 | 2670, 2648, 2663 µs |
+
+At 100 bodies the step takes about 16% of a 60 Hz frame. From the two counts the cost is about 209 µs per frame plus
+about 24 µs per body.
+
+On the host (macOS, the same step, 100 bodies), a sample profile has the Box2D step at about 90% of the time: the
+solver, the contact update and the time of impact against the edge loop (about 29% inclusive). The backport's own code
+(the pending list, the transform writes and the node reads) is about 1%. Writing each body's transform every frame was
+removed, which made no measurable host difference (100.7 to 102.5 µs for 100 bodies, within the noise). So the fixed
+cost on the phone is inside the Box2D step, and a profile on the phone is needed to split it further.
+
+The benchmark program is built for armv7 from the same source; its rebuild after the patched package is pinned is not
+done yet.
