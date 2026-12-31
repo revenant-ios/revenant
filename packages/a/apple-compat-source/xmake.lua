@@ -1,0 +1,17 @@
+package("apple-compat-source")
+    set_kind("library", {headeronly = true})
+    set_homepage("https://github.com/revenant-ios/revenant/tree/main/frameworks/AppleCompat")
+    set_description("The sources of apple-compat, for a build that compiles single shims into its own image")
+    set_license("MIT")
+
+    on_install(function (package)
+        local component = path.join(package:scriptdir(), "..", "..", "..", "frameworks", "AppleCompat", "src", "apple-compat")
+        os.vcp(path.join(component, "src", "*"), package:installdir("src"))
+        os.vcp(path.join(component, "include", "*"), package:installdir("include"))
+        os.vcp(import("@addon.toolchain.revenant.data", {anonymous = true}).licence(), package:installdir("licenses"))
+    end)
+
+    on_test(function (package)
+        assert(os.isfile(path.join(package:installdir("src"), "clock_getres.c")))
+        assert(os.isfile(path.join(package:installdir("include"), "revenant", "clock_getres.h")))
+    end)
