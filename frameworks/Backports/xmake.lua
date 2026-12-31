@@ -452,6 +452,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("cf_mutable_cast")
         add_tests("gesture_failure")
         add_tests("popover_controller_background_color")
+        add_tests("uitextfield_alignment")
         add_tests("uitextview_typing_attributes")
         add_tests("coretext_fallback_cascade")
         add_tests("coregraphics_image_type")

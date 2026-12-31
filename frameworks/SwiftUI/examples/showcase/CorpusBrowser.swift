@@ -37,25 +37,38 @@ struct BrowserView: View {
     @State private var history = ["Welcome"]
     @State private var showBookmarks = false
 
-    var html: String { "<html><body style='font-family:Helvetica;padding:20px'><h2>\(address)</h2><p>Page content for \(address).</p></body></html>" }
+    var html: String { "<html><head><meta name='viewport' content='width=device-width'></head><body style='font-family:Georgia;margin:16px;background:#fdfcf7;color:#333'><h2 style='border-bottom:1px solid #ccc;padding-bottom:8px'>\(address)</h2><p style='line-height:1.5'>Page content for \(address).</p><p><a href='#'>Read more</a></p></body></html>" }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button { if history.count > 1 { history.removeLast(); address = history.last ?? "Welcome" } } label: { Image(systemName: "chevron.left") }
-                    .disabled(history.count < 2)
-                TextField("Search or enter address", text: $address, onCommit: { history.append(address) })
-                    .textFieldStyle(.roundedBorder)
-                    .autocapitalization(.none)
-                if loading { ProgressView() }
-                Button { showBookmarks = true } label: { Image(systemName: "bookmark") }
-            }
-            .padding(8)
-            .background(Color(white: 0.92))
+        NavigationView {
             WebPage(html: html, loading: $loading)
+                .toolbar {
+                    ToolbarItem(placement: .principal) {
+                        TextField("Search or enter address", text: $address, onCommit: { history.append(address) })
+                            .textFieldStyle(.roundedBorder)
+                            .autocapitalization(.none)
+                            .font(.system(size: 15))
+                            .foregroundColor(.black)
+                            .frame(width: 304)
+                    }
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button(action: back) { Image(systemName: "chevron.left") }.disabled(history.count < 2)
+                        Spacer()
+                        Button(action: { history.append(address) }) { Image(systemName: "arrow.clockwise") }
+                        Spacer()
+                        Button(action: { UIPasteboard.general.string = address }) { Image(systemName: "square.and.arrow.up") }
+                        Spacer()
+                        Button(action: { showBookmarks = true }) { Image(systemName: "bookmark") }
+                    }
+                }
         }
         .actionSheet(isPresented: $showBookmarks) {
             ActionSheet(title: Text("Bookmarks"), buttons: [.default(Text("Home")) { address = "Home" }, .default(Text("News")) { address = "News" }, .cancel()])
         }
+    }
+
+    private func back() {
+        history.removeLast()
+        address = history.last ?? "Welcome"
     }
 }

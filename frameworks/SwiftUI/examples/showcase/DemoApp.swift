@@ -158,11 +158,10 @@ func showLive(_ scenario: SnapshotCase) {
         probe("live: \(scenario.name) no key window")
         return
     }
-    let root = UIViewController()
-    window.rootViewController = root
     let size = UIScreen.main.applicationFrame.size
     let host = _Probe(scenario.view, width: size.width, height: size.height)
-    root.view.addSubview(host.hostView)
+    window.rootViewController = host.hostController
+    host.hostView.frame = UIScreen.main.applicationFrame
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
         if let action = scenario.action {
             action(host)

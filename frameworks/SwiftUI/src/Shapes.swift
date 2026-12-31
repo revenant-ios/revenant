@@ -279,7 +279,7 @@ final class ShapeNode: LayoutNode {
     var strokeLayer: PaintLayer?
     var strokeOverlay: CAShapeLayer?
 
-    private func updatePaint(_ held: inout PaintLayer?, _ paint: _GradientPaint?, _ clip: @autoclosure () -> CGPath, _ size: CGSize) {
+    private func updatePaint(_ held: inout PaintLayer?, _ paint: _GradientPaint?, _ clip: @autoclosure () -> CGPath, _ size: CGSize, reach: CGFloat = 0) {
         guard let paint else {
             held?.removeFromSuperlayer()
             held = nil
@@ -290,7 +290,9 @@ final class ShapeNode: LayoutNode {
         layer.contentsScale = UIScreen.main.scale
         layer.removeFromSuperlayer()
         shapeLayer.addSublayer(layer)
-        layer.frame = CGRect(x: 0, y: 0, width: size.width, height: size.height)
+        let area = CGRect(x: 0, y: 0, width: size.width, height: size.height).insetBy(dx: -reach, dy: -reach)
+        layer.frame = area
+        layer.bounds = area
         layer.paint = paint
         layer.clip = clip()
         layer.setNeedsDisplay()
@@ -330,7 +332,7 @@ final class ShapeNode: LayoutNode {
         let path = shape.path(in: rect).cgPath
         shapeLayer.path = path
         updatePaint(&fillLayer, fillPaint, path, size)
-        updatePaint(&strokeLayer, strokePaint, Path(path).strokedPath(strokeStyle).cgPath, size)
+        updatePaint(&strokeLayer, strokePaint, Path(path).strokedPath(strokeStyle).cgPath, size, reach: strokeStyle.lineWidth / 2)
         updateStrokeOverlay(path)
     }
 }

@@ -360,6 +360,8 @@ final class PickerNode: LayoutNode {
 
     init() {
         super.init(view: UISegmentedControl())
+        let barStyle = 2
+        if segmented.responds(to: NSSelectorFromString("setSegmentedControlStyle:")) { segmented.setValue(barStyle, forKey: "segmentedControlStyle") }
         segmented.addTarget(target, action: #selector(ControlTarget.changed(_:)), for: .valueChanged)
     }
 
@@ -488,9 +490,9 @@ public protocol TextFieldStyle {
     @ViewBuilder func _body(configuration: TextField<_TextFieldStyleLabel>) -> _Body
 }
 
-public struct _TextFieldStyleLabel: View {
-    let content: any View
-    public var body: some View { AnyView(content) }
+public struct _TextFieldStyleLabel: View, WrappedView {
+    let wrapped: any View
+    public var body: some View { AnyView(wrapped) }
 }
 
 extension TextFieldStyle {
@@ -513,9 +515,7 @@ public struct PlainTextFieldStyle: TextFieldStyle {
 
 public struct DefaultTextFieldStyle: TextFieldStyle {
     public init() {}
-    public func _body(configuration: TextField<_TextFieldStyleLabel>) -> some View {
-        configuration.applyingToViews { ($0 as? UITextField)?.borderStyle = .roundedRect }
-    }
+    public func _body(configuration: TextField<_TextFieldStyleLabel>) -> some View { configuration }
 }
 
 extension TextFieldStyle where Self == RoundedBorderTextFieldStyle {

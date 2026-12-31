@@ -24,8 +24,8 @@ run failed: `xmake device run '/private/var/revenant/libexec/revenant-unlock loc
 
 ## Run, log, copy
 
-- `xmake device run "<command>"`: as root over ssh; `-s SECONDS` raises the limit. The device has no `ps`, `head`,
-  `tail` or `wc`: trim on the host with `| tail`.
+- `xmake device run "<command>"`: as root over ssh; `-s SECONDS` raises the limit. The device needs Cydia's
+  `coreutils` (`sha256sum`, `cut`, `head`, `tail`, `wc`); it has no `ps`.
 - `xmake device log [TEXT]`: syslog for `-s` seconds (default 15), filtered to TEXT.
 - `xmake device install`: builds the package and runs `dpkg -i` on the device.
 - Copy: `xmake l frameworks/SwiftUI/tools/device.lua copy LOCAL REMOTE` and `fetch REMOTE LOCAL`. Local files go
