@@ -274,7 +274,7 @@ static NSString *revenant_activation_mode_name(UIUserNotificationActivationMode 
         _authenticationRequired = [coder decodeBoolForKey:RevenantAuthenticationRequiredKey];
         _destructive = [coder decodeBoolForKey:RevenantDestructiveKey];
         _behavior = (UIUserNotificationActionBehavior)[coder decodeIntegerForKey:RevenantBehaviorKey];
-        _parameters = [[coder decodeObjectOfClass:[NSDictionary class] forKey:RevenantParametersKey] copy];
+        _parameters = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], [NSNumber class], [NSData class], [NSDate class], nil] forKey:RevenantParametersKey] copy];
     }
     return self;
 }

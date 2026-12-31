@@ -338,7 +338,7 @@ option("backports_libs", {type = "string", default = "", showmenu = true,
 
 local RUNTIME = path.absolute(path.join(os.scriptdir(), "tests", "runtime"))
 local RUNTIME_LIBS = get_config("backports_libs")
-local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports"}
+local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports", "ContactsBackports", "CoreMLBackports", "HealthKitBackports"}
 local RUNTIME_LINKS = table.join(RUNTIME_DIRECT, {"CoreFoundationBackports", "CoreGraphicsBackports", "GraphicsBackports"})
 
 if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
@@ -478,6 +478,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("protocol_uimutabletraits")
         add_tests("trait_style_default")
         add_tests("protocol_ck_key_value_setting")
+        add_tests("secure_collections")
         on_test(function (target, opt)
             local case = path.filename(opt.name)
             local failures = import("driver", {rootdir = RUNTIME, anonymous = true}).failures(case, target)

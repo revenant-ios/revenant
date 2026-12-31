@@ -344,7 +344,7 @@ REVENANT_ALIAS_ADOPTS(NSPresentationIntent, NSCopying, NSSecureCoding)
     state.identity = [coder decodeIntegerForKey:@"NS.identity"];
     state.ordinal = [coder decodeIntegerForKey:@"NS.ordinal"];
     state.columnCount = [coder decodeIntegerForKey:@"NS.columnCount"];
-    state.columnAlignments = [coder decodeObjectOfClass:[NSArray class] forKey:@"NS.columnAlignments"];
+    state.columnAlignments = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSNumber class], nil] forKey:@"NS.columnAlignments"];
     state.headerLevel = [coder decodeIntegerForKey:@"NS.headerLevel"];
     state.languageHint = [coder decodeObjectOfClass:[NSString class] forKey:@"NS.languageHint"];
     state.row = [coder decodeIntegerForKey:@"NS.row"];

@@ -246,8 +246,8 @@
 {
     self = [self init];
     if (self) {
-        NSDictionary *values = [coder decodeObjectOfClass:[NSDictionary class] forKey:@"values"];
-        NSArray *available = [coder decodeObjectOfClass:[NSArray class] forKey:@"available"];
+        NSDictionary *values = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], [NSNumber class], [NSData class], [NSDateComponents class], [CNLabeledValue class], nil] forKey:@"values"];
+        NSArray *available = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"available"];
         NSString *identifier = [coder decodeObjectOfClass:[NSString class] forKey:@"identifier"];
         [self revenant_setValues:values ?: @{} available:available ? [NSSet setWithArray:available] : nil identifier:identifier];
     }

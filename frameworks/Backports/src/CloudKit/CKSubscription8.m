@@ -138,20 +138,20 @@
         _shouldSendContentAvailable = [coder decodeBoolForKey:@"shouldSendContentAvailable"];
         _shouldSendMutableContent = [coder decodeBoolForKey:@"shouldSendMutableContent"];
         _shouldBadge = [coder decodeBoolForKey:@"shouldBadge"];
-        _desiredKeys = [[coder decodeObjectOfClass:[NSArray class] forKey:@"desiredKeys"] copy];
+        _desiredKeys = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"desiredKeys"] copy];
         _soundName = [[coder decodeObjectOfClass:[NSString class] forKey:@"soundName"] copy];
         _alertBody = [[coder decodeObjectOfClass:[NSString class] forKey:@"alertBody"] copy];
         _alertLocalizationKey = [[coder decodeObjectOfClass:[NSString class] forKey:@"alertLocalizationKey"] copy];
-        _alertLocalizationArgs = [[coder decodeObjectOfClass:[NSArray class] forKey:@"alertLocalizationArgs"] copy];
+        _alertLocalizationArgs = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"alertLocalizationArgs"] copy];
         _alertActionLocalizationKey = [[coder decodeObjectOfClass:[NSString class] forKey:@"alertActionLocalizationKey"] copy];
         _alertLaunchImage = [[coder decodeObjectOfClass:[NSString class] forKey:@"alertLaunchImage"] copy];
         _category = [[coder decodeObjectOfClass:[NSString class] forKey:@"category"] copy];
         _title = [[coder decodeObjectOfClass:[NSString class] forKey:@"title"] copy];
         _titleLocalizationKey = [[coder decodeObjectOfClass:[NSString class] forKey:@"titleLocalizationKey"] copy];
-        _titleLocalizationArgs = [[coder decodeObjectOfClass:[NSArray class] forKey:@"titleLocalizationArgs"] copy];
+        _titleLocalizationArgs = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"titleLocalizationArgs"] copy];
         _subtitle = [[coder decodeObjectOfClass:[NSString class] forKey:@"subtitle"] copy];
         _subtitleLocalizationKey = [[coder decodeObjectOfClass:[NSString class] forKey:@"subtitleLocalizationKey"] copy];
-        _subtitleLocalizationArgs = [[coder decodeObjectOfClass:[NSArray class] forKey:@"subtitleLocalizationArgs"] copy];
+        _subtitleLocalizationArgs = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"subtitleLocalizationArgs"] copy];
         _collapseIDKey = [[coder decodeObjectOfClass:[NSString class] forKey:@"collapseIDKey"] copy];
     }
     return self;
