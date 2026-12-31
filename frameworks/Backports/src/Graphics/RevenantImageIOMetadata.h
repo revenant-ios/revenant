@@ -46,3 +46,5 @@ RevenantMetadataRegistry *RevenantMetadataRegistryOf(CFTypeRef metadata);
 
 NSData *RevenantMetadataSerializeXMP(NSArray *tags);
 CFTypeRef RevenantMetadataParseXMP(NSData *data);
+
+NSDictionary *RevenantMetadataImageProperties(CFTypeRef metadata);

@@ -1032,3 +1032,28 @@ CGImageMetadataTagRef BACKPORT_IMPL(CGImageMetadataCopyTagMatchingImageProperty)
     NSString *path = [NSString stringWithFormat:@"%@:%@", prefix, name];
     return (CGImageMetadataTagRef)CopyTagAtPath(metadata, NULL, (__bridge CFStringRef)path);
 }
+
+NSDictionary *RevenantMetadataImageProperties(CFTypeRef metadata)
+{
+    NSMutableDictionary *groups = [NSMutableDictionary dictionary];
+    NSMutableSet *claimed = [NSMutableSet set];
+    for (size_t index = 0; index < sizeof RevenantMetadataBridge / sizeof RevenantMetadataBridge[0]; index++) {
+        const struct RevenantMetadataBridgeEntry *entry = &RevenantMetadataBridge[index];
+        NSString *path = [NSString stringWithFormat:@"%s:%s", entry->prefix, entry->name];
+        if ([claimed containsObject:path])
+            continue;
+        CFTypeRef tag = CopyTagAtPath((CGImageMetadataRef)metadata, NULL, (__bridge CFStringRef)path);
+        if (!tag)
+            continue;
+        [claimed addObject:path];
+        NSString *value = TagString(tag);
+        if (TagType(tag) == kCGImageMetadataTypeString && value) {
+            NSString *group = [NSString stringWithUTF8String:entry->dictionary];
+            NSMutableDictionary *properties = groups[group] ?: [NSMutableDictionary dictionary];
+            properties[[NSString stringWithUTF8String:entry->key]] = value;
+            groups[group] = properties;
+        }
+        CFRelease(tag);
+    }
+    return groups;
+}

@@ -71,15 +71,29 @@ compared line by line. The exact bytes of a one-tag packet are compared as well.
   public API does not report). The backport writes the string.
 - The parser keeps the first top-level element for a name, as macOS does.
 
+## Destination and source functions
+
+- `CGImageDestinationAddImageAndMetadata` writes the image with the EXIF, TIFF, GPS and IPTC properties that the metadata
+  holds, as `CGImageDestinationAddImage` takes them. A value that the metadata keeps as a string is written as a string;
+  when a memory tag maps to several keys (`photoshop:DateCreated` to EXIF `DateTimeOriginal` and to IPTC `DateCreated`),
+  the first entry of the bridge table is used. The test writes a JPEG and reads the TIFF and EXIF values back against macOS.
+- `CGImageDestinationCopyImageSource` copies the source with `CGImageDestinationAddImageFromSource`, with the bridged
+  properties of its metadata option and the other options, and finalizes the destination before it returns, as Apple
+  documents. Its semantics are the merge semantics: the source's other properties stay. macOS's default (replace the
+  metadata) is not implemented, and a copy also gets `ColorSpace = 1` from `AddImageFromSource`, which macOS's copy does
+  not add (the test asserts exactly that line). The function returns true; iOS 6's call returns no status.
+- XMP-only tags (for example `xmp:Rating` and `dc:subject`) are not written by either function. The destination's output
+  type and byte sink are not visible through the public API, so the XMP packet cannot be inserted into the bytes the
+  destination writes, and iOS 6 has no XMP writer.
+- `CGImageSourceGetPrimaryImageIndex` returns 0 and `CGImageSourceCopyAuxiliaryDataInfoAtIndex` returns NULL, as macOS
+  does for JPEG, PNG, TIFF and GIF. A file that carries auxiliary data (a depth map or gain map) is not parsed on iOS 6.
+- `CGImageSourceSetAllowableTypes` returns noErr once and -50 later, as macOS does. macOS then refuses to decode other
+  types; the backport does not intercept the system's decode functions, so the restriction is not enforced on iOS 6.
+
 ## Not implemented
 
-- `CGImageDestinationAddImageAndMetadata` and `CGImageDestinationCopyImageSource`. iOS 6's destination writes the
-  properties that it is given and no XMP: an XMP-only tag could not be written, and a bridged EXIF value must be
-  written with the type ImageIO expects for its key (a number for a rational, a string for an ASCII tag). Those types
-  are not measured for iOS 6 on a device, so the functions are left out rather than approximated.
-- The other ImageIO functions outside this change (`CGImageSourceGetPrimaryImageIndex`,
-  `CGImageSourceCopyAuxiliaryDataInfoAtIndex`, `CGImageDestinationAddAuxiliaryDataInfo`, `CGImageSourceSetAllowableTypes`):
-  their formats (HEIF, auxiliary images) are not in iOS 6.
+- `CGImageDestinationAddAuxiliaryDataInfo` (iOS 11): auxiliary data cannot be written without the destination's bytes,
+  for the reason above.
 
 ## Only a device can check
 
