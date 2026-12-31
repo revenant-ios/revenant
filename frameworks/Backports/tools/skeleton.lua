@@ -1,4 +1,5 @@
 local sdkfiles = import("sdk", {rootdir = os.scriptdir(), anonymous = true})
+local constant_values = import("constant_values", {rootdir = os.scriptdir(), anonymous = true})
 
 local SWIFT_FUNCTION = {Func = true, Constructor = true, Accessor = true, Subscript = true}
 local SWIFT_METADATA = {Struct = true, Class = true, Enum = true}
@@ -609,6 +610,10 @@ local function objc_source(model, umbrella, alias)
         if global.fallback then
             table.insert(lines, string.format("extern %s;", declarator(storage_type(global.type), "__revenant_fb_" .. global.name)))
         end
+        if global.value then
+            table.insert(lines, string.format("_Static_assert(sizeof(revenant_global_%s) == sizeof(void *), \"%s is not a pointer\");", global.name, global.name))
+            table.insert(lines, string.format("static void *const revenant_value_%s = (__bridge void *)@\"%s\";", global.name, global.value))
+        end
     end
     for index, method in ipairs(model.methods) do
         table.insert(lines, string.format("static void revenant_stub_%d(void)", index))
@@ -635,7 +640,8 @@ local function objc_source(model, umbrella, alias)
     end
     for _, global in ipairs(model.globals) do
         local size = global.array and "0" or string.format("sizeof(revenant_global_%s)", global.name)
-        local fallback = global.fallback and string.format("(void *)&__revenant_fb_%s", global.name) or "NULL"
+        local fallback = global.fallback and string.format("(void *)&__revenant_fb_%s", global.name)
+            or (global.value and string.format("(void *)&revenant_value_%s", global.name)) or "NULL"
         table.insert(lines, string.format("    revenant_backports_global(&revenant_global_%s, %s, @encode(__typeof__(revenant_global_%s)), %s, %s, %s);",
             global.name, size, global.name, quoted(global.name), quoted(global.image), fallback))
     end
@@ -650,16 +656,18 @@ local function emit(file, text)
     end
 end
 
-function write(skeleton, frameworks, implemented, images, markers, definitions, device, references)
+function write(skeleton, frameworks, implemented, images, markers, definitions, device, references, values)
     definitions = definitions or {}
     device = device or {}
     references = references or {}
+    values = values or {}
     os.mkdir(skeleton)
     emit(path.join(skeleton, "revenant_backports.h"), HEADER)
     emit(path.join(skeleton, "registrar.m"), REGISTRAR)
     local alias = path.relative(path.join(sdkfiles.src_root(), "revenant_alias.h"), skeleton)
-    local totals = {objc = 0, classes = 0, protocols = 0, globals = 0, globals_uncopied = 0, device_bound = 0, c = 0, trampolines = 0, c_in_src = 0, src_only = 0, swift = 0}
+    local totals = {objc = 0, classes = 0, protocols = 0, globals = 0, globals_uncopied = 0, globals_valued = 0, device_bound = 0, c = 0, trampolines = 0, c_in_src = 0, src_only = 0, swift = 0}
     local outputs, seen_c, seen_global, imports_of = {}, {}, {}, {}
+    local unvalued = {}
     local function output(name)
         if outputs[name] == nil then
             outputs[name] = {classes = {}, methods = {}, protocols = {}, functions = {}, trampolines = {}, globals = {}, swift = {}, data = {},
@@ -711,11 +719,17 @@ function write(skeleton, frameworks, implemented, images, markers, definitions, 
                 if device[row.name] then
                     totals.device_bound = totals.device_bound + 1
                 else
+                    local recorded = not marked and not array and values[row.name] or nil
+                    local value = recorded and constant_values.objc_literal(recorded) or nil
                     table.insert(out.globals, {name = row.name, type = row.signature, image = image_of(row.name), array = array,
-                        fallback = marked})
+                        fallback = marked, value = value})
                     totals.globals = totals.globals + 1
                     if array then
                         totals.globals_uncopied = totals.globals_uncopied + 1
+                    elseif value then
+                        totals.globals_valued = totals.globals_valued + 1
+                    elseif not marked then
+                        table.insert(unvalued, string.format("%s\t%s\t%s", row.name, framework.name, row.signature))
                     end
                 end
             elseif row.kind == "protocol" and not string.find(" " .. (row.flags or "") .. " ", " nonruntime ", 1, true) then
@@ -782,6 +796,8 @@ function write(skeleton, frameworks, implemented, images, markers, definitions, 
             os.tryrm(file)
         end
     end
+    table.sort(unvalued)
+    emit(path.join(skeleton, "constants-without-value.txt"), #unvalued > 0 and (table.concat(unvalued, "\n") .. "\n") or "")
     for folder, set in pairs(references) do
         local flags, seen = {}, {}
         local function add(flag)

@@ -5,6 +5,7 @@ local publics = import("public", {rootdir = os.scriptdir(), anonymous = true})
 local sdkfiles = import("sdk", {rootdir = os.scriptdir(), anonymous = true})
 local facts = import("facts", {rootdir = os.scriptdir(), anonymous = true})
 local skeleton = import("skeleton", {rootdir = os.scriptdir(), anonymous = true})
+local constant_values = import("constant_values", {rootdir = os.scriptdir(), anonymous = true})
 local memo = import("memo", {rootdir = os.scriptdir(), anonymous = true})
 local markers = import("markers", {rootdir = os.scriptdir(), anonymous = true})
 local libraries = import("library_list", {rootdir = os.scriptdir(), anonymous = true}).backports_libraries()
@@ -713,10 +714,48 @@ function publish_skeleton(root, write, key)
     end)
 end
 
+local function constant_values_file()
+    return path.join(os.scriptdir(), "constant-values.txt")
+end
+
+local function recorded_constant_values(state)
+    local recorded = constant_values.read_recorded(constant_values_file())
+    if recorded.sdk ~= state.version then
+        raise("%s was recorded for the iPhoneOS %s SDK, not %s: run xmake l -P . frameworks/Backports/tools/generate.lua constant-values on macOS",
+            constant_values_file(), recorded.sdk, state.version)
+    end
+    return recorded
+end
+
 function main(...)
     local args = {...}
     if args[1] == "facts" then
         return worker(args)
+    end
+    if args[1] == "constant-values" then
+        local state = timing.run("generate: state (facts cache, rows, images)", everything)
+        local names, seen = {}, {}
+        for _, framework in ipairs(state.frameworks) do
+            for _, row in ipairs(framework.rows) do
+                if row.kind == "global variable" and not seen[row.name] then
+                    seen[row.name] = true
+                    table.insert(names, {framework = framework.name, name = row.name})
+                end
+            end
+        end
+        local found = constant_values.read_macos(names)
+        local values = 0
+        for _ in pairs(found.values) do
+            values = values + 1
+        end
+        local absent = 0
+        for _ in pairs(found.absent) do
+            absent = absent + 1
+        end
+        constant_values.write_recorded(constant_values_file(), state.version, constant_values.macos_origin(), found.values)
+        print(string.format("constant-values: %d string constants of the iPhoneOS %s SDK have a value on this macOS, %d are absent from it, %d are not strings; written to %s",
+            values, state.version, absent, #names - values - absent, constant_values_file()))
+        return
     end
     if args[1] == "device-globals" then
         local state = timing.run("generate: state (facts cache, rows, images)", everything)
@@ -750,9 +789,10 @@ function main(...)
             implemented = implemented_names()
             references = references_of_src(device)
         end)
+        local values = recorded_constant_values(state).values
         local totals = timing.run("generate: skeleton.write", function ()
             return publish_skeleton(sdkfiles.build_root(), function (staged)
-                return skeleton.write(staged, pending, implemented, state.images, owners, definitions, device, references)
+                return skeleton.write(staged, pending, implemented, state.images, owners, definitions, device, references, values)
             end, key)
         end)
         local skipped = 0
@@ -767,5 +807,7 @@ function main(...)
         print(string.format("skeleton: %d ObjC methods, %d classes, %d protocols, %d globals (%d not copied, %d bound to the device image), %d C functions, %d trampolines, %d implemented in src (%d of them absent from the facts), %d Swift symbols, %d unavailable on iOS (not stubbed) under %s",
             totals.objc, totals.classes, totals.protocols, totals.globals, totals.globals_uncopied, totals.device_bound, totals.c, totals.trampolines, totals.c_in_src, totals.src_only, totals.swift, skipped,
             path.join(sdkfiles.build_root(), "skeleton")))
+        print(string.format("constant values: %d of %d globals carry a recorded value, used where the system lacks the name (%s)", totals.globals_valued,
+            totals.globals, constant_values_file()))
     end)
 end

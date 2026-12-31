@@ -134,6 +134,11 @@ proxy inherits too.
   duplicated and not public lines) and `status.txt` (`implemented X of Y, reachable Z of W` per framework) beside
   `report`. It fails when a public symbol or method is missing, or when two libraries export the same class, function,
   global or method.
+- `xmake l -P . frameworks/Backports/tools/generate.lua constant-values`, on macOS: reads the value of every string constant of
+  the SDK's global variables from the host's frameworks (`constant_reader.c` opens each framework with `dlopen` and reads the
+  `CFString` behind each symbol) and writes `tools/constant-values.txt`: `symbol<TAB>value as hex UTF-8`, with `# sdk` and
+  `# macos` origin lines. The build reads only this file, never the host. It stops when the file was recorded for another SDK,
+  so a new SDK needs this command once more. A symbol the host does not export, or one that is not a string, has no row.
 - `xmake l -P . frameworks/Backports/tools/missing.lua [libdir] [file]`: the missing-API report. It reads the pinned SDK's facts
   and `.tbd` files, the built `lib*Gateway.dylib` and `lib*Backports.dylib` files of `libdir` (default
   `build/iphoneos/armv7/release`), and the iOS 6.1.3 image (its class inventory and its shared cache exports). It counts the
@@ -147,6 +152,21 @@ proxy inherits too.
   minimum, with no bands. The component option configures only this component and what it needs; the build reads the
   iOS 26.2 SDK.
 - `REVENANT_GEN_SDK=<iPhoneOS SDK folder>` overrides the SDK the toolchain resolves.
+
+## Constant values
+
+A string constant that the iOS 6 image lacks is generated with the value of `tools/constant-values.txt` when the file has one:
+`static void *const revenant_value_X = (__bridge void *)@"…";`, handed to the loader as the fallback of `X`. The loader copies
+the system's value when the system has the name, so the recorded value is used only where iOS 6 lacks it. Each emitted
+declaration is checked at compile time to be pointer-sized. The recorded value is macOS's: the iOS SDK has no binary to read it
+from. The cross-check against the installed iOS 7.0.1 armv7s dyld cache found 68 of the 72 used values that iOS 7 or earlier
+introduced verbatim in that cache; the rest are not found there verbatim, which is not a mismatch, since the lookup needs a NUL
+on each side and the linker merges string tails. Values of later names cannot be checked on this machine.
+
+A constant with no value is not given one. It keeps the stand-in of the loader (an object that stops with `not implemented`
+on a message other than `NSObject`'s, carrying the constant's name, for an object type; nil for the rest), and it is listed in
+`build/generated/backports/skeleton/constants-without-value.txt` (`name`, `framework`, declared type). The count is printed by
+the generator.
 
 ## Public symbols
 
