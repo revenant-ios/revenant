@@ -684,6 +684,208 @@ static void velocityFields(void)
     fieldBodyRun("field body velocity (0,2) mass 4", heavy, slow, CGPointMake(200, 200), 3);
 }
 
+static void addFieldTo(SKNode *parent, SKFieldNode *field)
+{
+    [parent addChild:field];
+#if defined(REVENANT_HOST_BUILD)
+    RevenantSKRegisterField(field);
+#endif
+}
+
+static SKScene *centredScene(void)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(scene).gravity = CGVectorMake(0, 0);
+    SKNode *anchor = [SKNode node];
+    anchor.position = CGPointMake(20, 380);
+    [scene addChild:anchor];
+    setBody(anchor, [SKPhysicsBody bodyWithCircleOfRadius:5]);
+    return scene;
+}
+
+static SKNode *transformedParent(SKScene *scene, CGPoint position, CGFloat scale, CGFloat rotation)
+{
+    SKNode *parent = [SKNode node];
+    parent.position = position;
+    parent.xScale = scale;
+    parent.yScale = scale;
+    parent.zRotation = rotation;
+    [scene addChild:parent];
+    return parent;
+}
+
+static void worldSamples(const char *label, SKScene *scene)
+{
+    SKRenderer *renderer = rendererFor(scene);
+    tick(scene, renderer, 0);
+    tick(scene, renderer, 1);
+    printf("%s:", label);
+    CGPoint points[] = {CGPointMake(310, 200), CGPointMake(200, 300), CGPointMake(250, 50), CGPointMake(100, 200), CGPointMake(280, 50)};
+    for (int index = 0; index < 5; index++) {
+        vector_float3 sample = [worldOf(scene) sampleFieldsAt:(vector_float3){(float)points[index].x, (float)points[index].y, 0}];
+        printf(" %.4f %.4f", sample.x + 0, sample.y + 0);
+    }
+    printf("\n");
+}
+
+static SKFieldNode *echoField(void)
+{
+    return [SKFieldNode customFieldWithEvaluationBlock:^vector_float3(vector_float3 p, vector_float3 v, float m, float c, NSTimeInterval dt) {
+        return (vector_float3){p.x, p.y, 0};
+    }];
+}
+
+static void centredFields(void)
+{
+    SKScene *scene = centredScene();
+    SKFieldNode *radial = [SKFieldNode radialGravityField];
+    radial.position = CGPointMake(300, 200);
+    addFieldTo(scene, radial);
+    worldSamples("centre radial in scene at (300,200)", scene);
+
+    scene = centredScene();
+    SKNode *parent = transformedParent(scene, CGPointMake(100, 50), 2, M_PI / 2);
+    SKFieldNode *linear = [SKFieldNode linearGravityFieldWithVector:(vector_float3){0, -2, 0}];
+    linear.position = CGPointMake(50, 0);
+    addFieldTo(parent, linear);
+    worldSamples("centre linear (0,-2) under scale 2, rotation pi/2", scene);
+
+    scene = centredScene();
+    parent = transformedParent(scene, CGPointMake(100, 50), 2, M_PI / 2);
+    SKFieldNode *electric = [SKFieldNode electricField];
+    electric.position = CGPointMake(50, 0);
+    addFieldTo(parent, electric);
+    worldSamples("centre electric under scale 2, rotation pi/2", scene);
+
+    scene = centredScene();
+    parent = transformedParent(scene, CGPointMake(100, 50), 2, M_PI / 2);
+    SKFieldNode *vortex = [SKFieldNode vortexField];
+    vortex.position = CGPointMake(50, 0);
+    addFieldTo(parent, vortex);
+    worldSamples("centre vortex under scale 2, rotation pi/2", scene);
+
+    scene = centredScene();
+    parent = transformedParent(scene, CGPointMake(100, 50), 1, M_PI / 2);
+    SKFieldNode *spring = [SKFieldNode springField];
+    spring.position = CGPointMake(50, 0);
+    addFieldTo(parent, spring);
+    worldSamples("centre spring under rotation pi/2", scene);
+
+    scene = centredScene();
+    parent = transformedParent(scene, CGPointMake(100, 50), 2, 0);
+    SKFieldNode *regional = [SKFieldNode radialGravityField];
+    regional.position = CGPointMake(50, 0);
+    regional.region = [[SKRegion alloc] initWithRadius:50];
+    addFieldTo(parent, regional);
+    worldSamples("centre radial region r50 under scale 2", scene);
+
+    scene = centredScene();
+    parent = transformedParent(scene, CGPointMake(100, 50), 2, M_PI / 2);
+    SKFieldNode *custom = echoField();
+    custom.position = CGPointMake(50, 0);
+    addFieldTo(parent, custom);
+    worldSamples("centre custom under scale 2, rotation pi/2", scene);
+
+    scene = centredScene();
+    SKFieldNode *magnetic = [SKFieldNode magneticField];
+    magnetic.position = CGPointMake(300, 200);
+    addFieldTo(scene, magnetic);
+    worldSamples("centre magnetic in scene at (300,200)", scene);
+}
+
+static void centredRuns(void)
+{
+    SKScene *scene = centredScene();
+    SKFieldNode *radial = [SKFieldNode radialGravityField];
+    radial.position = CGPointMake(300, 200);
+    addFieldTo(scene, radial);
+    SKPhysicsBody *plain = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    plain.linearDamping = 0;
+    fieldBodyRun("centre body radial (300,200) at (250,200)", scene, plain, CGPointMake(250, 200), 3);
+
+    scene = centredScene();
+    SKNode *parent = transformedParent(scene, CGPointMake(100, 0), 2, 0);
+    SKFieldNode *pulled = [SKFieldNode radialGravityField];
+    pulled.position = CGPointMake(50, 200);
+    addFieldTo(parent, pulled);
+    SKPhysicsBody *scaled = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    scaled.linearDamping = 0;
+    fieldBodyRun("centre body radial under scale 2 at (250,200)", scene, scaled, CGPointMake(250, 200), 3);
+
+    scene = centredScene();
+    parent = transformedParent(scene, CGPointMake(100, 50), 2, 0);
+    SKFieldNode *pushed = [SKFieldNode velocityFieldWithVector:(vector_float3){1, 0, 0}];
+    pushed.position = CGPointMake(50, 0);
+    addFieldTo(parent, pushed);
+    SKPhysicsBody *carried = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    carried.linearDamping = 0;
+    fieldBodyRun("centre velocity (1,0) under scale 2 rotation 0", scene, carried, CGPointMake(200, 200), 2);
+
+    scene = centredScene();
+    SKFieldNode *magnetic = [SKFieldNode magneticField];
+    magnetic.position = CGPointMake(300, 200);
+    addFieldTo(scene, magnetic);
+    SKPhysicsBody *charged = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    charged.linearDamping = 0;
+    charged.charge = 1;
+    charged.velocity = CGVectorMake(100, 0);
+    fieldBodyRun("centre magnetic charge 1 (200,200) v100", scene, charged, CGPointMake(200, 200), 3);
+
+    scene = centredScene();
+    magnetic = [SKFieldNode magneticField];
+    magnetic.position = CGPointMake(300, 200);
+    addFieldTo(scene, magnetic);
+    SKPhysicsBody *neutral = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    neutral.linearDamping = 0;
+    neutral.velocity = CGVectorMake(100, 0);
+    fieldBodyRun("centre magnetic charge 0 (200,200) v100", scene, neutral, CGPointMake(200, 200), 3);
+
+    scene = centredScene();
+    parent = transformedParent(scene, CGPointMake(100, 100), 2, 0);
+    magnetic = [SKFieldNode magneticField];
+    magnetic.position = CGPointMake(100, 50);
+    addFieldTo(parent, magnetic);
+    SKPhysicsBody *scaledCharge = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    scaledCharge.linearDamping = 0;
+    scaledCharge.charge = 1;
+    scaledCharge.velocity = CGVectorMake(100, 0);
+    fieldBodyRun("centre magnetic under scale 2 (200,200) v100", scene, scaledCharge, CGPointMake(200, 200), 3);
+}
+
+static void movedFields(void)
+{
+    SKScene *scene = centredScene();
+    SKFieldNode *radial = [SKFieldNode radialGravityField];
+    radial.position = CGPointMake(300, 200);
+    addFieldTo(scene, radial);
+    SKNode *node = [SKNode node];
+    node.position = CGPointMake(250, 200);
+    setBody(node, [SKPhysicsBody bodyWithCircleOfRadius:10]);
+    [scene addChild:node];
+    SKRenderer *renderer = rendererFor(scene);
+    tick(scene, renderer, 0);
+    tick(scene, renderer, 1);
+    radial.position = CGPointMake(100, 100);
+    vector_float3 before = [worldOf(scene) sampleFieldsAt:(vector_float3){310, 200, 0}];
+    tick(scene, renderer, 2);
+    tick(scene, renderer, 3);
+    vector_float3 after = [worldOf(scene) sampleFieldsAt:(vector_float3){310, 200, 0}];
+    printf("field moved to (100,100): sample (310,200) before the step %.4f %.4f, after %.4f %.4f, body velocity %.4f %.4f\n", before.x + 0, before.y + 0, after.x + 0, after.y + 0, bodyOf(node).velocity.dx, bodyOf(node).velocity.dy);
+
+    scene = centredScene();
+    SKFieldNode *walker = [SKFieldNode radialGravityField];
+    walker.position = CGPointMake(300, 200);
+    addFieldTo(scene, walker);
+    renderer = rendererFor(scene);
+    tick(scene, renderer, 0);
+    runAction(walker, [SKAction moveTo:CGPointMake(100, 100) duration:1.0]);
+    for (NSUInteger index = 1; index <= 61; index++) {
+        tick(scene, renderer, index);
+    }
+    vector_float3 walked = [worldOf(scene) sampleFieldsAt:(vector_float3){310, 200, 0}];
+    printf("field moved by action to (100,100): sample (310,200) %.4f %.4f\n", walked.x + 0, walked.y + 0);
+}
+
 static void coding(void)
 {
     SKPhysicsBody *body = [SKPhysicsBody bodyWithCircleOfRadius:10];
@@ -742,6 +944,9 @@ int main(void)
         fieldSamples();
         fieldBodies();
         velocityFields();
+        centredFields();
+        centredRuns();
+        movedFields();
     }
     return 0;
 }

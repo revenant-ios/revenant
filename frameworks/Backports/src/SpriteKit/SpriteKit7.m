@@ -11,23 +11,6 @@ static BOOL RevenantSKNameMatches(NSString *name, NSString *pattern)
     return name != nil && fnmatch([pattern UTF8String], [name UTF8String], 0) == 0;
 }
 
-static CGAffineTransform RevenantSKLocalTransform(SKNode *node)
-{
-    CGAffineTransform scale = CGAffineTransformMakeScale(node.xScale, node.yScale);
-    CGAffineTransform rotation = CGAffineTransformMakeRotation(node.zRotation);
-    CGAffineTransform place = CGAffineTransformMakeTranslation(node.position.x, node.position.y);
-    return CGAffineTransformConcat(CGAffineTransformConcat(scale, rotation), place);
-}
-
-static CGAffineTransform RevenantSKAbsoluteTransform(SKNode *node)
-{
-    CGAffineTransform transform = CGAffineTransformIdentity;
-    for (SKNode *current = node; current != nil; current = current.parent) {
-        transform = CGAffineTransformConcat(transform, RevenantSKLocalTransform(current));
-    }
-    return transform;
-}
-
 static CGAffineTransform RevenantSKParentTransform(SKNode *node)
 {
     return node.parent != nil ? RevenantSKAbsoluteTransform(node.parent) : CGAffineTransformIdentity;

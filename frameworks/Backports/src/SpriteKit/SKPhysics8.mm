@@ -367,6 +367,7 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
     CGFloat _speed;
     double _substepRemainder;
     BOOL _jointsPending;
+    BOOL _fieldsSynced;
 }
 
 - (instancetype)init
@@ -375,6 +376,7 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
         _gravity = CGVectorMake(0, -9.8);
         _speed = 1;
         _substepRemainder = 0;
+        _fieldsSynced = NO;
         _state = new RevenantWorldState(b2Vec2(0, -9.8f));
         _joints = [[NSMutableArray alloc] init];
         _fields = [[NSMutableArray alloc] init];
@@ -569,6 +571,14 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
             index++;
         }
     }
+    if (!_fieldsSynced && !_state->records.empty()) {
+        _fieldsSynced = YES;
+    }
+    if (_fieldsSynced) {
+        for (SKFieldNode *field in _fields) {
+            RevenantSKFieldSnapshot(field);
+        }
+    }
 }
 
 - (CGVector)revenantSampleFieldsAt:(CGPoint)point
@@ -619,6 +629,7 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
         }
         CGVector total = CGVectorMake(0, 0);
         CGVector carried = CGVectorMake(0, 0);
+        CGVector magnetic = CGVectorMake(0, 0);
         BOOL setsVelocity = NO;
         for (SKFieldNode *field in _fields) {
             if (!RevenantSKFieldActsOn(field, position, mask) || (exclusive && !RevenantSKFieldIsExclusive(field))) {
@@ -634,12 +645,17 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
             CGVector force = RevenantSKFieldForce(field, position, velocity, mass, charge, REVENANT_SK_SUBSTEP);
             total.dx += force.dx;
             total.dy += force.dy;
+            CGVector lorentz = RevenantSKFieldMagnetic(field, position, CGVectorMake(metres.x, metres.y), charge);
+            magnetic.dx += lorentz.dx;
+            magnetic.dy += lorentz.dy;
         }
         if (setsVelocity) {
             b2body->SetLinearVelocity(RevenantMetres(CGPointMake(carried.dx, carried.dy)));
         }
-        if (total.dx != 0 || total.dy != 0) {
-            b2body->ApplyForce(RevenantMetres(CGPointMake(total.dx, total.dy)), b2body->GetWorldCenter());
+        b2Vec2 force = RevenantMetres(CGPointMake(total.dx, total.dy));
+        force += b2Vec2((float32)magnetic.dx, (float32)magnetic.dy);
+        if (force.x != 0 || force.y != 0) {
+            b2body->ApplyForce(force, b2body->GetWorldCenter());
         }
     }
 }
