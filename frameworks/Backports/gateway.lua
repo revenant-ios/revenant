@@ -3,7 +3,6 @@ local FLAGS = {"-Wall", "-Wno-unguarded-availability-new", "-Wno-unguarded-avail
 
 local FRAMEWORKS = "/System/Library/Frameworks/"
 local GATEWAY_FOLDER = "/private/var/revenant/lib/org.revenant.gateway/"
-local UMBRELLA_FOLDER = "/usr/lib/revenant/"
 
 local GATEWAYS = {
     {name = "System", folder = "libSystem", files = {"*.c|RevenantDispatchData.c"}, system = "/usr/lib/libSystem.B.dylib", frameworks = {}, links = {}},
@@ -63,28 +62,13 @@ end
 
 for _, gateway in ipairs(GATEWAYS) do
     target(gateway.name .. "Umbrella")
-        set_kind("shared")
-        set_default(false)
-        set_basename(gateway.name)
-        set_prefixname("")
-        set_extension("")
-        add_rules("revenant::apple-ios")
-        set_symbols("none")
+        add_rules("gateway.umbrella")
         add_deps(gateway.name .. "Gateway", "RevenantRelease", {inherit = false})
-        add_files(path.join(SRC, "umbrella.c"))
-        set_values("gateway.install", UMBRELLA_FOLDER .. gateway.name)
         set_values("gateway.replaces", gateway.system)
-        add_shflags("-install_name", UMBRELLA_FOLDER .. gateway.name, "-Wl,-no_encryption", {force = true})
         on_config(function (target)
             local library = path.absolute(target:dep(gateway.name .. "Gateway"):targetfile())
             target:data_add("linkdepfiles", library)
             target:set("values", "revenant.platform", library)
-        end)
-        before_link(function (target)
-            local system = path.join(target:toolchain("apple-ios"):config("sdkdir"), (gateway.system:gsub("%.dylib$", "")) .. ".tbd")
-            local stub = io.readfile(system)
-            target:add("shflags", "-Wl,-current_version," .. (stub:match("\ncurrent%-version:%s*([%d.]+)") or "1.0"),
-                       "-Wl,-compatibility_version," .. (stub:match("\ncompatibility%-version:%s*([%d.]+)") or "1.0"),
-                       "-Wl,-reexport_library," .. system, "-Wl,-reexport_library," .. path.absolute(target:dep(gateway.name .. "Gateway"):targetfile()), {force = true})
+            target:set("values", "gateway.library", library)
         end)
 end

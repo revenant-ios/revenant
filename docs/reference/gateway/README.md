@@ -41,6 +41,11 @@ was, the others are still changed, and the exit status is 1. Swapping both sides
 | `reexport-host`, `retarget-host` | the same programs for the Mac |
 | `<Name>Gateway` | revenant's additions to one of Apple's libraries: System, objc, CoreFoundation, Foundation, UIKit (`frameworks/Backports/gateway.lua`) |
 | `<Name>Umbrella` | the library that reexports Apple's library and then the additions; its file is `/usr/lib/revenant/<Name>` |
+| `c++Umbrella` | the library that stands for `/usr/lib/libc++.1.dylib`: it reexports revenant's libc++ and then the system's, which has names the newer one dropped |
+
+An umbrella is a target with the rule `gateway.umbrella`. Its values: `gateway.replaces`, the library it stands for, whose stub
+in the SDK gives its versions; `gateway.library`, the file with the additions; `gateway.precedes`, true when the additions
+come before Apple's library.
 
 `xmake deb revenant-retarget` writes the package `org.revenant.gateway`:
 
@@ -49,7 +54,10 @@ was, the others are still changed, and the exit status is 1. Swapping both sides
 | `/private/var/revenant/libexec/revenant-retarget` | the program |
 | `/private/var/revenant/lib/org.revenant.gateway/` | the additions |
 | `/usr/lib/revenant/` | the umbrella libraries; a name here must be no longer than Apple's |
+| `/usr/lib/swift/` | a link to each library of the Swift runtime, under the name an application built for iOS 12.2 or later asks for |
 | `/Library/LaunchDaemons/org.revenant.gateway.plist` | the job that keeps the program on `/private/var/mobile/Applications` |
+
+The package depends on the packages of the Swift runtime and of libc++, which `xmake deb` writes next to it.
 
 `launchctl` of iOS 6 loads a job that is not Apple's only when `kern.bootargs` holds `cs_enforcement_disable=1`, which the
 jailbreak leaves there. The test boots the emulator with that argument; without it `launchctl` answers `no plist was returned`.
@@ -100,6 +108,7 @@ The two large initializers are revenant's own work; bringing them down is
 | `gateway_boot/edited` | emulator (`--tests=device`) | iOS 6.1.3 boots on a cache whose Foundation and UIKit reexport the gateway libraries; a program linked only to Apple's frameworks gets the added classes from them and the old ones from the system; its class with a resolver of its own has the added methods, and every resolver of the system reaches them; no process leaves a crash report |
 | `gateway_boot/untouched` | emulator (`--tests=device`) | the same program does not start on the firmware's own cache |
 | `gateway_boot/installed` | emulator (`--tests=device`) | with the package installed, the same program is moved into the applications folder as `installd` does it; its file is replaced and it then passes every check, on the firmware's own cache |
+| `gateway_boot/swift` | emulator (`--tests=device`) | with the package and those it depends on installed, a program in Swift and C++ that names its libraries as Xcode writes them starts, uses Codable, Dispatch, `UIAlertController` and `std::to_chars` for `double`, and has one Swift runtime loaded |
 | `gateway_retarget/system_apps` | host | on the applications of iOS 6.1.3: nothing changes on their own release; on an older one only the library names and the digest of their page change; the change is undone byte for byte; `--watch` sees applications that are present, added, added again and replaced, and goes on after a damaged one |
 
 `CoreFoundation` and `libSystem` cannot be reexported from the cache: `launchd` loads them before the jailbreak can act, so
