@@ -68,7 +68,7 @@ int main(void)
                        [NSString stringWithFormat:@"domain %d", (int)encrypted.domain]);
 
         struct revenant_outcome plain = revenant_connect(NO);
-        revenant_check(plain.reached && !(plain.state == revenant_state_failed && plain.domain == nw_error_domain_dns),
+        revenant_check(plain.reached && plain.domain != nw_error_domain_dns,
                        "without the requirement the name is resolved as before",
                        [NSString stringWithFormat:@"state %d domain %d", plain.state, (int)plain.domain]);
     }
