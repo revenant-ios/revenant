@@ -38,7 +38,6 @@ local PROVIDES = {
     TLS = {"Security"},
     AVFoundation = {"AVFoundation", "AVFAudio"},
     AVFAudio = {"AVFAudio", "AVFoundation", "AudioToolbox", "PHASE"},
-    Metal = {"Metal", "QuartzCore"},
     MetalKit = {"MetalKit", "ModelIO"},
     Photos = {"Photos", "PhotosUI"},
     MPS = {"MetalPerformanceShaders"},

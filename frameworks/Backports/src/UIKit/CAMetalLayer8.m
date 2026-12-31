@@ -1,5 +1,4 @@
-#import <QuartzCore/CAMetalLayer.h>
-#import "RevenantMetal.h"
+#import "../RevenantMetalLayer.h"
 
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
 #pragma clang diagnostic ignored "-Wobjc-property-implementation"
@@ -99,7 +98,8 @@
 
 - (id<CAMetalDrawable>)nextDrawable
 {
-    return RevenantMetalNextDrawable(self);
+    id device = _device;
+    return [device conformsToProtocol:@protocol(RevenantMetalLayerDevice)] ? [device revenantNextDrawableOfLayer:self] : nil;
 }
 
 @end
