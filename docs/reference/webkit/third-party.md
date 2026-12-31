@@ -54,7 +54,7 @@ it is packaged.
 
 | File | What it is | License |
 | --- | --- | --- |
-| `cacert` (package, `packages/c/cacert`) | the CA certificate bundle the TLS backend verifies against: the curl extract of Mozilla's trust store, `cacert-2026-08-13.pem`, downloaded from curl.se and checked by its sha256 | Mozilla's `certdata.txt`, which the extract is made from, is MPL-2.0; the extract carries no license header of its own |
+| `cacert` (package, `packages/c/cacert`) | the CA certificate bundle the TLS backend verifies against: the curl extract of Mozilla's trust store, `cacert-2026-12-03.pem`, downloaded from curl.se and checked by its sha256 | Mozilla's `certdata.txt`, which the extract is made from, is MPL-2.0; the extract carries no license header of its own |
 
 The bundle is a pinned package, not a copy in the repository: a new bundle is a new version of `packages/c/cacert` with its sha256, reviewed in the same commit.
 
