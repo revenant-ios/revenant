@@ -101,11 +101,14 @@ An empty UIKit program on an iPhone 4S with iOS 6.1.3, best of a series:
 | through the gateway, a category's methods added when first asked for | 93 ms | 4168 KB |
 | the same, and the URL resource keys and accessibility actions set up when first needed | 90 ms | 4100 KB |
 | the same, with every Apple name reached through its umbrella | 97 ms | 4300 KB |
-| the same, in a program that also links QuartzCore | 106 ms | 4600 KB |
+| the same, in a program that also links QuartzCore, whose umbrella loaded Metal | 106 ms | 4600 KB |
+| `CAMetalLayer` in the UIKit additions, with or without QuartzCore | 98 ms | 4430 KB |
 
-The umbrella of UIKit loads `libFileProviderGateway` and that of QuartzCore loads `libMetalGateway`, because Apple's own
-libraries of those names held `NSFileProviderManager` and hold `CAMetalLayer`: a program that asks for either there would
-not start without them. QuartzCore costs the same 27 ms as UIKit alone without the gateway.
+The umbrella of UIKit loads `libFileProviderGateway`, because Apple's own library of that name held
+`NSFileProviderManager`: a program that asks for it there would not start without it. `CAMetalLayer`, which Apple's
+QuartzCore holds, is in `libUIKitGateway`, so a program that links QuartzCore does not load `libMetalGateway`. The layer
+asks its device for the next drawable, and a program has a device only from Metal. QuartzCore costs the same 27 ms as
+UIKit alone without the gateway.
 
 Where dyld spends the 90 ms start, from its `DYLD_PRINT_STATISTICS`:
 
@@ -131,7 +134,7 @@ The two large initializers are revenant's own work; bringing them down is
 | `gateway_boot/edited` | emulator (`--tests=device`) | iOS 6.1.3 boots on a cache whose Foundation and UIKit reexport the gateway libraries; a program linked only to Apple's frameworks gets the added classes from them and the old ones from the system; its class with a resolver of its own has the added methods, and every resolver of the system reaches them; no process leaves a crash report |
 | `gateway_boot/untouched` | emulator (`--tests=device`) | the same program does not start on the firmware's own cache |
 | `gateway_boot/installed` | emulator (`--tests=device`) | with the package installed, the same program is moved into the applications folder as `installd` does it; its file is replaced and it then passes every check, on the firmware's own cache |
-| `gateway_boot/frameworks` | emulator (`--tests=device`) | with the package installed, an iOS 10 program linked to more than 60 of Apple's frameworks starts and finds a class of each, most of which iOS 6 lacks |
+| `gateway_boot/frameworks` | emulator (`--tests=device`) | with the package installed, an iOS 10 program linked to more than 60 of Apple's frameworks starts and finds a class of each, most of which iOS 6 lacks; a `CAMetalLayer` gives a drawable once it has a device |
 | `gateway_boot/swift` | emulator (`--tests=device`) | with the package and those it depends on installed, a program in Swift and C++ that names its libraries as Xcode writes them starts, uses Codable, Dispatch, `UIAlertController` and `std::to_chars` for `double`, and has one Swift runtime loaded |
 | `gateway_owners/6.0`, `gateway_owners/6.1.3` | host | on the firmware: the libraries the list says iOS 6 has are there, the others are not, and the libraries names moved from are there |
 | `gateway_retarget/system_apps` | host | on the applications of iOS 6.1.3: nothing changes on their own release; on an older one only the library names and the digest of their page change; the change is undone byte for byte; `--watch` sees applications that are present, added, added again and replaced, and goes on after a damaged one |

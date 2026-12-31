@@ -23,6 +23,14 @@ int main(void)
         nw_path_monitor_t monitor = nw_path_monitor_create();
         failures += monitor == nil;
         printf("%s Network nw_path_monitor_create\n", monitor ? "ok" : "FAIL");
+        CAMetalLayer *layer = [CAMetalLayer layer];
+        layer.bounds = CGRectMake(0, 0, 32, 32);
+        BOOL waits = [layer nextDrawable] == nil;
+        layer.device = MTLCreateSystemDefaultDevice();
+        id<CAMetalDrawable> drawable = [layer nextDrawable];
+        BOOL draws = waits && drawable.layer == layer && drawable.texture.width == 32;
+        failures += !draws;
+        printf("%s QuartzCore nextDrawable\n", draws ? "ok" : "FAIL");
         printf("GATEWAY-DONE %d\n", failures);
     }
     return failures != 0;
