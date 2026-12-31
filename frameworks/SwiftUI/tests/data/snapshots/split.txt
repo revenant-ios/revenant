@@ -3,13 +3,13 @@ _HostRootView (0,0,320,300)
     UINavigationTransitionView (0,0,320,300)
       UIViewControllerWrapperView (-320,44,320,256)
         _HostRootView (0,0,320,256)
-          UITableView (0,0,320,256) table sections=[-:2]
-            UITableViewCell (0,44,320,44)
+          ListTable (0,0,320,256) table sections=[-:2]
+            ListCell (0,44,320,44)
               UITableViewCellContentView (0,0,320,43)
                 UIView (10,0,300,43)
                   UILabel (0,11,300,21) "Pears"
               UIView (0,43,320,1)
-            UITableViewCell (0,0,320,44)
+            ListCell (0,0,320,44)
               UITableViewCellContentView (0,0,320,43)
                 UIView (10,0,300,43)
                   UILabel (0,11,300,21) "Apples"

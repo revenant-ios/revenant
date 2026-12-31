@@ -207,7 +207,8 @@ struct _DisclosureChrome<Label: View, Content: View>: View {
             HStack {
                 label
                 Spacer()
-                Text(isExpanded.wrappedValue ? "▾" : "▸").foregroundColor(.gray)
+                Image(systemName: isExpanded.wrappedValue ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 13, weight: .bold)).foregroundColor(Color(white: 0.5))
             }
             .onTapGesture { isExpanded.wrappedValue.toggle() }
             if isExpanded.wrappedValue {

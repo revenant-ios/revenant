@@ -27,9 +27,13 @@ _HostRootView (0,0,320,300)
     UIToolbar (0,256,320,44)
       _UIToolbarBackground (0,0,320,44)
       UIImageView (0,-3,320,3)
-      UIToolbarTextButton (12,0,38,44)
-        UILabel (0,8,38,25) "Left"
-      UIToolbarTextButton (257,0,51,44)
-        UILabel (0,8,51,25) "Right"
+      UIToolbarTextButton (6,0,43,44)
+        UIButton (0,8,43,30) button "Left"
+          UIImageView (0,0,43,30)
+          UIButtonLabel (10,7,23,15) "Left"
+      UIToolbarTextButton (263,0,51,44)
+        UIButton (0,8,51,30) button "Right"
+          UIImageView (0,0,51,30)
+          UIButtonLabel (10,7,31,15) "Right"
 taps ["add", "cancel", "icon"]
 navigation depth 1

@@ -39,10 +39,12 @@ public struct DefaultGroupBoxStyle: GroupBoxStyle {
     public func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             configuration.label.font(.headline)
+                .foregroundColor(Color(red: 0.30, green: 0.34, blue: 0.42))
+                .shadow(color: .white, radius: 0, x: 0, y: 1)
             configuration.content
         }
         .padding(10)
-        .background(Color(red: 0.95, green: 0.95, blue: 0.96), cornerRadius: 8)
+        .background(_RaisedPanel())
     }
 }
 
@@ -210,8 +212,12 @@ public struct AccessoryCircularGaugeStyle: GaugeStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> some View {
         ZStack {
-            _GaugeRing(fraction: 1).stroke(Color(white: 0.85), lineWidth: 5)
-            _GaugeRing(fraction: configuration.value).stroke(Color.blue, lineWidth: 5)
+            _GaugeRing(fraction: 1).stroke(Color(white: 0.55), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+            _GaugeRing(fraction: 1).stroke(LinearGradient(colors: [Color(white: 0.76), Color(white: 0.97)], startPoint: .top, endPoint: .bottom),
+                                           style: StrokeStyle(lineWidth: 5, lineCap: .round))
+            _GaugeRing(fraction: configuration.value).stroke(
+                LinearGradient(colors: [Color(red: 0.45, green: 0.68, blue: 0.96), Color(red: 0.10, green: 0.36, blue: 0.82)], startPoint: .top, endPoint: .bottom),
+                style: StrokeStyle(lineWidth: 5, lineCap: .round))
             if let current = configuration.currentValueLabel { current } else { configuration.label }
         }
         .frame(width: 58, height: 58)

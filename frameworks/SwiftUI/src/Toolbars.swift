@@ -137,6 +137,8 @@ final class BarSlot {
     var host: BarItemHost?
     var item: UIBarButtonItem?
     var title: String?
+    var image: String?
+    var style = UIBarButtonItem.Style.bordered
 }
 
 struct BarItemsModifier: NodeModifier {
@@ -174,6 +176,7 @@ final class BarItemsNode: Node {
             used.insert(key)
             let slot = slots[key] ?? BarSlot()
             slots[key] = slot
+            slot.style = entry.placement.name == ToolbarItemPlacement.confirmationAction.name ? .done : .bordered
             let item = makeItem(entry.view, slot, env)
             switch entry.placement.slot {
             case .leading: left.append(item)
@@ -204,8 +207,21 @@ final class BarItemsNode: Node {
         slot.target.action = action
         if slot.host == nil, let item = slot.item, slot.title == title { return item }
         slot.host = nil
+        slot.image = nil
         slot.title = title
-        let item = UIBarButtonItem(title: title, style: .plain, target: slot.target, action: #selector(BarButtonTarget.fire))
+        let item = UIBarButtonItem(title: title, style: slot.style, target: slot.target, action: #selector(BarButtonTarget.fire))
+        slot.item = item
+        return item
+    }
+
+    func imageItem(_ image: Image, _ picture: UIImage, _ title: String?, _ action: @escaping () -> Void, _ slot: BarSlot) -> UIBarButtonItem {
+        slot.target.action = action
+        if slot.host == nil, let item = slot.item, slot.image == image.name, item.image === picture { return item }
+        slot.host = nil
+        slot.title = nil
+        slot.image = image.name
+        let item = UIBarButtonItem(image: picture, style: .plain, target: slot.target, action: #selector(BarButtonTarget.fire))
+        item.accessibilityLabel = image.accessibilityLabelText ?? title
         slot.item = item
         return item
     }
@@ -215,6 +231,10 @@ final class BarItemsNode: Node {
         var enabled = true
         while let modified = view as? ModifiedViewLike, let effect = modified.modifierValue as? EffectModifier, effect.effect.onlyInteraction {
             if effect.effect.interaction == false { enabled = false }
+            view = modified.modifiedContent
+        }
+        while let modified = view as? ModifiedViewLike, let trait = modified.modifierValue as? RowTraitModifier {
+            if trait.badge != nil { _Unsupported.note("badge on a toolbar item", "a bar button of iOS 6 has no badge; the button is shown without it") }
             view = modified.modifiedContent
         }
         let item = makeBarItem(view, original, slot, env)
@@ -231,16 +251,22 @@ final class BarItemsNode: Node {
         if view is EditButton {
             if env.editMode == nil, let host = env.host { return host.editButtonItem }
             if let access = editingAccess(env) {
+                slot.style = access.get() ? .done : .bordered
                 return textItem(access.get() ? "Done" : "Edit", { access.set(!access.get()) }, slot)
             }
         }
         if let button = view as? ButtonLike, let text = button.buttonLabel as? Text, !text.content.isEmpty {
             return textItem(text.content, button.buttonAction, slot)
         }
+        if let button = view as? ButtonLike, let image = button.buttonLabel as? Image ?? (button.buttonLabel as? LabelParts)?.labelIcon as? Image,
+           let picture = image.barPicture(SymbolArtwork.bar) {
+            return imageItem(image, picture, findText(button.buttonLabel)?.content, button.buttonAction, slot)
+        }
         let host = slot.host ?? BarItemHost(rootView: original)
         if slot.host == nil {
             slot.host = host
             slot.title = nil
+            slot.image = nil
             slot.item = nil
         }
         var barEnv = env

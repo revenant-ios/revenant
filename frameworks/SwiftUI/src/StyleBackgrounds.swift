@@ -11,10 +11,34 @@ struct _EnvironmentBackground<Content: View, S: Shape>: View {
     }
 }
 
+struct _SystemBar: View, PrimitiveView {
+    typealias Body = Never
+    var body: Never { neverBody(Self.self) }
+    func makeNode(_ env: EnvironmentValues) -> Node { SystemBarNode() }
+}
+
+final class SystemBarNode: LayoutNode {
+    init() {
+        super.init(view: UIToolbar())
+        uiView.isUserInteractionEnabled = false
+    }
+    override func computeSize(_ p: ProposedSize) -> CGSize { CGSize(width: p.width ?? 320, height: p.height ?? 44) }
+}
+
+struct _StyledBackground<Content: View, S: ShapeStyle>: View {
+    let content: Content
+    let style: S
+    var body: some View {
+        guard let material = style as? Material, material.isBar else { return AnyView(content.background(Rectangle().fill(style))) }
+        let lettered = _ModifiedView(content: content, modifier: EnvironmentModifier(apply: { $0.tint = $0.tint ?? .white }, onUpdate: nil))
+        return AnyView(lettered.background(_SystemBar()))
+    }
+}
+
 extension View {
     @_disfavoredOverload
     public func background<S: ShapeStyle>(_ style: S, ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
-        background(Rectangle().fill(style))
+        _StyledBackground(content: self, style: style)
     }
     public func background(ignoresSafeAreaEdges edges: Edge.Set = .all) -> some View {
         _EnvironmentBackground(content: self, shape: Rectangle(), above: false)
