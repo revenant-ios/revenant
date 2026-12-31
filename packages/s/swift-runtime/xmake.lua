@@ -15,8 +15,8 @@ package("swift-runtime")
                   "ce2fc6ce04517d06b7abb73d1672e3ab36850a92f6ae7f814b9584d375bb85b1")
     add_resources("6.4.0", "uikit", "https://github.com/revenant-ios/swift/archive/2747f783c253cafd3ceec914a4e91c809f093e36.tar.gz",
                   "fa740dc578ff9bbcec7b592b57f0e573fb3e07a051ca5155e649be9b2e7e2952")
-    add_resources("6.4.0", "foundation", "https://github.com/revenant-ios/swift-foundation/archive/5b4cf5ce9ef0ef33779ded1d709492d7369dc4fd.tar.gz",
-                  "1129b11ed35ec498385a1a475324733941d108b737df407f5d094d48ffe21988")
+    add_resources("6.4.0", "foundation", "https://github.com/revenant-ios/swift-foundation/archive/304ce51a239ce3947a80fc406206bddfd16bac24.tar.gz",
+                  "c83173b15c9a562cc74a97747a7f6d153d85b5d59af47298bb6e27f38f1c2682")
 
     add_deps("cmake", "ninja", {kind = "binary"})
     add_deps("toolchain@swift 6.4.0", {alias = "swift", host = true, private = true, system = false})
@@ -441,10 +441,10 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
             os.mkdir(module)
             local flags = table.join({"-target", triple, "-resource-dir", resources, "-I", install, "-module-name", name, "-module-cache-path", opt and opt.module_cache or module_cache,
                                       "-parse-as-library", "-swift-version", "5", "-O", "-wmo",
-                                      "-Xfrontend", "-disable-implicit-string-processing-module-import",
                                       "-Xfrontend", "-module-load-mode", "-Xfrontend", "only-serialized",
                                       "-Xcc", "-Rmodule-build", "-Xcc", "-Rmodule-import"}, use_ld,
                                      opt and opt.extra_flags or {},
+                                     (opt and opt.string_processing) and {} or {"-Xfrontend", "-disable-implicit-string-processing-module-import"},
                                      (opt and opt.concurrency) and {} or {"-Xfrontend", "-disable-implicit-concurrency-module-import"},
                                      {"-enable-library-evolution"},
                                      runtime_flags, swift.availability(source))
@@ -623,7 +623,7 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
                 "UUID.swift"}), foundation_additions),
                           table.join(flat_flags, {"-lswiftDarwin", "-lswiftObjectiveC", "-lswiftDispatch", "-lswiftCoreFoundation", "-lswiftCoreGraphics", "-lswift_StringProcessing",
                            "-framework", "Foundation", "-framework", "CoreFoundation"}), foundation_objects,
-                          {concurrency = true, module_cache = foundation_cache,
+                          {concurrency = true, string_processing = true, module_cache = foundation_cache,
                            extra_flags = table.join({"-D", "FOUNDATION_OVERLAY", "-package-name", "swift-foundation", "-enable-experimental-feature", "Lifetimes", "-enable-experimental-feature", "AddressableTypes",
                                                      "-enable-experimental-feature", "BuiltinModule",
                                                      "-Xcc", "-ivfsoverlay", "-Xcc", lowered_headers, "-Xcc", "-I", "-Xcc", lowered_include},
