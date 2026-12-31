@@ -221,7 +221,7 @@ static CGPathRef revenant_path_from_elements(NSArray *elements)
 {
     if ((self = [super init])) {
         _kind = [coder decodeIntegerForKey:@"kind"];
-        NSArray *elements = [coder decodeObjectOfClass:[NSArray class] forKey:@"pathElements"];
+        NSArray *elements = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSNumber class], nil] forKey:@"pathElements"];
         if (elements) {
             _path = revenant_path_from_elements(elements);
         }
