@@ -386,30 +386,71 @@ if is_plat("iphoneos") and not SELECTED then
     end
     backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua"}, built)
 else
-    backports_tests("backports", {alias_protocols = "alias_protocols_test.lua", forwarders = "forwarders_test.lua", libsystem = "libsystem_test.lua",
-                                  libsystem_at = "libsystem_at_test.lua", libsystem_dispatch = "libsystem_dispatch_test.lua",
-                                  libsystem_unfair = "libsystem_unfair_test.lua", foundation_base64 = "foundation_base64_test.lua",
-                                  uti = "uti_test.lua", naturallanguage = "nl_test.lua",
-                                  naturallanguageoverlay = "natural_language_overlay_test.lua", usernotifications = "user_notifications_test.lua",
-                                  network = "network_test.lua", networkconnection = "network_connection_test.lua",
-                                  owned_results = "owned_results_test.lua", networkpath = "network_path_test.lua", networktls = "network_tls_test.lua",
-                                  networktlslistener = "network_tls_listener_test.lua", securetransport = "security_ssl_test.lua",
-                                  storekit = "storekit_test.lua", attachment = "attachment_bounds_test.lua", lowering = "lowering_test.lua",
-                                  lowered_import = "lowered_import_test.lua", sincospi_header = "sincospi_header_test.lua",
-                                  os_unfair_lock_header = "os_unfair_lock_header_test.lua", photos_picker_citations = "photos_picker_citations_test.lua",
-                                  ast_names = "ast_names_test.lua", compression = "compression_roundtrip_test.lua",
-                                  markdownparser = "markdown_parser_oracle_test.lua", constants = "constants_test.lua", iosurface = "iosurface_test.lua",
-                                  baseline_offset = "baseline_offset_oracle_test.lua", sec_access_control = "security_access_control_test.lua",
-                                  sec_shared_web = "security_shared_web_test.lua", webkitvalues = "webkit_values_test.lua",
-                                  webkitmessage = "webkit_script_message_test.lua", webkitwindow = "webkit_window_test.lua",
-                                  webkitdownload = "webkit_download_test.lua", clock = "clock_uptime_test.lua",
-                                  translationbehaviour = "translation_behaviour_test.lua", coretelephony = "coretelephony_test.lua",
-                                  typing_oracle = "uitextview_typing_oracle_test.lua",
-                                  library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
-                                  facts_folder = "facts_folder_test.lua", missing_report = "missing_report_test.lua",
-                                  constant_values = "constant_values_test.lua", data_classes = "data_classes_test.lua",
-                                  photos_adjustment = "photos_adjustment_test.lua", assetimage = "asset_image_backport_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua", networkextension_vpn = "networkextension_vpn_test.lua", spritekit_values = "spritekit_values_test.lua", spritekit_constraints = "spritekit_constraints_test.lua", secure_collections = "secure_collections_test.lua", spritekit_actions = "spritekit_actions_test.lua", spritekit_actions_more = "spritekit_actions_more_test.lua", spritekit_actions_variants = "spritekit_actions_variants_test.lua", multipeer_peer = "multipeerconnectivity_peer_test.lua",
-                                  photos_content_editing_output = "photos_content_editing_output_test.lua"})
+    backports_tests("backports", {
+        alias_protocols = "alias_protocols_test.lua",
+        assetimage = "asset_image_backport_test.lua",
+        ast_names = "ast_names_test.lua",
+        attachment = "attachment_bounds_test.lua",
+        baseline_offset = "baseline_offset_oracle_test.lua",
+        clock = "clock_uptime_test.lua",
+        compression = "compression_roundtrip_test.lua",
+        constant_values = "constant_values_test.lua",
+        constants = "constants_test.lua",
+        coretelephony = "coretelephony_test.lua",
+        data_classes = "data_classes_test.lua",
+        facts_folder = "facts_folder_test.lua",
+        forwarders = "forwarders_test.lua",
+        foundation_base64 = "foundation_base64_test.lua",
+        imageio_destination = "imageio_destination_test.lua",
+        imageio_metadata = "imageio_metadata_test.lua",
+        imageio_source = "imageio_source_test.lua",
+        iosurface = "iosurface_test.lua",
+        library_selection = "library_selection_test.lua",
+        libsystem = "libsystem_test.lua",
+        libsystem_at = "libsystem_at_test.lua",
+        libsystem_dispatch = "libsystem_dispatch_test.lua",
+        libsystem_unfair = "libsystem_unfair_test.lua",
+        lowered_import = "lowered_import_test.lua",
+        lowering = "lowering_test.lua",
+        markdownparser = "markdown_parser_oracle_test.lua",
+        missing_report = "missing_report_test.lua",
+        multipeer_peer = "multipeerconnectivity_peer_test.lua",
+        naturallanguage = "nl_test.lua",
+        naturallanguageoverlay = "natural_language_overlay_test.lua",
+        nested_project = "nested_project_test.lua",
+        network = "network_test.lua",
+        networkconnection = "network_connection_test.lua",
+        networkextension_ondemand = "networkextension_ondemand_test.lua",
+        networkextension_vpn = "networkextension_vpn_test.lua",
+        networkpath = "network_path_test.lua",
+        networktls = "network_tls_test.lua",
+        networktlslistener = "network_tls_listener_test.lua",
+        os_unfair_lock_header = "os_unfair_lock_header_test.lua",
+        owned_results = "owned_results_test.lua",
+        photos_adjustment = "photos_adjustment_test.lua",
+        photos_content_editing_output = "photos_content_editing_output_test.lua",
+        photos_picker_citations = "photos_picker_citations_test.lua",
+        sec_access_control = "security_access_control_test.lua",
+        sec_shared_web = "security_shared_web_test.lua",
+        secure_collections = "secure_collections_test.lua",
+        securetransport = "security_ssl_test.lua",
+        sincospi_header = "sincospi_header_test.lua",
+        spritekit_actions = "spritekit_actions_test.lua",
+        spritekit_actions_more = "spritekit_actions_more_test.lua",
+        spritekit_actions_variants = "spritekit_actions_variants_test.lua",
+        spritekit_constraints = "spritekit_constraints_test.lua",
+        spritekit_values = "spritekit_values_test.lua",
+        storekit = "storekit_test.lua",
+        translationbehaviour = "translation_behaviour_test.lua",
+        typing_oracle = "uitextview_typing_oracle_test.lua",
+        usernotifications = "user_notifications_test.lua",
+        uti = "uti_test.lua",
+        video_subscriber_account = "video_subscriber_account_test.lua",
+        webkitdownload = "webkit_download_test.lua",
+        webkitmessage = "webkit_script_message_test.lua",
+        webkitvalues = "webkit_values_test.lua",
+        webkitwindow = "webkit_window_test.lua"
+    })
 end
 
 -- air2es needs toolchain@llvm with its libraries, so its check is declared where `--air2es=y` builds it.
@@ -426,7 +467,7 @@ option("backports_libs", {type = "string", default = "", showmenu = true,
 
 local RUNTIME = path.absolute(path.join(os.scriptdir(), "tests", "runtime"))
 local RUNTIME_LIBS = get_config("backports_libs")
-local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports", "ContactsBackports", "CoreMLBackports", "HealthKitBackports"}
+local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports", "ContactsBackports", "CoreMLBackports", "HealthKitBackports", "VideoSubscriberAccountBackports", "WatchConnectivityBackports"}
 local RUNTIME_LINKS = table.join(RUNTIME_DIRECT, {"CoreFoundationBackports", "CoreGraphicsBackports", "GraphicsBackports"})
 
 if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
@@ -566,6 +607,9 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("caspring_animation_coding")
         add_tests("protocol_uimutabletraits")
         add_tests("trait_style_default")
+        add_tests("imageio_metadata")
+        add_tests("video_subscriber_account")
+        add_tests("watch_connectivity")
         add_tests("protocol_ck_key_value_setting")
         add_tests("secure_collections")
         on_test(function (target, opt)
