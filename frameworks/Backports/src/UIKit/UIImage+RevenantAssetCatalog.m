@@ -66,9 +66,9 @@ UIImage *RevenantAssetUIImageNamed(NSString *name, NSBundle *bundle, UITraitColl
     if (rendition.flags & RevenantAssetFlagTemplate)
         image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     RevenantAssetResizing resizing;
-    NSString *reason = nil;
-    if (!RevenantAssetResizingOf(rendition, &resizing, &reason)) {
-        RevenantAssetLogUnsupported(name, reason ?: @"a resizing description this reader cannot read");
+    NSString *resizingReason = nil;
+    if (!RevenantAssetResizingOf(rendition, &resizing, &resizingReason)) {
+        RevenantAssetLogUnsupported(name, resizingReason ?: @"a resizing description this reader cannot read");
         return image;
     }
     if (resizing.sliced) {
