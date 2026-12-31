@@ -265,6 +265,72 @@ if path.absolute(os.projectdir()) == ROOT and (get_config("component") or "") ==
 end
 
 if is_plat("iphoneos") and not SELECTED then
+    local PROBE = path.join(os.scriptdir(), "tests", "device_probe")
+    local PROBE_UIKIT = path.join(os.scriptdir(), "tests", "UIKit")
+    local PROBE_FIXTURES = {path.join(os.scriptdir(), "tests", "UIKit", "asset_catalog", "Fixture.xcassets"),
+                            path.join(os.scriptdir(), "tests", "UIKit", "asset_image", "Fixture.xcassets")}
+
+    target("AssetCatalogProbe")
+        set_kind("binary")
+        set_default(false)
+        add_rules("revenant::apple-ios")
+        add_files(path.join(PROBE, "asset_catalog_probe_main.m"), path.join(SRC, "UIKit", "RevenantAssetCatalog.m"),
+                  path.join(SRC, "UIKit", "RevenantAssetImage.m"), path.join(SRC, "UIKit", "RevenantAssetStream.m"),
+                  path.join(SRC, "UIKit", "RevenantAssetDeepmap.m"), path.join(SRC, "UIKit", "RevenantAssetColor.m"),
+                  path.join(SRC, "UIKit", "RevenantAssetLookup.m"), path.join(SRC, "UIKit", "UIImage+RevenantAssetCatalog.m"),
+                  path.join(SRC, "UIKit", "UIColor+NamedAndDisplayP311.m"), path.join(SRC, "UIKit", "RevenantColorSpace.c"),
+                  path.join(SRC, "Compression", "CompressionBuffer.c"))
+        add_includedirs(PROBE, PROBE_UIKIT, path.join(SRC, "UIKit"), path.join(SRC, "Compression"))
+        add_mflags("-fobjc-arc", "-Wno-deprecated-declarations")
+        add_defines("REVENANT_GATEWAY")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "ImageIO")
+        add_packages("lzfse", "lz4", "xz", "zlib")
+        on_config(function (target)
+            target:add("includedirs", target:autogendir())
+        end)
+        before_build(function (target)
+            local developer = os.getenv("DEVELOPER_DIR")
+            if not developer then
+                raise("AssetCatalogProbe builds its catalogues with actool: set DEVELOPER_DIR to an Xcode developer folder")
+            end
+            local stage = path.join(target:autogendir(), "probe-stage")
+            os.tryrm(stage)
+            os.mkdir(path.join(stage, "src"))
+            os.cp(PROBE_FIXTURES[1], path.join(stage, "src", "Catalog.xcassets"))
+            os.cp(PROBE_FIXTURES[2], path.join(stage, "src", "Images.xcassets"))
+            local envs = {DEVELOPER_DIR = developer}
+            local function compile(out, minimum, folders)
+                os.mkdir(out)
+                local args = table.join(folders, {"--compile", out, "--platform", "iphoneos", "--minimum-deployment-target", minimum,
+                                                   "--target-device", "iphone", "--output-partial-info-plist", path.join(out, "partial.plist")})
+                os.vrunv(path.join(developer, "usr", "bin", "actool"), args, {envs = envs})
+                return path.join(out, "Assets.car")
+            end
+            local car7 = compile(path.join(stage, "car7"), "7.0", {path.join(stage, "src", "Catalog.xcassets"), path.join(stage, "src", "Images.xcassets")})
+            local car9 = compile(path.join(stage, "car9"), "9.0", {path.join(stage, "src", "Images.xcassets")})
+            os.cp(car7, path.join(stage, "Assets.car"))
+            os.cp(car9, path.join(stage, "Assets9.car"))
+            local generator = path.join(stage, "asset_catalog_expected")
+            os.vrunv("xcrun", {"--sdk", "macosx", "clang", "-fobjc-arc", "-Wno-deprecated-declarations",
+                     "-I" .. PROBE, "-I" .. PROBE_UIKIT, path.join(PROBE, "asset_catalog_expected_main.m"),
+                     "-framework", "Foundation", "-framework", "CoreGraphics", "-o", generator}, {envs = envs})
+            local header = path.join(target:autogendir(), "asset_catalog_expected.h")
+            os.vrunv(generator, {stage, header})
+        end)
+        after_build(function (target)
+            local bundle = path.join(target:targetdir(), "AssetCatalogProbe-bundle")
+            os.tryrm(bundle)
+            os.mkdir(bundle)
+            os.cp(target:targetfile(), path.join(bundle, "AssetCatalogProbe"))
+            os.cp(path.join(PROBE, "Info.plist"), path.join(bundle, "Info.plist"))
+            local stage = path.join(target:autogendir(), "probe-stage")
+            os.cp(path.join(stage, "Assets.car"), path.join(bundle, "Assets.car"))
+            os.cp(path.join(stage, "Assets9.car"), path.join(bundle, "Assets9.car"))
+        end)
+    target_end()
+end
+
+if is_plat("iphoneos") and not SELECTED then
     target("MarkdownDumpProbe")
         set_kind("binary")
         set_default(false)
