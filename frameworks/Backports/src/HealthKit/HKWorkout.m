@@ -126,7 +126,7 @@ REVENANT_HEALTHKIT_UNCREATABLE_INIT
     if (workout) {
         workout->_duration = [coder decodeDoubleForKey:@"duration"];
         workout->_workoutActivityType = (HKWorkoutActivityType)[coder decodeIntegerForKey:@"workoutActivityType"];
-        workout->_workoutEvents = [[coder decodeObjectOfClass:[NSArray class] forKey:@"workoutEvents"] copy] ?: @[];
+        workout->_workoutEvents = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [HKWorkoutEvent class], nil] forKey:@"workoutEvents"] copy] ?: @[];
         workout->_totalEnergyBurned = [[coder decodeObjectOfClass:[HKQuantity class] forKey:@"totalEnergyBurned"] copy];
         workout->_totalDistance = [[coder decodeObjectOfClass:[HKQuantity class] forKey:@"totalDistance"] copy];
         workout->_revenantStrokeCount = [[coder decodeObjectOfClass:[HKQuantity class] forKey:@"totalSwimmingStrokeCount"] copy];

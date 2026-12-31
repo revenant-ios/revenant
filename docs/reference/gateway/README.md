@@ -73,10 +73,18 @@ An umbrella is a target with the rule `gateway.umbrella`. Its values:
 | `/private/var/revenant/lib/org.revenant.gateway/` | the additions, and in `umbrellas/` the umbrella libraries |
 | `/usr/lib/revenant/` | a link to the umbrella of each library iOS 6 has; a name here must be no longer than Apple's |
 | `/System/Library/Frameworks/<Name>.framework/`, `/usr/lib/` | a link to the umbrella of each library iOS 6 lacks, under Apple's name |
-| `/usr/lib/swift/` | a link to each library of the Swift runtime, under the name an application built for iOS 12.2 or later asks for |
+| `/private/var/revenant/lib/org.revenant.gateway/swift/` | the gateway's own copy of the Swift runtime |
+| `/usr/lib/swift/` | a link to each library of that copy, under the name an application built for iOS 12.2 or later asks for |
 | `/Library/LaunchDaemons/org.revenant.gateway.plist` | the job that keeps the program on `/private/var/mobile/Applications` |
 
-The package depends on the packages of the Swift runtime and of libc++, which `xmake deb` writes next to it.
+The package depends on the package of libc++, which `xmake deb` writes next to it.
+
+The copy of the Swift runtime names the umbrella of each library iOS 6 has, as a changed application does. The runtime's
+overlays reach additions of later releases, such as `UIContentSizeCategoryCompareToCategory`, `UIFontMetrics` and the newer URL
+resource keys; from Apple's own library these are missing, and a program that compares two content sizes does not go on. libSystem
+stays Apple's: `libswiftCore` asks it for the release, and takes parts of the Objective-C runtime that iOS 6 lacks when the answer
+is a newer one. The shared package of the runtime is not changed, because a program built with revenant uses it together with
+its own Backports libraries.
 
 `launchctl` of iOS 6 loads a job that is not Apple's only when `kern.bootargs` holds `cs_enforcement_disable=1`, which the
 jailbreak leaves there. The test boots the emulator with that argument; without it `launchctl` answers `no plist was returned`.
@@ -139,7 +147,7 @@ The two large initializers are revenant's own work; bringing them down is
 | `gateway_boot/untouched` | emulator (`--tests=device`) | the same program does not start on the firmware's own cache |
 | `gateway_boot/installed` | emulator (`--tests=device`) | with the package installed, the same program is moved into the applications folder as `installd` does it; its file is replaced and it then passes every check, on the firmware's own cache |
 | `gateway_boot/frameworks` | emulator (`--tests=device`) | with the package installed, an iOS 10 program linked to more than 60 of Apple's frameworks starts and finds a class of each, most of which iOS 6 lacks; a `CAMetalLayer` gives a drawable once it has a Metal device, and none before |
-| `gateway_boot/swift` | emulator (`--tests=device`) | with the package and those it depends on installed, a program in Swift and C++ that names its libraries as Xcode writes them starts, uses Codable, Dispatch, `UIAlertController` and `std::to_chars` for `double`, and has one Swift runtime loaded |
+| `gateway_boot/swift` | emulator (`--tests=device`) | with the package and those it depends on installed, a program in Swift and C++ that names its libraries as Xcode writes them starts, uses Codable, Dispatch, `UIAlertController`, content size comparison and `std::to_chars` for `double`, and has one Swift runtime loaded |
 | `gateway_owners/6.0`, `gateway_owners/6.1.3` | host | on the firmware: the libraries the list says iOS 6 has are there, the others are not, and the libraries names moved from are there |
 | `gateway_retarget/system_apps` | host | on the applications of iOS 6.1.3: nothing changes on their own release; on an older one only the library names and the digest of their page change; the change is undone byte for byte; `--watch` sees applications that are present, added, added again and replaced, and goes on after a damaged one; a program with revenant's own libraries is left alone, an encrypted one is refused, and a named link is followed |
 

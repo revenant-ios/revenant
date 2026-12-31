@@ -45,11 +45,11 @@
     self = [super init];
     if (self) {
         _revenantStartingToken = [[coder decodeObjectOfClass:[NSData class] forKey:@"startingToken"] copy];
-        _revenantAdditionalKeys = [[coder decodeObjectOfClass:[NSArray class] forKey:@"additionalContactKeyDescriptors"] copy];
+        _revenantAdditionalKeys = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], [RevenantContactsKeyDescriptor class], nil] forKey:@"additionalContactKeyDescriptors"] copy];
         _revenantShouldUnifyResults = [coder decodeBoolForKey:@"shouldUnifyResults"];
         _revenantMutableObjects = [coder decodeBoolForKey:@"mutableObjects"];
         _revenantIncludeGroupChanges = [coder decodeBoolForKey:@"includeGroupChanges"];
-        _revenantExcludedAuthors = [[coder decodeObjectOfClass:[NSArray class] forKey:@"excludedTransactionAuthors"] copy];
+        _revenantExcludedAuthors = [[coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"excludedTransactionAuthors"] copy];
     }
     return self;
 }
