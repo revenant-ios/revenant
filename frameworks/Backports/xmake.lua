@@ -478,6 +478,7 @@ local RUNTIME_LINKS = table.join(RUNTIME_DIRECT, {"CoreFoundationBackports", "Co
 if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
     add_requires("revenant@emulator-guest", {alias = "emulator-guest"})
     add_requires("toolchain@emulator", {alias = "emulator"})
+    add_requires("revenant@swiftshader", {alias = "swiftshader"})
 
     target("backports_runtime_app")
         set_kind("binary")
@@ -496,7 +497,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO")
         add_syslinks("objc")
     target_end()
 
@@ -566,8 +567,10 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         set_default(false)
         set_group("device")
         add_deps("backports_runtime_app", "RevenantWeakProbe", "RevenantMissingProbe", "RevenantSystemProbe", "RevenantStaleUserProbe")
-        add_packages("emulator-guest", "emulator")
+        add_packages("emulator-guest", "emulator", "swiftshader")
         add_tests("foundation_url_components")
+        add_tests("foundation_url_resource_values")
+        add_tests("accessibility_custom_actions")
         add_tests("foundation_file_handle")
         add_tests("loader_class_backport")
         add_tests("flat_class_launch")

@@ -41,24 +41,38 @@ id revenant_resource_value(NSString *path, NSString *key)
     return nil;
 }
 
+static BOOL (*revenant_resource_original)(id, SEL, id *, id, NSError **);
+
+static BOOL revenant_system_knows_resource_keys(void)
+{
+    static BOOL known;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        id value = nil;
+        @try {
+            known = revenant_resource_original([NSURL fileURLWithPath:@"/"], @selector(getResourceValue:forKey:error:), &value, @"NSURLIsSparseKey", NULL) && value;
+        } @catch (NSException *exception) {
+            known = NO;
+        }
+    });
+    return known;
+}
+
+static BOOL revenant_answers_resource_key(NSURL *URL, NSString *key)
+{
+    return URL.isFileURL && [revenant_resource_keys() containsObject:key] && !revenant_system_knows_resource_keys();
+}
+
 REVENANT_SETUP(load, revenant_install_resource_keys)
 {
-    id known = nil;
-    BOOL native = NO;
-    @try {
-        native = [[NSURL fileURLWithPath:@"/"] getResourceValue:&known forKey:@"NSURLIsSparseKey" error:NULL] && known;
-    } @catch (NSException *exception) {
-        native = NO;
-    }
-    if (native)
-        return;
     Class cls = [NSURL class];
     SEL single = @selector(getResourceValue:forKey:error:);
     Method singleMethod = class_getInstanceMethod(cls, single);
     if (singleMethod) {
         IMP original = method_getImplementation(singleMethod);
+        revenant_resource_original = (BOOL (*)(id, SEL, id *, id, NSError **))original;
         class_replaceMethod(cls, single, imp_implementationWithBlock(^BOOL(NSURL *URL, id *value, NSString *key, NSError **error) {
-            if (!URL.isFileURL || ![revenant_resource_keys() containsObject:key])
+            if (!revenant_answers_resource_key(URL, key))
                 return ((BOOL (*)(id, SEL, id *, id, NSError **))original)(URL, single, value, key, error);
             NSString *path = URL.path;
             id existing = nil;
@@ -76,7 +90,7 @@ REVENANT_SETUP(load, revenant_install_resource_keys)
         class_replaceMethod(cls, many, imp_implementationWithBlock(^NSDictionary *(NSURL *URL, NSArray *keys, NSError **error) {
             NSMutableArray *ours = [NSMutableArray array], *theirs = [NSMutableArray array];
             for (NSString *key in keys)
-                [URL.isFileURL && [revenant_resource_keys() containsObject:key] ? ours : theirs addObject:key];
+                [revenant_answers_resource_key(URL, key) ? ours : theirs addObject:key];
             if (!ours.count)
                 return ((id (*)(id, SEL, id, NSError **))original)(URL, many, keys, error);
             NSDictionary *base = ((id (*)(id, SEL, id, NSError **))original)(URL, many, theirs.count ? theirs : @[NSURLNameKey], error);
