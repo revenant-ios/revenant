@@ -29,3 +29,7 @@ empty and AVFoundation playback is not started.
   gesture is a recognizer of the view, playback without a Live Photo changes nothing, and the three badge options give
   images of the badge size. Run with `REVENANT_RUNTIME_CASES=photos_live_photo_view xmake test -P . backports_runtime/photos_live_photo_view`
   in a `--tests=device` configuration, when no other emulator runs.
+
+Status: the case is not passing yet. On the emulator its first six checks pass (the class, the stored properties, the
+gesture, and playback that does nothing). The process then faults at 0x311150d6 while the badge image draws its text,
+the same address at which the ContactsUI and Social cases fault. The cause is open; see the Social document.
