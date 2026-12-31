@@ -70,7 +70,10 @@ public final class NWConnection: @unchecked Sendable {
     public var pathUpdateHandler: ((NWPath) -> Void)?
 
     private var queue: DispatchQueue?
-    private var descriptor: Int32 = -1
+    private var socket: NWSocket?
+    private var descriptor: Int32 {
+        socket?.descriptor ?? -1
+    }
     private var readSource: DispatchSourceRead?
     private var writeSource: DispatchSourceWrite?
     private var readActive = false
@@ -81,7 +84,8 @@ public final class NWConnection: @unchecked Sendable {
     private var sends: [PendingSend] = []
     private var receives: [PendingReceive] = []
     private var inbound = Data()
-    private var acceptedDescriptor: Int32 = -1
+    private var accepted: NWSocket?
+    private var running: NWConnection?
     private var framer: NWProtocolFramer.Instance?
     private var framerImplementation: (any NWProtocolFramerImplementation)?
     private var framedInput: [(data: Data, isComplete: Bool)] = []
@@ -112,20 +116,14 @@ public final class NWConnection: @unchecked Sendable {
         self.parameters = parameters
     }
 
-    init(accepted descriptor: Int32, endpoint: NWEndpoint, using parameters: NWParameters) {
+    init(accepted socket: NWSocket, endpoint: NWEndpoint, using parameters: NWParameters) {
         self.endpoint = endpoint
         self.parameters = parameters
-        self.acceptedDescriptor = descriptor
+        self.accepted = socket
     }
 
     deinit {
         teardownSources()
-        if descriptor >= 0 {
-            Darwin.close(descriptor)
-        }
-        if acceptedDescriptor >= 0 {
-            Darwin.close(acceptedDescriptor)
-        }
     }
 
     public func start(queue: DispatchQueue) {
@@ -133,17 +131,16 @@ public final class NWConnection: @unchecked Sendable {
             return
         }
         self.queue = queue
+        running = self
         queue.async {
-            if self.acceptedDescriptor >= 0 {
-                let fd = self.acceptedDescriptor
-                self.acceptedDescriptor = -1
+            if let socket = self.accepted {
+                self.accepted = nil
                 self.setState(.preparing)
                 guard self.parameters.tlsOptions?.hasServerCredentials ?? true else {
-                    Darwin.close(fd)
                     self.fail(.posix(errno: ENOTSUP))
                     return
                 }
-                self.attach(fd, connecting: false, serverSide: true)
+                self.attach(socket, connecting: false, serverSide: true)
             } else {
                 self.open()
             }
@@ -261,29 +258,32 @@ public final class NWConnection: @unchecked Sendable {
         var lastError: Int32 = EHOSTUNREACH
         var entry: UnsafeMutablePointer<addrinfo>? = list
         while let candidate = entry {
-            let fd = socket(candidate.pointee.ai_family, candidate.pointee.ai_socktype, candidate.pointee.ai_protocol)
+            let fd = Darwin.socket(candidate.pointee.ai_family, candidate.pointee.ai_socktype, candidate.pointee.ai_protocol)
             if fd < 0 {
                 lastError = errno
             } else {
+                let socket = NWSocket(fd)
                 _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK)
                 if connect(fd, candidate.pointee.ai_addr, candidate.pointee.ai_addrlen) == 0 {
-                    attach(fd, connecting: false)
+                    attach(socket, connecting: false)
                     return
                 }
                 if errno == EINPROGRESS {
-                    attach(fd, connecting: true)
+                    attach(socket, connecting: true)
                     return
                 }
                 lastError = errno
-                Darwin.close(fd)
             }
             entry = candidate.pointee.ai_next
         }
         fail(.posix(errno: lastError))
     }
 
-    private func attach(_ fd: Int32, connecting: Bool, serverSide: Bool = false) {
-        descriptor = fd
+    private func attach(_ socket: NWSocket, connecting: Bool, serverSide: Bool = false) {
+        let fd = socket.descriptor
+        self.socket = socket
+        var noSignal: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
         if parameters.transport == .tcp {
             parameters.tcpOptions?.apply(to: fd)
         }
@@ -306,9 +306,15 @@ public final class NWConnection: @unchecked Sendable {
         read.setEventHandler { [weak self] in
             self?.handleReadable()
         }
+        read.setCancelHandler {
+            withExtendedLifetime(socket) {}
+        }
         let write = DispatchSource.makeWriteSource(fileDescriptor: fd, queue: queue)
         write.setEventHandler { [weak self] in
             self?.handleWritable()
+        }
+        write.setCancelHandler {
+            withExtendedLifetime(socket) {}
         }
         readSource = read
         writeSource = write
@@ -433,7 +439,6 @@ public final class NWConnection: @unchecked Sendable {
 
     private func flushSends() {
         guard state == .ready, descriptor >= 0 else {
-            setWriteActive(false)
             return
         }
         while var pending = sends.first {
@@ -600,15 +605,13 @@ public final class NWConnection: @unchecked Sendable {
         tls?.close()
         tls = nil
         teardownSources()
-        if descriptor >= 0 {
-            Darwin.close(descriptor)
-            descriptor = -1
-        }
+        socket = nil
         connecting = false
         if case .waiting = next {
             setState(next)
             return
         }
+        running = nil
         endOfStream = true
         currentPath = nil
         let pending = receives

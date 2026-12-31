@@ -11,7 +11,10 @@ let wait: DispatchTimeInterval = .seconds(60)
 func loadIdentity() -> SecIdentity {
     let data = Data(identityBytes)
     var items: CFArray?
-    let options: [String: Any] = [kSecImportExportPassphrase as String: "revenant", "toMemoryOnly": true]
+    var options: [String: Any] = [kSecImportExportPassphrase as String: "revenant"]
+    #if os(macOS)
+    options[kSecImportToMemoryOnly as String] = true
+    #endif
     let status = SecPKCS12Import(data as CFData, options as CFDictionary, &items)
     precondition(status == errSecSuccess, "the test identity does not import")
     let entry = (items! as NSArray)[0] as! [String: Any]
@@ -151,7 +154,14 @@ let strictListener = try! NWListener(using: strictServerParameters(identity), on
 strictListener.newConnectionHandler = { connection in
     connection.start(queue: queue)
 }
+let strictReady = DispatchSemaphore(value: 0)
+strictListener.stateUpdateHandler = { state in
+    if case .ready = state {
+        strictReady.signal()
+    }
+}
 strictListener.start(queue: queue)
+_ = strictReady.wait(timeout: .now() + wait)
 let strictClient = NWConnection(host: "127.0.0.1", port: strictListener.port!, using: clientParameters())
 let strictReceived = DispatchSemaphore(value: 0)
 var strictText = "none"

@@ -1,3 +1,7 @@
+if (get_config("component") or "") ~= "" then
+    return
+end
+
 local SOURCES = path.join(os.scriptdir(), "src")
 local WARNINGS = {"-Wall", "-Wextra", "-Werror"}
 local LIBRARIES = {"System", "objc", "CoreFoundation", "Foundation", "UIKit"}
@@ -52,7 +56,7 @@ host_program("retarget-host", {"src/retarget.c", "src/watch.c", "src/support.c"}
     add_frameworks("CoreFoundation")
 target_end()
 
-if is_plat("iphoneos") and get_config("tests") == "device" and (get_config("component") or "") == "" then
+if is_plat("iphoneos") and get_config("tests") == "device" then
     add_requires("revenant@emulator-guest", {alias = "emulator-guest"})
     add_requires("toolchain@emulator", {alias = "emulator"})
 
