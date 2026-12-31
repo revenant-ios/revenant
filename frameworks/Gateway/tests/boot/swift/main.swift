@@ -33,6 +33,9 @@ check("alert controller", alert.title == "t" && alert.actions.count == 1)
 check("the added class is the gateway's", image(of: UIAlertController.self) == "/private/var/revenant/lib/org.revenant.gateway/libUIKitGateway.dylib")
 check("the old class is the system's", image(of: UIView.self) == "/System/Library/Frameworks/UIKit.framework/UIKit")
 
+check("content sizes compare", UIContentSizeCategory.small < .large && !(UIContentSizeCategory.extraLarge <= .medium))
+check("an accessibility size", UIContentSizeCategory.accessibilityLarge.isAccessibilityCategory && !UIContentSizeCategory.large.isAccessibilityCategory)
+
 let queue = DispatchQueue(label: "probe")
 check("a queue answers", queue.sync { [3, 1, 2].sorted() } == [1, 2, 3])
 

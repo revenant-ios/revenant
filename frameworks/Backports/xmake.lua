@@ -207,7 +207,7 @@ if not is_plat("iphoneos") and is_arch("arm64", "x86_64") then
     add_requires("revenant@tessdata", {alias = "tessdata", configs = {languages = "all"}})
 end
 
-local HOST_LIBRARIES = {"boringssl", "lzfse", "lz4", "xz"}
+local HOST_LIBRARIES = {"boringssl", "lzfse", "lz4", "xz", "box2d"}
 
 if not is_plat("iphoneos") then
     add_requires("toolchain@iphoneos-sdk 26.2", {alias = "iphoneos-sdk", system = false})
@@ -265,6 +265,74 @@ if path.absolute(os.projectdir()) == ROOT and (get_config("component") or "") ==
 end
 
 if is_plat("iphoneos") and not SELECTED then
+    local PROBE = path.join(os.scriptdir(), "tests", "device_probe")
+    local PROBE_UIKIT = path.join(os.scriptdir(), "tests", "UIKit")
+    local PROBE_FIXTURES = {path.join(os.scriptdir(), "tests", "UIKit", "asset_catalog", "Fixture.xcassets"),
+                            path.join(os.scriptdir(), "tests", "UIKit", "asset_image", "Fixture.xcassets")}
+
+    target("AssetCatalogProbe")
+        set_kind("binary")
+        set_default(false)
+        add_rules("revenant::apple-ios")
+        add_files(path.join(PROBE, "asset_catalog_probe_main.m"), path.join(SRC, "UIKit", "RevenantAssetCatalog.m"),
+                  path.join(SRC, "UIKit", "RevenantAssetImage.m"), path.join(SRC, "UIKit", "RevenantAssetStream.m"),
+                  path.join(SRC, "UIKit", "RevenantAssetDeepmap.m"), path.join(SRC, "UIKit", "RevenantAssetColor.m"),
+                  path.join(SRC, "UIKit", "RevenantAssetLookup.m"), path.join(SRC, "UIKit", "UIImage+RevenantAssetCatalog.m"),
+                  path.join(SRC, "UIKit", "UIColor+NamedAndDisplayP311.m"), path.join(SRC, "UIKit", "RevenantColorSpace.c"),
+                  path.join(SRC, "Compression", "CompressionBuffer.c"))
+        add_includedirs(PROBE, PROBE_UIKIT, path.join(SRC, "UIKit"), path.join(SRC, "Compression"))
+        add_mflags("-fobjc-arc", "-Wno-deprecated-declarations")
+        add_defines("REVENANT_GATEWAY")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "ImageIO")
+        add_packages("lzfse", "lz4", "xz", "zlib")
+        on_config(function (target)
+            target:add("includedirs", target:autogendir())
+        end)
+        before_build(function (target)
+            local developer = os.getenv("DEVELOPER_DIR")
+            if not developer then
+                raise("AssetCatalogProbe builds its catalogues with actool: set DEVELOPER_DIR to an Xcode developer folder")
+            end
+            local stage = path.join(target:autogendir(), "probe-stage")
+            os.tryrm(stage)
+            os.mkdir(path.join(stage, "src"))
+            os.cp(PROBE_FIXTURES[1], path.join(stage, "src", "Catalog.xcassets"))
+            os.cp(PROBE_FIXTURES[2], path.join(stage, "src", "Images.xcassets"))
+            local envs = {DEVELOPER_DIR = developer}
+            local function compile(out, minimum, folders)
+                os.mkdir(out)
+                local args = table.join(folders, {"--compile", out, "--platform", "iphoneos", "--minimum-deployment-target", minimum,
+                                                   "--target-device", "iphone", "--output-partial-info-plist", path.join(out, "partial.plist")})
+                os.vrunv(path.join(developer, "usr", "bin", "actool"), args, {envs = envs})
+                return path.join(out, "Assets.car")
+            end
+            local car7 = compile(path.join(stage, "car7"), "7.0", {path.join(stage, "src", "Catalog.xcassets"), path.join(stage, "src", "Images.xcassets")})
+            local car9 = compile(path.join(stage, "car9"), "9.0", {path.join(stage, "src", "Images.xcassets")})
+            os.cp(car7, path.join(stage, "Assets.car"))
+            os.cp(path.join(stage, "car7", "*.jpg"), stage)
+            os.cp(car9, path.join(stage, "Assets9.car"))
+            local generator = path.join(stage, "asset_catalog_expected")
+            os.vrunv("xcrun", {"--sdk", "macosx", "clang", "-fobjc-arc", "-Wno-deprecated-declarations",
+                     "-I" .. PROBE, "-I" .. PROBE_UIKIT, path.join(PROBE, "asset_catalog_expected_main.m"),
+                     "-framework", "Foundation", "-framework", "CoreGraphics", "-o", generator}, {envs = envs})
+            local header = path.join(target:autogendir(), "asset_catalog_expected.h")
+            os.vrunv(generator, {stage, header})
+        end)
+        after_build(function (target)
+            local bundle = path.join(target:targetdir(), "AssetCatalogProbe-bundle")
+            os.tryrm(bundle)
+            os.mkdir(bundle)
+            os.cp(target:targetfile(), path.join(bundle, "AssetCatalogProbe"))
+            os.cp(path.join(PROBE, "Info.plist"), path.join(bundle, "Info.plist"))
+            local stage = path.join(target:autogendir(), "probe-stage")
+            os.cp(path.join(stage, "Assets.car"), path.join(bundle, "Assets.car"))
+            os.cp(path.join(stage, "Assets9.car"), path.join(bundle, "Assets9.car"))
+            os.cp(path.join(stage, "*.jpg"), bundle)
+        end)
+    target_end()
+end
+
+if is_plat("iphoneos") and not SELECTED then
     target("MarkdownDumpProbe")
         set_kind("binary")
         set_default(false)
@@ -299,6 +367,16 @@ if is_plat("iphoneos") and not SELECTED then
         set_values("app.plist-file", "tests/SpriteKit/actions-benchmark-Info.plist")
     target_end()
 
+    target("SpriteKitPhysicsBenchmark")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/physics_benchmark.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/SpriteKit/physics-benchmark-Info.plist")
+    target_end()
+
     target("SpriteKitConstraintsDisplayLink")
         add_rules("revenant::app")
         set_default(false)
@@ -318,30 +396,73 @@ if is_plat("iphoneos") and not SELECTED then
     end
     backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua"}, built)
 else
-    backports_tests("backports", {alias_protocols = "alias_protocols_test.lua", forwarders = "forwarders_test.lua", libsystem = "libsystem_test.lua",
-                                  libsystem_at = "libsystem_at_test.lua", libsystem_dispatch = "libsystem_dispatch_test.lua",
-                                  libsystem_unfair = "libsystem_unfair_test.lua", foundation_base64 = "foundation_base64_test.lua", foundation_url_resource_values = "foundation_url_resource_values_test.lua",
-                                  uti = "uti_test.lua", naturallanguage = "nl_test.lua",
-                                  naturallanguageoverlay = "natural_language_overlay_test.lua", usernotifications = "user_notifications_test.lua",
-                                  network = "network_test.lua", networkconnection = "network_connection_test.lua",
-                                  owned_results = "owned_results_test.lua", networkpath = "network_path_test.lua", networktls = "network_tls_test.lua",
-                                  networktlslistener = "network_tls_listener_test.lua", securetransport = "security_ssl_test.lua",
-                                  storekit = "storekit_test.lua", attachment = "attachment_bounds_test.lua", lowering = "lowering_test.lua",
-                                  lowered_import = "lowered_import_test.lua", sincospi_header = "sincospi_header_test.lua",
-                                  os_unfair_lock_header = "os_unfair_lock_header_test.lua", photos_picker_citations = "photos_picker_citations_test.lua",
-                                  ast_names = "ast_names_test.lua", compression = "compression_roundtrip_test.lua",
-                                  markdownparser = "markdown_parser_oracle_test.lua", constants = "constants_test.lua", iosurface = "iosurface_test.lua",
-                                  baseline_offset = "baseline_offset_oracle_test.lua", sec_access_control = "security_access_control_test.lua",
-                                  sec_shared_web = "security_shared_web_test.lua", webkitvalues = "webkit_values_test.lua",
-                                  webkitmessage = "webkit_script_message_test.lua", webkitwindow = "webkit_window_test.lua",
-                                  webkitdownload = "webkit_download_test.lua", clock = "clock_uptime_test.lua",
-                                  translationbehaviour = "translation_behaviour_test.lua", coretelephony = "coretelephony_test.lua",
-                                  typing_oracle = "uitextview_typing_oracle_test.lua",
-                                  library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
-                                  facts_folder = "facts_folder_test.lua", missing_report = "missing_report_test.lua",
-                                  constant_values = "constant_values_test.lua", data_classes = "data_classes_test.lua",
-                                  photos_adjustment = "photos_adjustment_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua", networkextension_vpn = "networkextension_vpn_test.lua", spritekit_values = "spritekit_values_test.lua", spritekit_constraints = "spritekit_constraints_test.lua", secure_collections = "secure_collections_test.lua", spritekit_actions = "spritekit_actions_test.lua", spritekit_actions_more = "spritekit_actions_more_test.lua", spritekit_actions_variants = "spritekit_actions_variants_test.lua", multipeer_peer = "multipeerconnectivity_peer_test.lua",
-                                  photos_content_editing_output = "photos_content_editing_output_test.lua"})
+    backports_tests("backports", {
+        alias_protocols = "alias_protocols_test.lua",
+        assetimage = "asset_image_backport_test.lua",
+        ast_names = "ast_names_test.lua",
+        attachment = "attachment_bounds_test.lua",
+        baseline_offset = "baseline_offset_oracle_test.lua",
+        clock = "clock_uptime_test.lua",
+        compression = "compression_roundtrip_test.lua",
+        constant_values = "constant_values_test.lua",
+        constants = "constants_test.lua",
+        coretelephony = "coretelephony_test.lua",
+        data_classes = "data_classes_test.lua",
+        facts_folder = "facts_folder_test.lua",
+        forwarders = "forwarders_test.lua",
+        foundation_base64 = "foundation_base64_test.lua",
+        foundation_url_resource_values = "foundation_url_resource_values_test.lua",
+        imageio_destination = "imageio_destination_test.lua",
+        imageio_metadata = "imageio_metadata_test.lua",
+        imageio_source = "imageio_source_test.lua",
+        iosurface = "iosurface_test.lua",
+        library_selection = "library_selection_test.lua",
+        libsystem = "libsystem_test.lua",
+        libsystem_at = "libsystem_at_test.lua",
+        libsystem_dispatch = "libsystem_dispatch_test.lua",
+        libsystem_unfair = "libsystem_unfair_test.lua",
+        lowered_import = "lowered_import_test.lua",
+        lowering = "lowering_test.lua",
+        markdownparser = "markdown_parser_oracle_test.lua",
+        missing_report = "missing_report_test.lua",
+        multipeer_peer = "multipeerconnectivity_peer_test.lua",
+        naturallanguage = "nl_test.lua",
+        naturallanguageoverlay = "natural_language_overlay_test.lua",
+        nested_project = "nested_project_test.lua",
+        network = "network_test.lua",
+        networkconnection = "network_connection_test.lua",
+        networkextension_ondemand = "networkextension_ondemand_test.lua",
+        networkextension_vpn = "networkextension_vpn_test.lua",
+        networkpath = "network_path_test.lua",
+        networktls = "network_tls_test.lua",
+        networktlslistener = "network_tls_listener_test.lua",
+        os_unfair_lock_header = "os_unfair_lock_header_test.lua",
+        owned_results = "owned_results_test.lua",
+        photos_adjustment = "photos_adjustment_test.lua",
+        photos_content_editing_output = "photos_content_editing_output_test.lua",
+        photos_picker_citations = "photos_picker_citations_test.lua",
+        sec_access_control = "security_access_control_test.lua",
+        sec_shared_web = "security_shared_web_test.lua",
+        secure_collections = "secure_collections_test.lua",
+        securetransport = "security_ssl_test.lua",
+        sincospi_header = "sincospi_header_test.lua",
+        spritekit_actions = "spritekit_actions_test.lua",
+        spritekit_actions_more = "spritekit_actions_more_test.lua",
+        spritekit_actions_variants = "spritekit_actions_variants_test.lua",
+        spritekit_constraints = "spritekit_constraints_test.lua",
+        spritekit_physics = "spritekit_physics_test.lua",
+        spritekit_values = "spritekit_values_test.lua",
+        storekit = "storekit_test.lua",
+        translationbehaviour = "translation_behaviour_test.lua",
+        typing_oracle = "uitextview_typing_oracle_test.lua",
+        usernotifications = "user_notifications_test.lua",
+        uti = "uti_test.lua",
+        video_subscriber_account = "video_subscriber_account_test.lua",
+        webkitdownload = "webkit_download_test.lua",
+        webkitmessage = "webkit_script_message_test.lua",
+        webkitvalues = "webkit_values_test.lua",
+        webkitwindow = "webkit_window_test.lua"
+    })
 end
 
 -- air2es needs toolchain@llvm with its libraries, so its check is declared where `--air2es=y` builds it.
@@ -358,7 +479,7 @@ option("backports_libs", {type = "string", default = "", showmenu = true,
 
 local RUNTIME = path.absolute(path.join(os.scriptdir(), "tests", "runtime"))
 local RUNTIME_LIBS = get_config("backports_libs")
-local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports", "ContactsBackports", "CoreMLBackports", "HealthKitBackports"}
+local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports", "ContactsBackports", "CoreMLBackports", "HealthKitBackports", "VideoSubscriberAccountBackports", "WatchConnectivityBackports"}
 local RUNTIME_LINKS = table.join(RUNTIME_DIRECT, {"CoreFoundationBackports", "CoreGraphicsBackports", "GraphicsBackports"})
 
 if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
@@ -499,6 +620,9 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("caspring_animation_coding")
         add_tests("protocol_uimutabletraits")
         add_tests("trait_style_default")
+        add_tests("imageio_metadata")
+        add_tests("video_subscriber_account")
+        add_tests("watch_connectivity")
         add_tests("protocol_ck_key_value_setting")
         add_tests("secure_collections")
         on_test(function (target, opt)
@@ -741,5 +865,7 @@ if not is_plat("iphoneos") then
     host_tests("PDFKit", {writer = {"RevenantPDFObjects.m", "RevenantPDFImage.m", "RevenantPDFCopy.m"}}, nil, {"Foundation", "CoreGraphics", "ImageIO", "CoreText", "PDFKit", "AppKit"}, {syslinks = {"z"}})
     host_tests("VisionKit", {scan = {"RevenantDocumentScan.m", "RevenantDocumentLive.c", "RevenantDocumentWarp.c", "../Vision/VNRectangleDetector.c"}}, nil, {"Foundation", "CoreGraphics", "ImageIO"})
     host_tests("UIKit", {tightening = {"RevenantTightening.m"}, corner_path = {"RevenantCornerPath.c"}, label_background = {"RevenantLabelBackground.m"}, popover_arrow = {"RevenantPopoverArrow.c"}}, nil, {"Foundation", "CoreGraphics"})
+    host_tests("UIKit", {asset_catalog = {"RevenantAssetCatalog.m"}}, nil, {"Foundation"}, {arguments = function (target, tests) return {path.join(target:autogendir(), "asset_catalog"), path.join(tests, "asset_catalog")} end})
+    host_tests("UIKit", {asset_color = {"RevenantAssetColor.m", "RevenantAssetCatalog.m", "RevenantColorSpace.c"}}, nil, {"Foundation", "CoreGraphics"}, {arguments = function (target, tests) return {path.join(target:autogendir(), "asset_color"), path.join(tests, "asset_catalog")} end})
     host_tests("AuthenticationServices", {authorization = {"ASAuthorizationController.m", "ASAuthorizationPlatformPublicKeyCredentialProvider.m", "ASAuthorizationPlatformPublicKeyCredentialRequests.m", "ASAuthorizationRequest.m", "ASConstants13_0.m", "RevenantASAppleIDButtonMetrics.m"}}, nil, {"Foundation", "AuthenticationServices", "AppKit"}, {defines = {"REVENANT_HOST_BUILD"}})
 end

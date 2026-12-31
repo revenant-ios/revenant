@@ -95,7 +95,7 @@ function main()
     end
     assert(count(report, "unbuilt actions done") == 1, "the unbuilt actions did not run to the end:\n" .. report)
     assert(count(report, "playSoundFileNamed") == 1, "playSoundFileNamed must report itself exactly once, the output was:\n" .. report)
-    assert(count(report, "applyImpulse") == 1, "applyImpulse must report itself exactly once, the output was:\n" .. report)
+    assert(count(report, "changeChargeTo") == 1, "changeChargeTo must report itself exactly once, the output was:\n" .. report)
 
     os.tryrm(work)
     print(string.format("SPRITEKIT_ACTIONS_MORE_TEST passed (%d lines agree with the SpriteKit framework)", #oracle))
