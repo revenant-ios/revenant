@@ -262,6 +262,16 @@ BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained S
             accumulated.origin.x, accumulated.origin.y, accumulated.size.width, accumulated.size.height];
 }
 
+static void revenant_register_fields(SKNode *node)
+{
+    if ([node isKindOfClass:[SKFieldNode class]]) {
+        RevenantSKRegisterField((SKFieldNode *)node);
+    }
+    for (SKNode *child in node.children) {
+        revenant_register_fields(child);
+    }
+}
+
 - (void)insertChild:(SKNode *)node atIndex:(NSUInteger)index
 {
     if (node == nil) {
@@ -277,6 +287,7 @@ BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained S
         }
     }
     [_children insertObject:node atIndex:index];
+    revenant_register_fields(node);
     node->_parent = self;
 }
 

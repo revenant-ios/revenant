@@ -95,6 +95,22 @@ static CGPoint RevenantPointOfValue(NSValue *value)
     return point;
 }
 
+static NSMutableArray *revenant_pending_fields(void)
+{
+    static NSMutableArray *pending = nil;
+    if (!pending) {
+        pending = [[NSMutableArray alloc] init];
+    }
+    return pending;
+}
+
+void RevenantSKRegisterField(SKFieldNode *field)
+{
+    if (![revenant_pending_fields() containsObject:field]) {
+        [revenant_pending_fields() addObject:field];
+    }
+}
+
 static NSMutableArray *revenant_pending_bodies(void)
 {
     static NSMutableArray *pending = nil;
@@ -301,6 +317,9 @@ public:
 - (void)revenantJointChanged:(SKPhysicsJoint *)joint;
 - (void)revenantBodyDetached:(SKPhysicsBody *)body;
 - (void)revenantStepWithScene:(SKScene *)scene;
+- (void)revenantUpdateFieldsWithScene:(SKScene *)scene;
+- (void)revenantApplyFieldsToRecords;
+- (CGVector)revenantSampleFieldsAt:(CGPoint)point;
 - (void)revenantResolveRayFrom:(CGPoint)start to:(CGPoint)end collector:(RevenantRayCollector *)collector;
 - (void)revenantQueueForce:(RevenantRecord *)record;
 - (SKPhysicsBody *)revenantRootBodyOf:(b2Fixture *)fixture;
@@ -342,6 +361,7 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
 @implementation SKPhysicsWorld {
     RevenantWorldState *_state;
     NSMutableArray *_joints;
+    NSMutableArray *_fields;
     __weak id<SKPhysicsContactDelegate> _contactDelegate;
     CGVector _gravity;
     CGFloat _speed;
@@ -357,6 +377,7 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
         _substepRemainder = 0;
         _state = new RevenantWorldState(b2Vec2(0, -9.8f));
         _joints = [[NSMutableArray alloc] init];
+        _fields = [[NSMutableArray alloc] init];
     }
     return self;
 }
@@ -526,6 +547,91 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
     _state->forced.push_back(record);
 }
 
+- (void)revenantUpdateFieldsWithScene:(SKScene *)scene
+{
+    NSMutableArray *pending = revenant_pending_fields();
+    for (NSUInteger index = 0; index < pending.count;) {
+        SKFieldNode *field = pending[index];
+        if (RevenantSKNodeScene((SKNode *)field) == scene) {
+            if (![_fields containsObject:field]) {
+                [_fields addObject:field];
+            }
+            [pending removeObjectAtIndex:index];
+        } else {
+            index++;
+        }
+    }
+    for (NSUInteger index = 0; index < _fields.count;) {
+        SKFieldNode *field = _fields[index];
+        if (RevenantSKNodeScene((SKNode *)field) != scene) {
+            [_fields removeObjectAtIndex:index];
+        } else {
+            index++;
+        }
+    }
+}
+
+- (CGVector)revenantSampleFieldsAt:(CGPoint)point
+{
+    BOOL exclusive = NO;
+    for (SKFieldNode *field in _fields) {
+        if (RevenantSKFieldReaches(field, point) && RevenantSKFieldIsExclusive(field)) {
+            exclusive = YES;
+            break;
+        }
+    }
+    CGVector sum = CGVectorMake(0, 0);
+    for (SKFieldNode *field in _fields) {
+        if (!RevenantSKFieldReaches(field, point) || (exclusive && !RevenantSKFieldIsExclusive(field))) {
+            continue;
+        }
+        CGVector sample = RevenantSKFieldSample(field, point);
+        sum.dx += sample.dx;
+        sum.dy += sample.dy;
+    }
+    return sum;
+}
+
+- (void)revenantApplyFieldsToRecords
+{
+    if (_fields.count == 0) {
+        return;
+    }
+    for (RevenantRecord *record : _state->records) {
+        b2Body *b2body = record->b2body;
+        if (!b2body || b2body->GetType() != b2_dynamicBody) {
+            continue;
+        }
+        __unsafe_unretained SKPhysicsBody *body = record->body;
+        CGPoint position = RevenantPoints(b2body->GetPosition());
+        uint32_t mask = body.fieldBitMask;
+        CGFloat mass = body.mass;
+        CGFloat charge = body.charge;
+        b2Vec2 metres = b2body->GetLinearVelocity();
+        CGPoint pointsPerSecond = RevenantPoints(metres);
+        CGVector velocity = CGVectorMake(pointsPerSecond.x, pointsPerSecond.y);
+        BOOL exclusive = NO;
+        for (SKFieldNode *field in _fields) {
+            if (RevenantSKFieldActsOn(field, position, mask) && RevenantSKFieldIsExclusive(field)) {
+                exclusive = YES;
+                break;
+            }
+        }
+        CGVector total = CGVectorMake(0, 0);
+        for (SKFieldNode *field in _fields) {
+            if (!RevenantSKFieldActsOn(field, position, mask) || (exclusive && !RevenantSKFieldIsExclusive(field))) {
+                continue;
+            }
+            CGVector force = RevenantSKFieldForce(field, position, velocity, mass, charge, REVENANT_SK_SUBSTEP);
+            total.dx += force.dx;
+            total.dy += force.dy;
+        }
+        if (total.dx != 0 || total.dy != 0) {
+            b2body->ApplyForce(RevenantMetres(CGPointMake(total.dx, total.dy)), b2body->GetWorldCenter());
+        }
+    }
+}
+
 - (void)revenantStepWithScene:(SKScene *)scene
 {
     NSMutableArray *pending = revenant_pending_bodies();
@@ -544,6 +650,7 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
         }
     }
 
+    [self revenantUpdateFieldsWithScene:scene];
     if (_state->records.empty()) {
         return;
     }
@@ -596,6 +703,7 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
                 }
             }
         }
+        [self revenantApplyFieldsToRecords];
         _state->world->Step(REVENANT_SK_SUBSTEP, REVENANT_SK_VELOCITY_ITERATIONS, REVENANT_SK_POSITION_ITERATIONS);
     }
     for (RevenantRecord *record : _state->forced) {
@@ -755,6 +863,11 @@ static void revenant_dispatch_contacts(RevenantWorldState *state, id<SKPhysicsCo
 }
 
 @end
+
+CGVector RevenantSKSampleFields(SKPhysicsWorld *world, CGPoint point)
+{
+    return [world revenantSampleFieldsAt:point];
+}
 
 @implementation SKPhysicsContact {
     SKPhysicsBody *_bodyA;
@@ -1920,7 +2033,7 @@ void RevenantSKStepPhysics(SKScene *scene)
 {
     SKPhysicsWorld *world = objc_getAssociatedObject(scene, @selector(physicsWorld));
     if (!world) {
-        if (revenant_pending_bodies().count == 0) {
+        if (revenant_pending_bodies().count == 0 && revenant_pending_fields().count == 0) {
             return;
         }
         world = RevenantSKPhysicsWorldOf(scene);

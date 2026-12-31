@@ -4,6 +4,7 @@
 #define SKPhysicsWorld RevenantSKPhysicsWorld
 #define SKPhysicsContact RevenantSKPhysicsContact
 #define SKPhysicsJointPin RevenantSKPhysicsJointPin
+#define SKFieldNode RevenantSKFieldNode
 #define SKPhysicsJointSpring RevenantSKPhysicsJointSpring
 #define SKPhysicsJointFixed RevenantSKPhysicsJointFixed
 #define SKPhysicsJointSliding RevenantSKPhysicsJointSliding
@@ -533,6 +534,130 @@ static void textureBodies(void)
     }
 }
 
+static void addField(SKScene *scene, SKFieldNode *field)
+{
+    [scene addChild:field];
+#if defined(REVENANT_HOST_BUILD)
+    RevenantSKRegisterField(field);
+#endif
+}
+
+static void sampleField(const char *label, SKFieldNode *field)
+{
+    SKScene *scene = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    addField(scene, field);
+    SKRenderer *renderer = rendererFor(scene);
+    tick(scene, renderer, 0);
+    printf("%s:", label);
+    CGPoint points[] = {CGPointMake(250, 200), CGPointMake(200, 300), CGPointMake(50, 50)};
+    for (int index = 0; index < 3; index++) {
+        vector_float3 sample = [worldOf(scene) sampleFieldsAt:(vector_float3){(float)points[index].x, (float)points[index].y, 0}];
+        printf(" %.4f %.4f", sample.x + 0, sample.y + 0);
+    }
+    printf("\n");
+}
+
+static void fieldSamples(void)
+{
+    sampleField("field sample radial default", [SKFieldNode radialGravityField]);
+    SKFieldNode *radialZero = [SKFieldNode radialGravityField];
+    radialZero.falloff = 0;
+    radialZero.strength = 2;
+    sampleField("field sample radial falloff 0 strength 2", radialZero);
+    SKFieldNode *linear = [SKFieldNode linearGravityFieldWithVector:(vector_float3){0, -2, 0}];
+    linear.strength = 3;
+    linear.falloff = 2;
+    sampleField("field sample linear (0,-2) s3 falloff 2", linear);
+    sampleField("field sample spring default", [SKFieldNode springField]);
+    SKFieldNode *spring2 = [SKFieldNode springField];
+    spring2.falloff = 2;
+    sampleField("field sample spring falloff 2", spring2);
+    sampleField("field sample electric default", [SKFieldNode electricField]);
+    SKFieldNode *vortex = [SKFieldNode vortexField];
+    vortex.falloff = 1;
+    sampleField("field sample vortex falloff 1", vortex);
+    SKFieldNode *minimum = [SKFieldNode radialGravityField];
+    minimum.minimumRadius = 100;
+    sampleField("field sample radial minimumRadius 100", minimum);
+    SKFieldNode *disabled = [SKFieldNode radialGravityField];
+    disabled.enabled = NO;
+    sampleField("field sample disabled", disabled);
+    SKFieldNode *custom = [SKFieldNode customFieldWithEvaluationBlock:^vector_float3(vector_float3 p, vector_float3 v, float m, float c, NSTimeInterval dt) {
+        return (vector_float3){1, 2, 0};
+    }];
+    sampleField("field sample custom (1,2)", custom);
+}
+
+static void fieldBodyRun(const char *label, SKScene *scene, SKPhysicsBody *body, CGPoint at, int ticks)
+{
+    SKNode *node = nodeAt(scene, at, body);
+    SKRenderer *renderer = rendererFor(scene);
+    for (int index = 0; index <= ticks; index++) {
+        tick(scene, renderer, index);
+    }
+    printf("%s: position %.4f %.4f velocity %.4f %.4f\n", label, node.position.x, node.position.y, bodyOf(node).velocity.dx, bodyOf(node).velocity.dy);
+}
+
+static void fieldBodies(void)
+{
+    SKScene *radial = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(radial).gravity = CGVectorMake(0, 0);
+    addField(radial, [SKFieldNode radialGravityField]);
+    SKPhysicsBody *plain = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    plain.linearDamping = 0;
+    fieldBodyRun("field body radial, default mass", radial, plain, CGPointMake(250, 200), 3);
+
+    SKScene *electric = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(electric).gravity = CGVectorMake(0, 0);
+    addField(electric, [SKFieldNode electricField]);
+    SKPhysicsBody *charged = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    charged.linearDamping = 0;
+    charged.charge = 1;
+    fieldBodyRun("field body electric charge 1", electric, charged, CGPointMake(250, 200), 3);
+
+    SKScene *uncharged = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(uncharged).gravity = CGVectorMake(0, 0);
+    addField(uncharged, [SKFieldNode electricField]);
+    SKPhysicsBody *neutral = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    neutral.linearDamping = 0;
+    fieldBodyRun("field body electric charge 0", uncharged, neutral, CGPointMake(250, 200), 3);
+
+    SKScene *masked = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(masked).gravity = CGVectorMake(0, 0);
+    SKFieldNode *maskField = [SKFieldNode radialGravityField];
+    maskField.categoryBitMask = 4;
+    addField(masked, maskField);
+    SKPhysicsBody *matching = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    matching.linearDamping = 0;
+    matching.fieldBitMask = 4;
+    fieldBodyRun("field body mask matching", masked, matching, CGPointMake(250, 200), 3);
+    SKPhysicsBody *other = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    other.linearDamping = 0;
+    other.fieldBitMask = 2;
+    fieldBodyRun("field body mask other", masked, other, CGPointMake(250, 100), 3);
+
+    SKScene *regional = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(regional).gravity = CGVectorMake(0, 0);
+    SKFieldNode *region = [SKFieldNode radialGravityField];
+    region.region = [[SKRegion alloc] initWithRadius:100];
+    addField(regional, region);
+    SKPhysicsBody *inside = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    inside.linearDamping = 0;
+    fieldBodyRun("field body in region", regional, inside, CGPointMake(50, 50), 3);
+    SKPhysicsBody *outside = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    outside.linearDamping = 0;
+    fieldBodyRun("field body outside region", regional, outside, CGPointMake(250, 200), 3);
+
+    SKScene *custom = [SKScene sceneWithSize:CGSizeMake(400, 400)];
+    worldOf(custom).gravity = CGVectorMake(0, 0);
+    addField(custom, [SKFieldNode customFieldWithEvaluationBlock:^vector_float3(vector_float3 p, vector_float3 v, float m, float c, NSTimeInterval dt) {
+        return (vector_float3){1, 0, 0};
+    }]);
+    SKPhysicsBody *pushed = [SKPhysicsBody bodyWithCircleOfRadius:10];
+    pushed.linearDamping = 0;
+    fieldBodyRun("field body custom (1,0)", custom, pushed, CGPointMake(200, 200), 3);
+}
+
 static void coding(void)
 {
     SKPhysicsBody *body = [SKPhysicsBody bodyWithCircleOfRadius:10];
@@ -588,6 +713,8 @@ int main(void)
         coding();
         twoDynamicMasks();
         textureBodies();
+        fieldSamples();
+        fieldBodies();
     }
     return 0;
 }

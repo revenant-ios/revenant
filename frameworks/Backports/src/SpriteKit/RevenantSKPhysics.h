@@ -9,6 +9,7 @@
 @class SKPhysicsBody;
 @class SKPhysicsWorld;
 @class SKTexture;
+@class SKFieldNode;
 
 #define REVENANT_SK_POINTS_PER_METRE 150.0
 #define REVENANT_SK_DEFAULT_ALPHA_THRESHOLD 0.05f
@@ -24,6 +25,13 @@ void RevenantSKStepPhysics(SKScene *scene);
 void RevenantSKPhysicsNodeLeft(SKNode *node);
 SKScene *RevenantSKNodeScene(SKNode *node);
 SKPhysicsBody *RevenantSKBodyWithCGImage(CGImageRef image, float alphaThreshold, CGSize size);
+void RevenantSKRegisterField(SKFieldNode *field);
+CGVector RevenantSKSampleFields(SKPhysicsWorld *world, CGPoint point);
+CGVector RevenantSKFieldSample(SKFieldNode *field, CGPoint point);
+CGVector RevenantSKFieldForce(SKFieldNode *field, CGPoint point, CGVector velocity, CGFloat mass, CGFloat charge, NSTimeInterval deltaTime);
+BOOL RevenantSKFieldReaches(SKFieldNode *field, CGPoint point);
+BOOL RevenantSKFieldActsOn(SKFieldNode *field, CGPoint point, uint32_t bodyFieldBitMask);
+BOOL RevenantSKFieldIsExclusive(SKFieldNode *field);
 CGImageRef RevenantSKTextureImage(SKTexture *texture);
 double RevenantSKPhysicsBenchmark(NSUInteger bodies, NSUInteger frames);
 
