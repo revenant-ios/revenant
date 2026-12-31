@@ -270,7 +270,7 @@ local function execute(program, firmware, libraries, app, guest, folder, saved, 
             return emulator.boot({emulator = program, rootfs = rootfs, identifier = DEVICE, run = folder,
                                   cache = emulator.host_cache(DEVICE, BUILD),
                                   tmpdir = path.join(folder, "tmp"), network = "isolated", icd = vulkan,
-                                  scale = emulator.TIME_SCALE, deadline = 900,
+                                  scale = emulator.time_scale(), deadline = 900,
                                   stop = function ()
                                       return os.isfile(verdict_file)
                                   end})
