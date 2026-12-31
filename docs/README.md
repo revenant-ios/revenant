@@ -128,6 +128,9 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [Demand: the API an app needs](guides/backports/demand.md) | how the demand tool lists what an app references from the SDK, against iOS 6.1.3 and the Backports |
 | [Out-of-tree apps: the Backports an app links](guides/backports/out-of-tree.md) | how an app built outside the checkout takes the Backports from its package |
 | [Write and install the Backports package](guides/backports/package.md) | the commands that write `org.revenant.backports` and the Swift runtime, and install them on the phone |
+| [ImageIO image metadata on iOS 6](reference/backports/ImageIO/README.md) | the `CGImageMetadata` API that iOS 6 lacks: paths, the XMP packet, the EXIF/TIFF/GPS/IPTC bridge, the macOS differences, and what is not built |
+| [WatchConnectivity on iOS 6](reference/backports/WatchConnectivity/README.md) | the session answers on a device without a watch, the error code they carry, and the choices the headers do not settle |
+| [VideoSubscriberAccount on iOS 6](reference/backports/VideoSubscriberAccount/README.md) | the value classes (request, provider response, metadata, application provider, manager result) against macOS, and the service-backed classes that are not built |
 | [libSystem compatibility calls](reference/backports/libSystem/README.md) | the missing `clock_getres` and `*at` file operations, host comparisons, iOS 6 timestamp precision and path snapshot limitation |
 | [libSystem: memset_s](reference/backports/libSystem/memset_s.md) | the C11 `memset_s` that iOS 6 lacks, its Darwin answers, who gets it and what it costs |
 | [libSystem: os_unfair_lock_lock and os_unfair_lock_unlock](reference/backports/libSystem/os_unfair_lock.md) | the iOS 10 lock on iOS 6: the wait queue behind it, the owner checks, the priority inversion on a jailbroken iOS 6 device, and the per-image queue |

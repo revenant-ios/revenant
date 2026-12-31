@@ -340,7 +340,7 @@ else
                                   library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
                                   facts_folder = "facts_folder_test.lua", missing_report = "missing_report_test.lua",
                                   constant_values = "constant_values_test.lua", data_classes = "data_classes_test.lua",
-                                  photos_adjustment = "photos_adjustment_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua", networkextension_vpn = "networkextension_vpn_test.lua", spritekit_values = "spritekit_values_test.lua", spritekit_constraints = "spritekit_constraints_test.lua", secure_collections = "secure_collections_test.lua", spritekit_actions = "spritekit_actions_test.lua", spritekit_actions_more = "spritekit_actions_more_test.lua", spritekit_actions_variants = "spritekit_actions_variants_test.lua", multipeer_peer = "multipeerconnectivity_peer_test.lua",
+                                  photos_adjustment = "photos_adjustment_test.lua", networkextension_ondemand = "networkextension_ondemand_test.lua", networkextension_vpn = "networkextension_vpn_test.lua", spritekit_values = "spritekit_values_test.lua", spritekit_constraints = "spritekit_constraints_test.lua", secure_collections = "secure_collections_test.lua", spritekit_actions = "spritekit_actions_test.lua", spritekit_actions_more = "spritekit_actions_more_test.lua", spritekit_actions_variants = "spritekit_actions_variants_test.lua", imageio_metadata = "imageio_metadata_test.lua", video_subscriber_account = "video_subscriber_account_test.lua", imageio_source = "imageio_source_test.lua", imageio_destination = "imageio_destination_test.lua", multipeer_peer = "multipeerconnectivity_peer_test.lua",
                                   photos_content_editing_output = "photos_content_editing_output_test.lua"})
 end
 
@@ -358,7 +358,7 @@ option("backports_libs", {type = "string", default = "", showmenu = true,
 
 local RUNTIME = path.absolute(path.join(os.scriptdir(), "tests", "runtime"))
 local RUNTIME_LIBS = get_config("backports_libs")
-local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports", "ContactsBackports", "CoreMLBackports", "HealthKitBackports"}
+local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports", "ContactsBackports", "CoreMLBackports", "HealthKitBackports", "VideoSubscriberAccountBackports", "WatchConnectivityBackports"}
 local RUNTIME_LINKS = table.join(RUNTIME_DIRECT, {"CoreFoundationBackports", "CoreGraphicsBackports", "GraphicsBackports"})
 
 if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
@@ -498,6 +498,9 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("caspring_animation_coding")
         add_tests("protocol_uimutabletraits")
         add_tests("trait_style_default")
+        add_tests("imageio_metadata")
+        add_tests("video_subscriber_account")
+        add_tests("watch_connectivity")
         add_tests("protocol_ck_key_value_setting")
         add_tests("secure_collections")
         on_test(function (target, opt)
