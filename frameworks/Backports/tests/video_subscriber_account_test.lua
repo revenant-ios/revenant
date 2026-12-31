@@ -30,7 +30,20 @@ end
 function main()
     local work = workspace.fresh("video-subscriber-account")
 
-    local oracle = lines_of(os.iorunv(build(work, "oracle_vsa", {MAIN}, {"-framework", "VideoSubscriberAccount"}), {}))
+    local oracle_binary = build(work, "oracle_vsa", {MAIN}, {"-framework", "VideoSubscriberAccount"})
+    local bundle = path.join(work, "oracle.app")
+    os.mkdir(path.join(bundle, "Contents", "MacOS"))
+    os.cp(oracle_binary, path.join(bundle, "Contents", "MacOS", "oracle_vsa"))
+    local plist = io.open(path.join(bundle, "Contents", "Info.plist"), "w")
+    plist:write('<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'
+        .. '<key>CFBundleIdentifier</key><string>org.revenant.tests.videosubscriberaccount</string>'
+        .. '<key>CFBundleExecutable</key><string>oracle_vsa</string>'
+        .. '<key>CFBundleName</key><string>oracle_vsa</string>'
+        .. '<key>CFBundlePackageType</key><string>APPL</string>'
+        .. '<key>CFBundleVersion</key><string>1</string>'
+        .. '</dict></plist>\n')
+    plist:close()
+    local oracle = lines_of(os.iorunv(path.join(bundle, "Contents", "MacOS", "oracle_vsa"), {}))
     assert(#oracle > 0, "the macOS VideoSubscriberAccount run printed nothing")
 
     local backport = lines_of(os.iorunv(build(work, "backport_vsa", {MAIN, SOURCE}, {"-DREVENANT_GATEWAY", "-I", path.join(BACKPORTS, "src")}), {}))
