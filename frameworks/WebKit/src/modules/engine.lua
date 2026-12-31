@@ -1,5 +1,3 @@
-import("lib.detect.find_tool")
-
 local member = path.join(os.scriptdir(), "..")
 
 local common = {
@@ -241,8 +239,7 @@ function arguments(ctx)
     for _, option in ipairs(options(ctx)) do
         table.insert(argv, "-D" .. option[1] .. "=" .. option[2])
     end
-    local python = assert(find_tool("python3"), "the engine's build runs WebKit's own generators, which need python3 on the build machine")
-    table.insert(argv, "-DPython_EXECUTABLE=" .. python.program)
+    table.insert(argv, "-DPython_EXECUTABLE=" .. toolchain_module("apple.gyb").python())
     return argv
 end
 
@@ -326,17 +323,13 @@ function context(package, build)
     return ctx
 end
 
-local function cmake_program()
-    return assert(find_tool("cmake"), "cmake is needed to build the engine").program
-end
-
-local function ninja_program()
-    return assert(find_tool("ninja"), "ninja is needed to build the engine").program
+local function build_program(package, name)
+    return toolchain_module("apple.cmake").build_tool(package, name).program
 end
 
 local function build_with(package, builddir, targets, environment)
     local parallel = toolchain_module("parallel")
-    os.vrunv(cmake_program(), table.join({"--build", builddir}, parallel.cmake_ninja(),
+    os.vrunv(build_program(package, "cmake"), table.join({"--build", builddir}, parallel.cmake_ninja(),
                                          targets and table.join({"--target"}, targets) or {}), {envs = environment})
 end
 
@@ -370,10 +363,10 @@ function compat(package, ctx)
     }
     io.writefile(path.join(folder, "CMakeLists.txt"), table.concat(lines, "\n") .. "\n")
     local environment = {SOURCE_DATE_EPOCH = "0", IPHONEOS_DEPLOYMENT_TARGET = ctx.deployment}
-    os.vrunv(cmake_program(), {"-G", "Ninja", "-S", folder, "-B", builddir,
-                               "-DCMAKE_MAKE_PROGRAM=" .. ninja_program(),
-                               "-DCMAKE_TOOLCHAIN_FILE=" .. cmake.toolchain_file(package, {builddir = builddir, cflags = tuning}),
-                               "-DCMAKE_BUILD_TYPE=Release"}, {envs = environment})
+    os.vrunv(build_program(package, "cmake"), {"-G", "Ninja", "-S", folder, "-B", builddir,
+                                              "-DCMAKE_MAKE_PROGRAM=" .. build_program(package, "ninja"),
+                                              "-DCMAKE_TOOLCHAIN_FILE=" .. cmake.toolchain_file(package, {builddir = builddir, cflags = tuning}),
+                                              "-DCMAKE_BUILD_TYPE=Release"}, {envs = environment})
     build_with(package, builddir, {"ios6compat"}, environment)
     assert(os.isfile(ctx.compat), "the compat library did not land at " .. ctx.compat)
 end
@@ -562,13 +555,13 @@ function install(package)
     local environment = table.join(envs(), {SOURCE_DATE_EPOCH = "0", IPHONEOS_DEPLOYMENT_TARGET = ctx.deployment})
     -- --fresh: a build folder a failed attempt left, perhaps configured from another checkout, is configured anew
     local argv = {"--fresh", "-G", "Ninja", "-S", ctx.source, "-B", build,
-                  "-DCMAKE_MAKE_PROGRAM=" .. ninja_program(),
+                  "-DCMAKE_MAKE_PROGRAM=" .. build_program(package, "ninja"),
                   "-DCMAKE_TOOLCHAIN_FILE=" .. cmake.toolchain_file(package, {builddir = build, cflags = given.cflags, cxxflags = given.cxxflags,
                                                                               shflags = given.shflags, ldflags = given.ldflags}),
                   "-DCMAKE_BUILD_TYPE=Release",
                   "-DCMAKE_MACOSX_BUNDLE=OFF"}
     table.join2(argv, arguments(ctx))
-    os.vrunv(cmake_program(), argv, {envs = environment})
+    os.vrunv(build_program(package, "cmake"), argv, {envs = environment})
     verify_configured(ctx)
     local targets = ctx.carried == "jsc" and {"JavaScriptCore"} or nil
     build_with(package, build, targets, environment)
