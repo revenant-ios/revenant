@@ -9,56 +9,9 @@
 #import <netinet/in.h>
 #import <poll.h>
 #import <sys/socket.h>
-#import <sys/time.h>
 #import <unistd.h>
 
-static BOOL revenant_raw_read(int descriptor, void *buffer, size_t count)
-{
-    uint8_t *bytes = buffer;
-    size_t offset = 0;
-    while (offset < count) {
-        ssize_t got = recv(descriptor, bytes + offset, count - offset, 0);
-        if (got > 0) {
-            offset += (size_t)got;
-        } else if (got < 0 && errno == EINTR) {
-            continue;
-        } else {
-            return NO;
-        }
-    }
-    return YES;
-}
-
-static BOOL revenant_raw_write(int descriptor, const void *buffer, size_t count)
-{
-    const uint8_t *bytes = buffer;
-    size_t offset = 0;
-    while (offset < count) {
-        ssize_t sent = send(descriptor, bytes + offset, count - offset, 0);
-        if (sent > 0) {
-            offset += (size_t)sent;
-        } else if (sent < 0 && errno == EINTR) {
-            continue;
-        } else {
-            return NO;
-        }
-    }
-    return YES;
-}
-
-static void revenant_set_timeouts(int descriptor, NSTimeInterval seconds)
-{
-    struct timeval limit = {0, 0};
-    if (seconds > 0) {
-        limit.tv_sec = (time_t)seconds;
-        limit.tv_usec = (suseconds_t)((seconds - (double)limit.tv_sec) * 1000000);
-        if (limit.tv_sec == 0 && limit.tv_usec == 0) {
-            limit.tv_usec = 1000;
-        }
-    }
-    setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
-    setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
-}
+static const NSTimeInterval kRevenantWriteStall = 30;
 
 static BOOL revenant_connect_one(const struct sockaddr *address, socklen_t length, NSDate *deadline, int *out)
 {
@@ -148,10 +101,13 @@ NSString *RevenantMCRemoteHost(int descriptor)
 @implementation RevenantMCConnection {
     int _descriptor;
     RevenantTLSEngine *_tls;
+    NSLock *_engine;
+    NSCondition *_state;
     dispatch_queue_t _writes;
     NSDate *_deadline;
     BOOL _paused;
     BOOL _closed;
+    NSUInteger _queued;
     RevenantMCFrameHandler _frames;
     RevenantMCCloseHandler _closedHandler;
 }
@@ -162,6 +118,9 @@ NSString *RevenantMCRemoteHost(int descriptor)
         _descriptor = descriptor;
         int one = 1;
         setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+        fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL, 0) | O_NONBLOCK);
+        _engine = [[NSLock alloc] init];
+        _state = [[NSCondition alloc] init];
         _writes = dispatch_queue_create("org.revenant.multipeer.connection.writes", DISPATCH_QUEUE_SERIAL);
     }
     return self;
@@ -173,47 +132,74 @@ NSString *RevenantMCRemoteHost(int descriptor)
     if (_tls) {
         RevenantTLSEngineFree(_tls);
     }
+    close(_descriptor);
 }
 
 - (void)setDeadline:(NSDate *)deadline
 {
-    _deadline = deadline;
-    NSTimeInterval remaining = deadline ? [deadline timeIntervalSinceNow] : 0;
-    revenant_set_timeouts(_descriptor, remaining > 0 ? remaining : 0.001);
+    @synchronized (self) {
+        _deadline = deadline;
+    }
 }
 
 - (void)clearDeadline
 {
-    _deadline = nil;
-    revenant_set_timeouts(_descriptor, 0);
+    [self setDeadline:nil];
 }
 
-- (BOOL)waitFor:(short)events
+- (BOOL)waitFor:(short)events stall:(BOOL)stall
 {
-    int milliseconds = -1;
-    if (_deadline) {
-        NSTimeInterval remaining = [_deadline timeIntervalSinceNow];
-        if (remaining <= 0) {
-            return NO;
+    NSDate *deadline;
+    @synchronized (self) {
+        deadline = _deadline;
+    }
+    while (YES) {
+        int milliseconds = -1;
+        if (deadline) {
+            NSTimeInterval remaining = [deadline timeIntervalSinceNow];
+            if (remaining <= 0) {
+                return NO;
+            }
+            milliseconds = (int)(remaining * 1000) + 1;
+        } else if (stall) {
+            milliseconds = (int)(kRevenantWriteStall * 1000);
         }
-        milliseconds = (int)(remaining * 1000) + 1;
+        struct pollfd entry = {.fd = _descriptor, .events = events, .revents = 0};
+        int ready = poll(&entry, 1, milliseconds);
+        if (ready == 1) {
+            return YES;
+        }
+        if (ready < 0 && errno == EINTR) {
+            continue;
+        }
+        return NO;
     }
-    struct pollfd entry = {.fd = _descriptor, .events = events, .revents = 0};
-    return poll(&entry, 1, milliseconds) == 1;
 }
 
-- (BOOL)rawRead:(void *)buffer count:(size_t)count
+- (BOOL)readBytes:(uint8_t *)bytes count:(size_t)count
 {
-    if (_tls == NULL) {
-        return revenant_raw_read(_descriptor, buffer, count);
-    }
-    uint8_t *bytes = buffer;
     size_t offset = 0;
     while (offset < count) {
+        if (_tls == NULL) {
+            ssize_t got = recv(_descriptor, bytes + offset, count - offset, 0);
+            if (got > 0) {
+                offset += (size_t)got;
+            } else if (got < 0 && (errno == EAGAIN || errno == EINTR)) {
+                if (![self waitFor:POLLIN stall:NO]) {
+                    return NO;
+                }
+            } else {
+                return NO;
+            }
+            continue;
+        }
         size_t got = 0;
+        [_engine lock];
         OSStatus status = RevenantTLSEngineRead(_tls, bytes + offset, count - offset, &got);
+        BOOL wantsWrite = RevenantTLSEngineWantsWrite(_tls);
+        [_engine unlock];
         if (status == errSSLWouldBlock) {
-            if (![self waitFor:RevenantTLSEngineWantsWrite(_tls) ? POLLOUT : POLLIN]) {
+            if (![self waitFor:wantsWrite ? POLLOUT : POLLIN stall:wantsWrite]) {
                 return NO;
             }
             continue;
@@ -226,18 +212,30 @@ NSString *RevenantMCRemoteHost(int descriptor)
     return YES;
 }
 
-- (BOOL)rawWrite:(const void *)buffer count:(size_t)count
+- (BOOL)writeBytes:(const uint8_t *)bytes count:(size_t)count
 {
-    if (_tls == NULL) {
-        return revenant_raw_write(_descriptor, buffer, count);
-    }
-    const uint8_t *bytes = buffer;
     size_t offset = 0;
     while (offset < count) {
+        if (_tls == NULL) {
+            ssize_t sent = send(_descriptor, bytes + offset, count - offset, 0);
+            if (sent > 0) {
+                offset += (size_t)sent;
+            } else if (sent < 0 && (errno == EAGAIN || errno == EINTR)) {
+                if (![self waitFor:POLLOUT stall:YES]) {
+                    return NO;
+                }
+            } else {
+                return NO;
+            }
+            continue;
+        }
         size_t written = 0;
+        [_engine lock];
         OSStatus status = RevenantTLSEngineWrite(_tls, bytes + offset, count - offset, &written);
+        BOOL wantsWrite = RevenantTLSEngineWantsWrite(_tls);
+        [_engine unlock];
         if (status == errSSLWouldBlock) {
-            if (![self waitFor:RevenantTLSEngineWantsWrite(_tls) ? POLLOUT : POLLIN]) {
+            if (![self waitFor:wantsWrite ? POLLOUT : POLLIN stall:YES]) {
                 return NO;
             }
             continue;
@@ -253,7 +251,7 @@ NSString *RevenantMCRemoteHost(int descriptor)
 - (BOOL)readFrameType:(uint8_t *)type payload:(NSData **)payload
 {
     uint8_t header[4];
-    if (![self rawRead:header count:sizeof header]) {
+    if (![self readBytes:header count:sizeof header]) {
         return NO;
     }
     uint32_t length = ((uint32_t)header[0] << 24) | ((uint32_t)header[1] << 16) | ((uint32_t)header[2] << 8) | (uint32_t)header[3];
@@ -261,7 +259,7 @@ NSString *RevenantMCRemoteHost(int descriptor)
         return NO;
     }
     NSMutableData *body = [NSMutableData dataWithLength:length];
-    if (![self rawRead:body.mutableBytes count:length]) {
+    if (![self readBytes:body.mutableBytes count:length]) {
         return NO;
     }
     uint8_t *bytes = body.mutableBytes;
@@ -280,16 +278,30 @@ NSString *RevenantMCRemoteHost(int descriptor)
     uint8_t header[5] = {length >> 24, length >> 16, length >> 8, length, type};
     [frame appendBytes:header length:sizeof header];
     [frame appendData:payload];
-    return [self rawWrite:frame.bytes count:frame.length];
+    return [self writeBytes:frame.bytes count:frame.length];
+}
+
+- (void)writeFrameTypeInBackground:(uint8_t)type payload:(NSData *)payload
+{
+    [_state lock];
+    _queued += payload.length;
+    [_state unlock];
+    NSUInteger size = payload.length;
+    dispatch_async(_writes, ^{
+        BOOL written = [self writeFrameType:type payload:payload];
+        [_state lock];
+        _queued -= size;
+        [_state broadcast];
+        [_state unlock];
+        if (!written) {
+            [self close];
+        }
+    });
 }
 
 - (void)queueFrameType:(uint8_t)type payload:(NSData *)payload
 {
-    dispatch_async(_writes, ^{
-        if (![self writeFrameType:type payload:payload]) {
-            [self close];
-        }
-    });
+    [self writeFrameTypeInBackground:type payload:payload];
 }
 
 - (BOOL)secureAsServer:(BOOL)server identity:(SecIdentityRef)identity
@@ -309,8 +321,16 @@ NSString *RevenantMCRemoteHost(int descriptor)
     if (_tls == NULL) {
         return NO;
     }
+    return [self advanceHandshake];
+}
+
+- (BOOL)advanceHandshake
+{
     while (YES) {
+        [_engine lock];
         OSStatus handshake = RevenantTLSEngineHandshake(_tls);
+        BOOL wantsWrite = RevenantTLSEngineWantsWrite(_tls);
+        [_engine unlock];
         if (handshake == noErr) {
             return YES;
         }
@@ -321,7 +341,7 @@ NSString *RevenantMCRemoteHost(int descriptor)
         if (handshake != errSSLWouldBlock) {
             return NO;
         }
-        if (![self waitFor:RevenantTLSEngineWantsWrite(_tls) ? POLLOUT : POLLIN]) {
+        if (![self waitFor:wantsWrite ? POLLOUT : POLLIN stall:wantsWrite]) {
             return NO;
         }
     }
@@ -333,7 +353,10 @@ NSString *RevenantMCRemoteHost(int descriptor)
         return YES;
     }
     while (YES) {
+        [_engine lock];
         OSStatus handshake = RevenantTLSEngineHandshake(_tls);
+        BOOL wantsWrite = RevenantTLSEngineWantsWrite(_tls);
+        [_engine unlock];
         if (handshake == noErr) {
             _paused = NO;
             return YES;
@@ -341,7 +364,7 @@ NSString *RevenantMCRemoteHost(int descriptor)
         if (handshake != errSSLWouldBlock) {
             return NO;
         }
-        if (![self waitFor:RevenantTLSEngineWantsWrite(_tls) ? POLLOUT : POLLIN]) {
+        if (![self waitFor:wantsWrite ? POLLOUT : POLLIN stall:wantsWrite]) {
             return NO;
         }
     }
@@ -352,7 +375,9 @@ NSString *RevenantMCRemoteHost(int descriptor)
     if (_tls == NULL) {
         return nil;
     }
+    [_engine lock];
     const void *trust = RevenantTLSEngineCopyPeerTrust(_tls);
+    [_engine unlock];
     if (trust == NULL) {
         return nil;
     }
@@ -377,8 +402,10 @@ NSString *RevenantMCRemoteHost(int descriptor)
 
 - (void)startReadingWithFrames:(RevenantMCFrameHandler)frames closed:(RevenantMCCloseHandler)closed
 {
+    [_state lock];
     _frames = [frames copy];
     _closedHandler = [closed copy];
+    [_state unlock];
     NSThread *reader = [[NSThread alloc] initWithTarget:self selector:@selector(readLoop) object:nil];
     [reader start];
 }
@@ -391,23 +418,33 @@ NSString *RevenantMCRemoteHost(int descriptor)
         if (![self readFrameType:&type payload:&payload]) {
             break;
         }
-        _frames(type, payload);
+        [_state lock];
+        RevenantMCFrameHandler frames = _frames;
+        [_state unlock];
+        if (frames == nil) {
+            break;
+        }
+        frames(type, payload);
     }
     [self close];
 }
 
 - (void)close
 {
-    @synchronized (self) {
-        if (_closed) {
-            return;
-        }
-        _closed = YES;
+    [_state lock];
+    BOOL first = !_closed;
+    _closed = YES;
+    RevenantMCCloseHandler closedHandler = _closedHandler;
+    _closedHandler = nil;
+    _frames = nil;
+    [_state broadcast];
+    [_state unlock];
+    if (!first) {
+        return;
     }
     shutdown(_descriptor, SHUT_RDWR);
-    close(_descriptor);
-    if (_closedHandler) {
-        _closedHandler();
+    if (closedHandler) {
+        closedHandler();
     }
 }
 

@@ -456,6 +456,7 @@ else
         multipeer_api = "multipeerconnectivity_api_test.lua",
         multipeer_session = "multipeerconnectivity_session_test.lua",
         multipeer_peer = "multipeerconnectivity_peer_test.lua",
+        multipeer_protocol = "multipeerconnectivity_protocol_test.lua",
         naturallanguage = "nl_test.lua",
         naturallanguageoverlay = "natural_language_overlay_test.lua",
         nested_project = "nested_project_test.lua",

@@ -680,6 +680,7 @@ static BIO_METHOD *RevenantCallbackMethod(void)
 
 - (OSStatus)readInto:(void *)buffer capacity:(size_t)capacity count:(size_t *)count
 {
+    _wantsWrite = NO;
     int result = SSL_read(_ssl, buffer, (int)RevenantMinimum(capacity, (size_t)INT_MAX));
     if (result > 0) {
         *count = (size_t)result;
@@ -691,6 +692,7 @@ static BIO_METHOD *RevenantCallbackMethod(void)
 
 - (OSStatus)writeBytes:(const void *)bytes count:(size_t)count written:(size_t *)written
 {
+    _wantsWrite = NO;
     int result = SSL_write(_ssl, bytes, (int)RevenantMinimum(count, (size_t)INT_MAX));
     if (result > 0) {
         *written = (size_t)result;
