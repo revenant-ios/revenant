@@ -15,4 +15,5 @@ NSString *RevenantLegibleText(NSData *bytes);
 - (void)revenant_attachToItem:(AVPlayerItem *)item;
 - (void)revenant_detach;
 - (void)revenant_tick;
+- (void)revenant_selectionChanged;
 @end

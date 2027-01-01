@@ -141,6 +141,13 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
     });
 }
 
+- (void)revenant_selectionChanged
+{
+    dispatch_async(_queue, ^{
+        [self revenant_tick];
+    });
+}
+
 - (void)revenant_arm:(NSTimeInterval)delay
 {
     if (!_timer)

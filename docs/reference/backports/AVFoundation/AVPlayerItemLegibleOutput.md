@@ -14,8 +14,9 @@ library defines it, and adds the `AVPlayerItem` methods that attach it. Sources:
 
 The output delivers the track of the item's selected legible option. The option's own track id (`trackID` of the
 `AVMediaSelectionOption`) names the subtitle track, and the cues are read from that track by id. An option that names no track
-delivers nothing, and so does an item with no selected option, as Apple's does. The selection is read on each wake-up, so a change
-of selection takes effect at the next wake-up.
+delivers nothing, and so does an item with no selected option, as Apple's does. A change of selection made with
+`selectMediaOption:inMediaSelectionGroup:` or `selectMediaOptionAutomaticallyInMediaSelectionGroup:` runs a delivery check at once;
+other changes are seen at the next wake-up.
 
 The track is never chosen by position. On the host, the options of an asset with three subtitle tracks (each with a normal and a
 forced option) follow the track order of the file, so a test cannot show the mapping by reordering; it shows that each option

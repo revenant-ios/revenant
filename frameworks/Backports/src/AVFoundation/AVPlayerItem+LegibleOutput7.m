@@ -46,6 +46,28 @@ static char revenant_legible_outputs_key;
     }
 }
 
+- (void)revenant_selectMediaOption:(AVMediaSelectionOption *)option inMediaSelectionGroup:(AVMediaSelectionGroup *)group
+{
+    [self revenant_selectMediaOption:option inMediaSelectionGroup:group];
+    [self revenant_selectionDidChange];
+}
+
+- (void)revenant_selectMediaOptionAutomaticallyInMediaSelectionGroup:(AVMediaSelectionGroup *)group
+{
+    [self revenant_selectMediaOptionAutomaticallyInMediaSelectionGroup:group];
+    [self revenant_selectionDidChange];
+}
+
+- (void)revenant_selectionDidChange
+{
+    NSArray *legible;
+    @synchronized (self) {
+        legible = objc_getAssociatedObject(self, &revenant_legible_outputs_key) ?: @[];
+    }
+    for (AVPlayerItemLegibleOutput *output in legible)
+        [output revenant_selectionChanged];
+}
+
 @end
 
 REVENANT_SETUP(load, revenant_install_legible_output7)
@@ -55,6 +77,8 @@ REVENANT_SETUP(load, revenant_install_legible_output7)
         {@selector(addOutput:), @selector(revenant_addOutput:)},
         {@selector(removeOutput:), @selector(revenant_removeOutput:)},
         {@selector(outputs), @selector(revenant_outputs)},
+        {@selector(selectMediaOption:inMediaSelectionGroup:), @selector(revenant_selectMediaOption:inMediaSelectionGroup:)},
+        {@selector(selectMediaOptionAutomaticallyInMediaSelectionGroup:), @selector(revenant_selectMediaOptionAutomaticallyInMediaSelectionGroup:)},
     };
     for (size_t index = 0; index < sizeof(pairs) / sizeof(pairs[0]); index++) {
         Method original = class_getInstanceMethod(cls, pairs[index].original);
