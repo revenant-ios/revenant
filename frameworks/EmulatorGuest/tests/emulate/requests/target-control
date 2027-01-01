@@ -1,0 +1,4 @@
+Package: org.revenant.emulaterequeststarget
+Name: emulate requests target
+Architecture: iphoneos-arm
+Description: A UIKit application that stays in the foreground until something quits it; the driver launches, quits and deletes it through the installer's requests.

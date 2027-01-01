@@ -1,0 +1,4 @@
+Package: org.revenant.emulaterequests.installer
+Name: emulate requests installer
+Architecture: iphoneos-arm
+Description: revenant-installer, which answers the emulator's requests, and the launchd.conf line that starts it at boot, as the session client writes it.
