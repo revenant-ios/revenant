@@ -6,7 +6,7 @@ end
 local here = os.scriptdir()
 add_requires("revenant@swift-collections 1.1.6", {alias = "swift-collections"})
 add_requires("revenant@swift-foundation-icu 6.4.0", {alias = "swift-foundation-icu"})
-add_requires("revenant@swift-syntax 6.4.0", {alias = "swift-syntax"})
+add_requires("revenant@swift-syntax", {alias = "swift-syntax", host = true, private = true})
 add_requires("revenant@swift-data-macros", {alias = "swift-data-macros"})
 add_requires("revenant@tipkit-macros", {alias = "tipkit-macros"})
 add_requires("revenant@appintents-macros", {alias = "appintents-macros"})
