@@ -26,6 +26,6 @@ enum Report {
                                        "scale": Double(UIScreen.main.scale)]
         guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) else { return }
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        try? data.write(to: documents.appendingPathComponent("\(name)-frame.json"))
+        try? data.write(to: documents.appendingPathComponent("\(name)-frame.json"), options: .atomic)
     }
 }
