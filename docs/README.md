@@ -145,6 +145,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [libSystem: clock_gettime_nsec_np](reference/backports/libSystem/clock_gettime_nsec_np.md) | the eight clocks on iOS 6.1.3 and the one that differs from macOS in its absolute value |
 | [libSystem: OS_dispatch_queue and OS_dispatch_source](reference/backports/libSystem/OS_dispatch_classes.md) | the two dispatch classes iOS 6 registers but does not export, the proxies that bind them, and the limit of a bound symbol |
 | [libSystem: DISPATCH_DATA_DESTRUCTOR_MUNMAP](reference/backports/libSystem/dispatch_data_destructor_munmap.md) | the munmap sentinel of iOS 7, the `dispatch_data_create` wrapper and its override marker, who reaches it and who keeps the release's function, why dyld cannot interpose it |
+| [libSystem: simd and libm vector mathematics](reference/backports/libSystem/simd_math.md) | the 141 simd, libm and half-precision names iOS 6 lacks, the 20 left out and why, the measured tolerances and where Apple's answers differ |
 | [Crutches](reference/backports/crutches.md) | the stand-ins the Backports lowering uses, what each is checked against, and what removes it |
 | [GLSL ES 3.00 to 1.00 translator](https://github.com/revenant-ios/react-native/blob/main/docs/reference/react-native/glsl-translator.md) | the glslang and SPIRV-Cross prototype on three.js's ES 3.00 programs: what translates on the host, the armv7 build, and what is not checked |
 | [OpenGL ES 3 on iOS 6](reference/backports/opengles-es3.md) | the ES3 entry points on the ES2 driver: what is forwarded, emulated and refused, and why no ES3 EAGL context yet |
@@ -177,7 +178,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [AuthenticationServices: ASCredentialUpdater](reference/backports/AuthenticationServices/CredentialUpdater.md) | the reporting methods on iOS 6, the error they throw, and the dylib a consumer takes |
 | [AuthenticationServices: answers](reference/backports/AuthenticationServices/Answers.md) | what each passkey, security key, account creation and web browser API answers on iOS 6, and why |
 | [CloudKit: CKError](reference/backports/CloudKit/CKError.md) | `CKError` |
-| [CloudKit: CKRecord](reference/backports/CloudKit/CKRecord.md) | `CKRecord`, not yet visible to Swift on armv7 and iOS 6.1.3 |
+| [CloudKit: CKRecord](reference/backports/CloudKit/CKRecord.md) | the records of CloudKit in Swift and their behaviour compared with macOS: identifiers, references, assets, zones, values, encrypted values, archives, and the answers without an account |
 | [ContactsUI: the picker and the card](reference/backports/ContactsUI/README.md) | the contact picker and the contact card over iOS 6's own screens, and the differences from iOS 9 |
 | [ContactsUI: the Swift module](reference/backports/ContactsUI/SwiftModule.md) | `ContactAccessButton` and the access picker under the permission model of iOS 6 |
 | [Core Data on iOS 6](reference/backports/CoreData/README.md) | the model kept inside a store, so that a store written with an older model opens |

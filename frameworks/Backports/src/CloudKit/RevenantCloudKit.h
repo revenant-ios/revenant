@@ -56,6 +56,8 @@ extern NSDictionary *RevenantCKSubscriptionDocument(CKSubscription *subscription
 extern CKRecordZone *_Nullable RevenantCKZoneWithDocument(NSDictionary *document);
 extern CKSubscription *_Nullable RevenantCKSubscriptionWithDocument(NSDictionary *document);
 extern NSDictionary *RevenantCKFieldsSnapshot(CKRecord *record);
+extern NSDictionary *_Nullable RevenantCKModifyRecordsDocument(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
+                                                               CKRecordSavePolicy policy, BOOL atomic, NSError **error);
 extern NSData *_Nullable RevenantCKSystemFieldsSnapshotToken(CKServerChangeToken *_Nullable token);
 extern CKServerChangeToken *_Nullable RevenantCKServerTokenFromData(NSData *data);
 extern NSDictionary *RevenantCKSystemFieldsSnapshot(CKRecord *record);

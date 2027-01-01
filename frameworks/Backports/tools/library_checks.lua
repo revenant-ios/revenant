@@ -1,4 +1,4 @@
-local STUBS = {"network_stub", "uti_stub"}
+local STUBS = {"cloudkit_stub", "network_stub", "uti_stub"}
 
 local function last_words(program, arguments)
     local words = {}

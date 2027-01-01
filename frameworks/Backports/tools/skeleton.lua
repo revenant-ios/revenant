@@ -98,16 +98,18 @@ static unsigned revenant_handle_count;
 static void *revenant_backports_handle(const char *image)
 {
     void *handle = NULL;
+    int known = 0;
     pthread_mutex_lock(&revenant_backports_lock);
     for (unsigned index = 0; index < revenant_handle_count; index++) {
         if (strcmp(revenant_handle_image[index], image) == 0) {
             handle = revenant_handle_value[index];
+            known = 1;
             break;
         }
     }
-    if (handle == NULL) {
-        handle = dlopen(image, RTLD_LAZY);
-        if (handle != NULL && revenant_handle_count < REVENANT_HANDLES) {
+    if (!known) {
+        handle = dlopen(image, RTLD_LAZY | RTLD_FIRST);
+        if (revenant_handle_count < REVENANT_HANDLES) {
             revenant_handle_image[revenant_handle_count] = image;
             revenant_handle_value[revenant_handle_count] = handle;
             revenant_handle_count++;
@@ -795,6 +797,9 @@ function write(skeleton, frameworks, implemented, images, markers, definitions, 
             if device[name] then
                 totals.device_bound = totals.device_bound + 1
             else
+                if string.find(definition.type, "simd_", 1, true) then
+                    import_of(out, "#include <simd/simd.h>")
+                end
                 table.insert(out.globals, {name = name, type = definition.type, image = image, array = false, fallback = true})
                 totals.globals = totals.globals + 1
             end

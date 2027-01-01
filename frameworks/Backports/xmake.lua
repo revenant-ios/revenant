@@ -407,6 +407,7 @@ if is_plat("iphoneos") and not SELECTED then
     backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua"}, built)
 else
     backports_tests("backports", {
+        archived_settings = "archived_settings_test.lua",
         alias_protocols = "alias_protocols_test.lua",
         assetimage = "asset_image_backport_test.lua",
         ast_names = "ast_names_test.lua",
@@ -426,10 +427,13 @@ else
         constant_values = "constant_values_test.lua",
         constants = "constants_test.lua",
         coretelephony = "coretelephony_test.lua",
+        cloudkit_record = "cloudkit_record_oracle_test.lua",
+        cloudkit_request_bodies = "cloudkit_request_bodies_test.lua",
         cryptotokenkit_tlv_atr = "cryptotokenkit_tlv_atr_test.lua",
         data_classes = "data_classes_test.lua",
         facts_folder = "facts_folder_test.lua",
         forwarders = "forwarders_test.lua",
+        global_handles = "global_handles_test.lua",
         foundation_base64 = "foundation_base64_test.lua",
         foundation_url_resource_values = "foundation_url_resource_values_test.lua",
         imagecapture_constants = "imagecapture_constants_test.lua",
@@ -441,6 +445,7 @@ else
         libsystem = "libsystem_test.lua",
         libsystem_at = "libsystem_at_test.lua",
         libsystem_dispatch = "libsystem_dispatch_test.lua",
+        libsystem_simd = "libsystem_simd_test.lua",
         libsystem_unfair = "libsystem_unfair_test.lua",
         lowered_import = "lowered_import_test.lua",
         lowering = "lowering_test.lua",
@@ -472,6 +477,7 @@ else
         sec_shared_web = "security_shared_web_test.lua",
         secure_collections = "secure_collections_test.lua",
         securetransport = "security_ssl_test.lua",
+        setup_phases = "setup_phase_test.lua",
         sincospi_header = "sincospi_header_test.lua",
         spritekit_actions = "spritekit_actions_test.lua",
         spritekit_actions_more = "spritekit_actions_more_test.lua",
@@ -561,7 +567,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData", "CoreLocation")
         add_syslinks("objc", "sqlite3")
     target_end()
 
@@ -632,6 +638,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         set_group("device")
         add_deps("backports_runtime_app", "RevenantWeakProbe", "RevenantMissingProbe", "RevenantSystemProbe", "RevenantStaleUserProbe")
         add_packages("emulator-guest", "emulator", "swiftshader")
+        add_tests("hooks_installed")
         add_tests("foundation_url_components")
         add_tests("foundation_url_resource_values")
         add_tests("foundation_url_local_keys")
@@ -653,6 +660,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("scenekit_members")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
+        add_tests("libsystem_simd")
         add_tests("cf_mutable_cast")
         add_tests("gesture_failure")
         add_tests("popover_controller_background_color")
@@ -691,6 +699,10 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("addressbook_composite")
         add_tests("intents_value_classes")
         add_tests("protocol_ck_key_value_setting")
+        add_tests("cloudkit_record_value")
+        add_tests("cloudkit_record")
+        add_tests("cloudkit_no_account")
+        add_tests("cloudkit_token_archive")
         add_tests("secure_collections")
         add_tests("coredata_model_cache")
         add_tests("contacts_ui")

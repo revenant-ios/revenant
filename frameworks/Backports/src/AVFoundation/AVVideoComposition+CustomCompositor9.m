@@ -1,4 +1,5 @@
 #include "../setup.h"
+#include "../revenant_exchange.h"
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
 
@@ -27,11 +28,7 @@ static char revenant_custom_compositor_key;
 
 @end
 
-REVENANT_SETUP(load, revenant_install_custom_compositor_copy9)
+REVENANT_SETUP(start, revenant_install_custom_compositor_copy9)
 {
-    Class cls = [AVVideoComposition class];
-    Method original = class_getInstanceMethod(cls, @selector(copyWithZone:));
-    Method replacement = class_getInstanceMethod(cls, @selector(revenant_copyWithZone:));
-    if (original && replacement)
-        method_exchangeImplementations(original, replacement);
+    revenant_exchange([AVVideoComposition class], NO, @selector(copyWithZone:), @selector(revenant_copyWithZone:));
 }

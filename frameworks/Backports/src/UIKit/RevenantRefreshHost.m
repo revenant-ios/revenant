@@ -1,4 +1,5 @@
 #include "../setup.h"
+#include "../revenant_exchange.h"
 #import "RevenantRefreshHost.h"
 #import <objc/runtime.h>
 
@@ -11,14 +12,6 @@ static const NSTimeInterval RevenantRefreshDuration = 0.25;
 static char RevenantRefreshPullContext;
 static const char RevenantHostOfScrollKey;
 static const char RevenantHostOfControlKey;
-
-static void revenant_exchange(Class cls, SEL original, SEL replacement)
-{
-    Method first = class_getInstanceMethod(cls, original);
-    Method second = class_getInstanceMethod(cls, replacement);
-    if (first && second)
-        method_exchangeImplementations(first, second);
-}
 
 @implementation RevenantRefreshHost {
 @private
@@ -231,10 +224,10 @@ static void revenant_exchange(Class cls, SEL original, SEL replacement)
 
 @end
 
-REVENANT_SETUP(load, revenant_install_refresh_host)
+REVENANT_SETUP(start, revenant_install_refresh_host)
 {
-    revenant_exchange([UIRefreshControl class], @selector(beginRefreshing), @selector(revenant_beginRefreshing));
-    revenant_exchange([UIRefreshControl class], @selector(endRefreshing), @selector(revenant_endRefreshing));
-    revenant_exchange([UIRefreshControl class], @selector(isRefreshing), @selector(revenant_isRefreshing));
+    revenant_exchange([UIRefreshControl class], NO, @selector(beginRefreshing), @selector(revenant_beginRefreshing));
+    revenant_exchange([UIRefreshControl class], NO, @selector(endRefreshing), @selector(revenant_endRefreshing));
+    revenant_exchange([UIRefreshControl class], NO, @selector(isRefreshing), @selector(revenant_isRefreshing));
 }
 

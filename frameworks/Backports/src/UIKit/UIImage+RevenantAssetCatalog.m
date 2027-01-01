@@ -1,4 +1,5 @@
 #include "../setup.h"
+#include "../revenant_exchange.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "RevenantAssetImage.h"
@@ -128,10 +129,7 @@ UIImage *RevenantAssetUIImageNamed(NSString *name, NSBundle *bundle, UITraitColl
 
 @end
 
-REVENANT_SETUP(load, revenant_asset_catalog_images)
+REVENANT_SETUP(start, revenant_asset_catalog_images)
 {
-    Method original = class_getClassMethod([UIImage class], @selector(imageNamed:));
-    Method replacement = class_getClassMethod([UIImage class], @selector(revenant_imageNamed:));
-    if (original && replacement)
-        method_exchangeImplementations(original, replacement);
+    revenant_exchange([UIImage class], YES, @selector(imageNamed:), @selector(revenant_imageNamed:));
 }
