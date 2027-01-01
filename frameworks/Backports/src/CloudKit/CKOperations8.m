@@ -159,25 +159,8 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 
 - (void)main
 {
-    NSMutableArray *saves = [NSMutableArray array];
-    for (CKRecord *record in self.recordsToSave) {
-        NSMutableDictionary *document = [NSMutableDictionary dictionary];
-        document[@"recordName"] = record.recordID.recordName;
-        document[@"recordType"] = record.recordType;
-        document[@"zoneID"] = RevenantCKZoneIDDocument(record.recordID.zoneID);
-        document[@"fields"] = RevenantCKFieldsToJSON(RevenantCKFieldsSnapshot(record));
-        if (self.savePolicy == CKRecordSaveAllKeys) {
-            document[@"fields"] = document[@"fields"];
-        } else if (self.savePolicy == CKRecordSaveIfServerRecordUnchanged && record.recordChangeTag) {
-            document[@"recordChangeTag"] = record.recordChangeTag;
-        }
-        [saves addObject:@{@"operationType": record.recordChangeTag ? @"update" : @"create",
-                           @"record": document}];
-    }
-    NSMutableArray *deletes = [NSMutableArray array];
-    for (CKRecordID *recordID in self.recordIDsToDelete) {
-        [deletes addObject:@{@"operationType": @"forceDelete", @"recordID": RevenantCKRecordIDDocument(recordID)}];
-    }
+    NSArray<CKRecord *> *saves = self.recordsToSave ?: @[];
+    NSArray<CKRecordID *> *deletes = self.recordIDsToDelete ?: @[];
     if (!saves.count && !deletes.count) {
         NSError *error = RevenantCKEmptyRequestError(self.database);
         if (self.modifyRecordsCompletionBlock) {
@@ -186,19 +169,14 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
         [self revenant_finish];
         return;
     }
-    NSMutableDictionary *body = [NSMutableDictionary dictionary];
-    if (saves.count) {
-        body[@"records"] = saves;
-    }
-    if (deletes.count) {
-        body[@"records"] = body[@"records"] ?: [NSMutableArray array];
-        [body[@"records"] addObjectsFromArray:deletes];
-    }
-    if (self.atomic) {
-        body[@"atomic"] = @YES;
-    }
-    if (self.clientChangeTokenData) {
-        body[@"clientChangeToken"] = [self.clientChangeTokenData base64EncodedStringWithOptions:0];
+    NSError *requestError = nil;
+    NSDictionary *body = RevenantCKModifyRecordsDocument(saves, deletes, self.savePolicy, self.atomic, &requestError);
+    if (!body) {
+        if (self.modifyRecordsCompletionBlock) {
+            self.modifyRecordsCompletionBlock(nil, nil, requestError);
+        }
+        [self revenant_finish];
+        return;
     }
     __unsafe_unretained CKModifyRecordsOperation *weakSelf = self;
     [self runMethod:@"POST" path:@"records/modify" body:body completion:^(id answer, NSError *error) {

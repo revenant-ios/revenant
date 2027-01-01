@@ -216,18 +216,14 @@
 - (void)saveRecord:(CKRecord *)record
  completionHandler:(void (^)(CKRecord *record, NSError *error))completionHandler
 {
-    NSMutableDictionary *document = [NSMutableDictionary dictionary];
-    document[@"recordName"] = record.recordID.recordName;
-    document[@"recordType"] = record.recordType;
-    document[@"zoneID"] = RevenantCKZoneIDDocument(record.recordID.zoneID);
-    document[@"fields"] = RevenantCKFieldsToJSON(RevenantCKFieldsSnapshot(record));
-    NSDictionary *system = RevenantCKSystemFieldsSnapshot(record);
-    if (system[@"recordChangeTag"]) {
-        [document addEntriesFromDictionary:system];
+    NSError *requestError = nil;
+    NSDictionary *request = RevenantCKModifyRecordsDocument(@[record], @[], CKRecordSaveIfServerRecordUnchanged, YES, &requestError);
+    if (!request) {
+        completionHandler(nil, requestError);
+        return;
     }
-    NSString *operationType = record.recordChangeTag ? @"update" : @"create";
     [self perform:@"POST" path:@"records/modify"
-            body:@{@"records": @[@{@"operationType": operationType, @"record": document}]}
+            body:request
        completion:^(id body, NSError *error) {
         if (error) {
             completionHandler(nil, error);
@@ -242,9 +238,14 @@
 - (void)deleteRecordWithID:(CKRecordID *)recordID
          completionHandler:(void (^)(CKRecordID *recordID, NSError *error))completionHandler
 {
+    NSError *requestError = nil;
+    NSDictionary *request = RevenantCKModifyRecordsDocument(@[], @[recordID], CKRecordSaveIfServerRecordUnchanged, YES, &requestError);
+    if (!request) {
+        completionHandler(nil, requestError);
+        return;
+    }
     [self perform:@"POST" path:@"records/modify"
-            body:@{@"records": @[@{@"operationType": @"forceDelete",
-                                   @"recordID": RevenantCKRecordIDDocument(recordID)}]}
+            body:request
        completion:^(id body, NSError *error) {
         if (error) {
             completionHandler(nil, error);

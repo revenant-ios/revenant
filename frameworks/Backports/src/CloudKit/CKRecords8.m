@@ -523,7 +523,11 @@ typedef NS_ENUM(NSInteger, CKRecordZoneEncryptionScope) {
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
     CKRecordZoneID *zone = [coder decodeObjectOfClass:[CKRecordZoneID class] forKey:@"zoneID"];
-    return [self initWithZoneID:zone];
+    self = [self initWithZoneID:zone];
+    if (self) {
+        _capabilities = [[coder decodeObjectOfClass:[NSNumber class] forKey:@"capabilities"] unsignedIntegerValue];
+    }
+    return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
@@ -591,6 +595,7 @@ static NSString *RevenantZoneText(CKRecordZoneID *zone)
 - (void)revenant_setValue:(id)object forKey:(NSString *)key encrypted:(BOOL)encrypted;
 - (NSArray *)revenant_encryptedKeys;
 - (NSArray *)revenant_changedEncryptedKeys;
+- (void)revenant_setServerValue:(id)value forKey:(NSString *)key;
 @end
 
 @interface RevenantCKEncryptedValueStore : NSObject <CKRecordKeyValueSetting>
@@ -742,6 +747,15 @@ static NSString *RevenantZoneText(CKRecordZoneID *zone)
     return [_changedEncryptedKeys copy];
 }
 
+- (void)revenant_setServerValue:(id)value forKey:(NSString *)key
+{
+    if (value) {
+        _fields[key] = value;
+    } else {
+        [_fields removeObjectForKey:key];
+    }
+}
+
 - (id)objectForKeyedSubscript:(NSString *)key { return [self objectForKey:key]; }
 - (void)setObject:(id)object forKeyedSubscript:(NSString *)key { [self setObject:object forKey:key]; }
 
@@ -865,3 +879,13 @@ static NSSet *RevenantCKArchivedValueClasses(void)
 }
 
 @end
+
+NSArray *RevenantCKRecordEncryptedKeys(CKRecord *record)
+{
+    return [record revenant_encryptedKeys];
+}
+
+void RevenantCKRecordSetServerValue(CKRecord *record, id value, NSString *key)
+{
+    [record revenant_setServerValue:value forKey:key];
+}

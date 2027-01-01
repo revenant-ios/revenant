@@ -61,6 +61,31 @@ the backport does not create one. The answers follow from that:
 The runtime case `cloudkit_no_account` checks these answers on iOS 6.1.3. It has no macOS oracle, because a macOS run would contact
 the iCloud account of the machine.
 
+## Requests of the record operations
+
+The save and delete requests follow the `records/modify` page of the CloudKit Web Services Reference
+(https://developer.apple.com/library/archive/documentation/DataManagement/Conceptual/CloudKitWebServicesReference/ModifyRecords.html),
+and the value types follow its Types and Dictionaries page
+(https://developer.apple.com/library/archive/documentation/DataManagement/Conceptual/CloudKitWebServicesReference/Types.html).
+
+- The body has `operations`, one `zoneID` at the top level, and `atomic` (default true). A request takes one zone; records in
+  several zones fail with `CKErrorInvalidArguments`.
+- An operation is `{operationType, record}`. A create names the record type; an update sends the change tag; a forced update
+  names the type and sends no tag. A deletion is `forceDelete` with `record: {recordName}`.
+- A field is `{value: …}`. A date is a number of milliseconds since 1970; a location, a reference and a list are the dictionaries
+  and arrays of the Types page. A fetched record reads the `value` of each field.
+- The answer has `records`, one result per operation; each result is read as a record dictionary.
+- Encrypted values are not sent: the Web Services Reference documents no encrypted field type, so a record with encrypted values
+  fails with `CKErrorInvalidArguments` inside `CKErrorPartialFailure`, keyed by its record ID. Nothing is sent for the request
+  and no value is sent as plaintext.
+- A parent or share reference is not sent, for the same reason: the page documents no parent key in a record, so a record with
+  one fails the same way.
+- A fetched record has no changed keys, as on macOS.
+
+Not checked against the reference, for separate issues: `zones/modify`, `subscriptions/modify`, `records/lookup`, `records/query`,
+`changes/*`, the asset upload steps (an asset is sent as a checksum and size with an empty wrapping key, without the upload step the page describes), and the `clientChangeToken`
+of the modify operation, which the modify page does not list and is no longer sent.
+
 ## Known differences
 
 - The Foundation class names in messages are the ones of the running system (`__NSDictionaryI` on iOS 6, `NSConstantDictionary`
@@ -73,6 +98,8 @@ the iCloud account of the machine.
 ## Checks
 
 - `cloudkit_record_oracle_test.lua` (`backports/cloudkit_record`): the runtime case, compiled for macOS, equal to macOS CloudKit.
+- `cloudkit_request_bodies_test.lua` (`backports/cloudkit_request_bodies`): the CloudKit sources compiled for macOS, with the request
+  bodies of the record operations, the refusals, the fetched change state and the zone archive.
 - `cloudkit_record` and `cloudkit_no_account` (`backports_runtime`): the same expectations on iOS 6.1.3, and the no-account answers.
 - `cloudkit_record_value` (`backports_runtime`): the conformances of the Foundation classes, `CLLocation`, `CKReference` and
   `CKAsset` to `CKRecordValue`.
