@@ -99,13 +99,14 @@ static RevenantSKVertex RevenantSKMakeVertex(CGPoint point, CGPoint uv, CGAffine
     return vertex;
 }
 
-static void RevenantSKAddQuad(RevenantSKDrawList *list, CGPoint p[4], CGPoint uv[4], CGAffineTransform toView, const unsigned char *colour, SKTexture *texture, SKBlendMode blend, CGFloat z)
+static void RevenantSKAddQuad(RevenantSKDrawList *list, CGPoint p[4], CGPoint uv[4], CGAffineTransform toView, const unsigned char *colour, SKTexture *texture, CGImageRef image, SKBlendMode blend, CGFloat z)
 {
     RevenantSKEnsure((void **)&list->quads, &list->quadCapacity, list->quadCount + 1, sizeof(RevenantSKQuad));
     RevenantSKQuad *quad = &list->quads[list->quadCount++];
     quad->z = (float)z;
     quad->sequence = list->sequence++;
     quad->texture = texture;
+    quad->image = image;
     quad->blendMode = blend;
     quad->vertices[0] = RevenantSKMakeVertex(p[0], uv[0], toView, colour);
     quad->vertices[1] = RevenantSKMakeVertex(p[1], uv[1], toView, colour);
@@ -152,7 +153,7 @@ static void RevenantSKEmitSprite(RevenantSKDrawList *list, SKSpriteNode *sprite,
             CGPointMake(rect.origin.x + rect.size.width, 1 - (rect.origin.y + rect.size.height)),
             CGPointMake(rect.origin.x + rect.size.width, 1 - rect.origin.y),
         };
-        RevenantSKAddQuad(list, p, uv, spriteToView, bytes, texture, sprite.blendMode, z);
+        RevenantSKAddQuad(list, p, uv, spriteToView, bytes, texture, NULL, sprite.blendMode, z);
         return;
     }
     CGSize textureSize = texture != nil ? texture.size : CGSizeMake(width, height);
@@ -186,9 +187,29 @@ static void RevenantSKEmitSprite(RevenantSKDrawList *list, SKSpriteNode *sprite,
                 CGPointMake(tu[cx + 1], 1 - tv[cy + 1]),
                 CGPointMake(tu[cx + 1], 1 - tv[cy]),
             };
-            RevenantSKAddQuad(list, p, uv, spriteToView, bytes, texture, sprite.blendMode, z);
+            RevenantSKAddQuad(list, p, uv, spriteToView, bytes, texture, NULL, sprite.blendMode, z);
         }
     }
+}
+
+static void RevenantSKEmitRaster(RevenantSKDrawList *list, SKNode *node, CGAffineTransform abs, CGFloat alpha, CGFloat z, CGAffineTransform toView)
+{
+    RevenantSKRasterCache *cache = RevenantSKRasterFor(node);
+    if (cache.texture == nil) {
+        return;
+    }
+    CGRect r = cache.rect;
+    CGFloat minX = CGRectGetMinX(r), maxX = CGRectGetMaxX(r), minY = CGRectGetMinY(r), maxY = CGRectGetMaxY(r);
+    CGPoint p[4] = {CGPointMake(minX, minY), CGPointMake(minX, maxY), CGPointMake(maxX, maxY), CGPointMake(maxX, minY)};
+    CGPoint uv[4] = {CGPointMake(0, 1), CGPointMake(0, 0), CGPointMake(1, 0), CGPointMake(1, 1)};
+    unsigned char bytes[4] = {RevenantSKByte(alpha), RevenantSKByte(alpha), RevenantSKByte(alpha), RevenantSKByte(alpha)};
+    SKBlendMode blend = SKBlendModeAlpha;
+    if ([node isKindOfClass:[SKLabelNode class]]) {
+        blend = ((SKLabelNode *)node).blendMode;
+    } else {
+        blend = ((SKShapeNode *)node).blendMode;
+    }
+    RevenantSKAddQuad(list, p, uv, CGAffineTransformConcat(abs, toView), bytes, cache.texture, cache.image, blend, z);
 }
 
 static void RevenantSKVisit(RevenantSKDrawList *list, SKNode *node, CGAffineTransform parent, CGFloat alpha, CGFloat z, CGAffineTransform toView)
@@ -209,6 +230,9 @@ static void RevenantSKVisit(RevenantSKDrawList *list, SKNode *node, CGAffineTran
     CGFloat nodeZ = z + node.zPosition;
     if ([node isKindOfClass:[SKSpriteNode class]]) {
         RevenantSKEmitSprite(list, (SKSpriteNode *)node, abs, nodeAlpha, nodeZ, toView);
+    }
+    else if ([node isKindOfClass:[SKLabelNode class]] || [node isKindOfClass:[SKShapeNode class]]) {
+        RevenantSKEmitRaster(list, node, abs, nodeAlpha, nodeZ, toView);
     }
     for (SKNode *child in node.children) {
         RevenantSKVisit(list, child, abs, nodeAlpha, nodeZ, toView);
@@ -251,11 +275,12 @@ void RevenantSKDrawListBuild(RevenantSKDrawList *list, SKScene *scene, CGSize vi
     for (NSUInteger i = 0; i < list->quadCount; i++) {
         RevenantSKQuad *quad = &list->quads[list->order[i]];
         memcpy(&list->vertices[list->vertexCount], quad->vertices, sizeof(quad->vertices));
-        if (list->runCount > 0 && list->runs[list->runCount - 1].texture == quad->texture && list->runs[list->runCount - 1].blendMode == quad->blendMode) {
+        if (list->runCount > 0 && list->runs[list->runCount - 1].texture == quad->texture && list->runs[list->runCount - 1].image == quad->image && list->runs[list->runCount - 1].blendMode == quad->blendMode) {
             list->runs[list->runCount - 1].count += 6;
         } else {
             RevenantSKRun next;
             next.texture = quad->texture;
+            next.image = quad->image;
             next.blendMode = quad->blendMode;
             next.first = list->vertexCount;
             next.count = 6;

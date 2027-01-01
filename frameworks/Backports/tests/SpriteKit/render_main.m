@@ -35,6 +35,23 @@ static SKTexture *MakeTexture(NSUInteger width, NSUInteger height, const unsigne
     return texture;
 }
 
+static TextureData *DataOfImage(CGImageRef image)
+{
+    NSUInteger width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+    unsigned char *bytes = calloc(width * height * 4, 1);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(bytes, width, height, 8, width * 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrderDefault);
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+    TextureData *data = malloc(sizeof(TextureData));
+    data->bytes = bytes;
+    data->width = width;
+    data->height = height;
+    data->nearest = NO;
+    return data;
+}
+
 static TextureData *DataOf(SKTexture *texture)
 {
     NSValue *value = gTextures[[NSValue valueWithNonretainedObject:texture]];
@@ -119,7 +136,7 @@ static void Rasterise(RevenantSKDrawList *list, float *target, NSUInteger width,
 {
     for (NSUInteger r = 0; r < list->runCount; r++) {
         RevenantSKRun run = list->runs[r];
-        TextureData *texture = DataOf(run.texture);
+        TextureData *texture = run.image != NULL ? DataOfImage(run.image) : DataOf(run.texture);
         for (NSUInteger t = run.first; t < run.first + run.count; t += 3) {
             RevenantSKVertex *a = &list->vertices[t], *b = &list->vertices[t + 1], *c = &list->vertices[t + 2];
             float minX = fminf(a->x, fminf(b->x, c->x)), maxX = fmaxf(a->x, fmaxf(b->x, c->x));
@@ -170,6 +187,22 @@ static void Compare(const char *label, NSData *reference, float *ours, NSUIntege
         }
     }
     printf("RENDER %s max %d mean %.3f over2 %d of %lu\n", label, maxDiff, sum / (count * 3), over2, (unsigned long)(count * 3));
+    if (getenv("REVENANT_RENDER_ASCII") != NULL && strstr(label, getenv("REVENANT_RENDER_ASCII")) != NULL) {
+        for (NSUInteger row = 0; row < height; row += 4) {
+            for (NSUInteger col = 0; col < width; col += 2) {
+                NSUInteger i = row * width + col;
+                int r = ref[i * 4];
+                printf("%c", r > 128 ? '#' : (r > 0 ? '+' : '.'));
+            }
+            printf("   ");
+            for (NSUInteger col = 0; col < width; col += 2) {
+                NSUInteger i = row * width + col;
+                float o = ours[i * 3];
+                printf("%c", o > 0.5f ? '#' : (o > 0.0f ? '+' : '.'));
+            }
+            printf("\n");
+        }
+    }
     if (getenv("REVENANT_RENDER_DETAIL") != NULL && maxDiff > 2) {
         NSUInteger x = worst % width, row = worst / width;
         printf("  worst at image (%lu,%lu) reference %d %d %d ours %.0f %.0f %.0f\n", (unsigned long)x, (unsigned long)row,
@@ -394,6 +427,68 @@ int main(void)
             n.anchorPoint = CGPointMake(0, 0);
             n.centerRect = CGRectMake(0.25, 0.25, 0.5, 0.5);
             [parent addChild:n];
+        });
+        CGSize large = CGSizeMake(200, 200);
+        RunScene("label default", large, large, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKLabelNode *label = [SKLabelNode labelNodeWithText:@"Hg"];
+            label.position = CGPointMake(100, 100);
+            [s addChild:label];
+        });
+        SKLabelHorizontalAlignmentMode horizontals[] = {SKLabelHorizontalAlignmentModeCenter, SKLabelHorizontalAlignmentModeLeft, SKLabelHorizontalAlignmentModeRight};
+        SKLabelVerticalAlignmentMode verticals[] = {SKLabelVerticalAlignmentModeBaseline, SKLabelVerticalAlignmentModeCenter, SKLabelVerticalAlignmentModeTop, SKLabelVerticalAlignmentModeBottom};
+        const char *hnames[] = {"center", "left", "right"};
+        const char *vnames[] = {"baseline", "center", "top", "bottom"};
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 4; j++) {
+                char label[96];
+                snprintf(label, sizeof(label), "label helvetica 40 h %s v %s", hnames[i], vnames[j]);
+                SKLabelHorizontalAlignmentMode h = horizontals[i];
+                SKLabelVerticalAlignmentMode v = verticals[j];
+                RunScene(label, large, large, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+                    SKLabelNode *node = [SKLabelNode labelNodeWithText:@"Hg"];
+                    node.fontName = @"Helvetica";
+                    node.fontSize = 40;
+                    node.fontColor = [NSColor whiteColor];
+                    node.horizontalAlignmentMode = h;
+                    node.verticalAlignmentMode = v;
+                    node.position = CGPointMake(100, 100);
+                    [s addChild:node];
+                });
+            }
+        }
+        RunScene("label alpha half", large, large, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKLabelNode *node = [SKLabelNode labelNodeWithText:@"Hg"];
+            node.fontName = @"Helvetica";
+            node.fontSize = 40;
+            node.fontColor = [NSColor colorWithDeviceRed:1 green:0.5 blue:0 alpha:1];
+            node.alpha = 0.5;
+            node.position = CGPointMake(100, 100);
+            [s addChild:node];
+        });
+        RunScene("shape fill and stroke", large, large, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CGPathRef path = CGPathCreateWithRect(CGRectMake(50, 50, 60, 60), NULL);
+            SKShapeNode *node = [SKShapeNode shapeNodeWithPath:path];
+            CGPathRelease(path);
+            node.fillColor = [NSColor redColor];
+            node.strokeColor = [NSColor whiteColor];
+            node.lineWidth = 4;
+            [s addChild:node];
+        });
+        RunScene("shape glow 10", large, large, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CGPathRef path = CGPathCreateWithRect(CGRectMake(50, 50, 60, 60), NULL);
+            SKShapeNode *node = [SKShapeNode shapeNodeWithPath:path];
+            CGPathRelease(path);
+            node.fillColor = [NSColor blackColor];
+            node.strokeColor = [NSColor whiteColor];
+            node.lineWidth = 4;
+            node.glowWidth = 10;
+            [s addChild:node];
+        });
+        RunScene("shape default colours, circle", large, large, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CGPathRef path = CGPathCreateWithEllipseInRect(CGRectMake(40, 40, 120, 80), NULL);
+            SKShapeNode *node = [SKShapeNode shapeNodeWithPath:path];
+            CGPathRelease(path);
+            [s addChild:node];
         });
         Run("centerRect 1/3 inset", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
             SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:plain size:CGSizeMake(60, 60)];

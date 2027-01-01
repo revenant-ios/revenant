@@ -387,7 +387,8 @@ per run, quads sorted by accumulated `zPosition` and then by tree order. `framew
 `SpriteKitView7.m` calls it after the background clear.
 
 Step 1 draws sprites (`SKSpriteNode` with a texture or a colour), the node transforms, alpha, `hidden`, blend modes and
-the scene's scale mode. Labels, shapes, crop and effect nodes, `textureFromNode:`, and the statistics are not drawn yet.
+the scene's scale mode, and labels and shapes (see the section below). Crop and effect nodes, `textureFromNode:`, and the
+statistics are not drawn yet.
 A texture without an image (`textureWithData:`) is not drawn; it is skipped.
 
 ### Measured against SKRenderer
@@ -450,6 +451,51 @@ No known gap remains among the 30 scenes of `spritekit_render`.
   pixels do not.
 - A texture's image is kept by a token (`RevenantSKImageToken`) shared with its sub-textures, so the GL layer uploads one
   texture per image and filter.
+
+### Labels and shapes
+
+`SKRaster8.m` (host-compilable) rasterises a label or a shape once into a premultiplied bitmap, which the builder then draws
+as a quad in the node's space, with the node's alpha and blend mode. The raster is cached on the node (associated object),
+keyed by the properties that change it (the text, font, size, colours, alignments; the path, line width, glow width,
+caps, joins, miter limit), so a frame that changes nothing does no text layout and no drawing.
+
+What the framework does, measured on the Mac with `SKRenderer`:
+
+- Defaults: a label with no font set uses `HelveticaNeue-UltraLight` at 32 points, white, centred horizontally and on the
+  baseline. A shape has a clear fill, a white stroke of width 1, no glow, butt caps, bevel joins and a miter limit of 0.5.
+  The backport's classes use the same defaults.
+- Label alignment, with `A` the font's ascent and `D` its descent (both from the font): the horizontal `center`, `left`
+  and `right` put the centre, the left edge and the right edge of the line at the node's x. Vertically `baseline` puts the
+  baseline at the node's y, `top` puts it at `y - A`, `bottom` at `y + D`, and `center` at `y - (A - D) / 2`. At 40 points
+  Helvetica with `Hg`: ascent 30.8, descent 9.2, and the measured glyph rows agree with these within a pixel.
+- Label origins snap to whole pixels. The ink of a label at x 100.25 starts one column to the right of one at 100.0, and
+  the rows change between 100.25 and 100.5. The backport does not snap yet (see the gap below).
+- Shape line width 0 draws no stroke. The stroke is centred on the path. A red fill with a 4-point white stroke on a
+  60-point square, at the edge row, has the stroke covering two points either side of the edge.
+- Glow: the glow is drawn over the fill, so it shows inside the shape too. Its intensity falls linearly from about 0.93 next
+  to the stroke, to zero at about `glowWidth + lineWidth / 2` outside the path and about `glowWidth` inside it (measured on a
+  4-point stroke with a glow of 10: zero at 12 points out and 10 in).
+
+Compared with `SKRenderer` (`spritekit_render`, 47 scenes in all, the label and shape scenes included):
+
+| scenes | largest difference | mean difference | what differs |
+| --- | --- | --- | --- |
+| labels, default and Helvetica 40 in all alignments, alpha 0.5 | up to 255 at glyph edges | 1 to 5 | glyph rasterisation (ours is about a point narrower on the `H` stems) and the whole-pixel snap |
+| shape fill and stroke, default colours (circle) | 49 to 88 | 0.2 to 0.7 | antialiasing of the edge |
+| shape glow 10 | up to 72 | about 2 | the glow's zero crossing and its falloff near the path differ by about two points |
+
+The limits in `spritekit_render_test.lua` are these measured values, so a regression fails. They are not a claim that labels
+are pixel-exact.
+
+Not built, or not matched:
+
+- Label origins are not snapped to whole pixels, so a label at a fractional position is up to a pixel off the framework.
+- Labels and shapes are rasterised at one pixel per point. On a double-resolution screen the framework renders them at
+  device resolution; the backport's rasters are blurrier there. Measured on the host only.
+- The glow's zero crossing and its falloff near the path are approximated (the distance from the stroke's pixels, not from
+  the path); the error is about two points.
+- Multi-line labels, label wrapping, and fonts that the device does not have (they fall back to Helvetica) are not checked.
+- The device path (CoreText on the phone) is compiled for armv7 and arm64 only, and is not run on the emulator or the phone.
 
 ### Cost on the A5 (not measured yet)
 
