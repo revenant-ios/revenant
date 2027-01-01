@@ -42,6 +42,12 @@ static CGColorRef revenant_ma_color(CGFloat red, CGFloat green, CGFloat blue, CG
     return color;
 }
 
+static void revenant_ma_post_settings_changed(void)
+{
+    CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(), kMACaptionAppearanceSettingsChangedNotification, NULL, NULL, true);
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), kMACaptionAppearanceSettingsChangedNotification, NULL, NULL, true);
+}
+
 static NSArray *revenant_ma_languages(NSString *name)
 {
     CFArrayRef stored = (CFArrayRef)revenant_ma_stored(name);
@@ -75,7 +81,8 @@ bool MACaptionAppearanceAddSelectedLanguage(MACaptionAppearanceDomain domain, CF
     if (identifier.length == 0) {
         return false;
     }
-    NSMutableArray<NSString *> *languages = [revenant_ma_languages(revenant_ma_language_key(domain)) mutableCopy];
+    NSArray<NSString *> *previous = revenant_ma_languages(revenant_ma_language_key(domain));
+    NSMutableArray<NSString *> *languages = [previous mutableCopy];
     NSString *base = [[identifier componentsSeparatedByString:@"-"] firstObject];
     [languages removeObject:identifier];
     [languages removeObject:base];
@@ -84,6 +91,9 @@ bool MACaptionAppearanceAddSelectedLanguage(MACaptionAppearanceDomain domain, CF
         [languages insertObject:base atIndex:1];
     }
     revenant_ma_store(revenant_ma_language_key(domain), (__bridge CFArrayRef)languages);
+    if (domain == kMACaptionAppearanceDomainUser && ![languages isEqualToArray:previous]) {
+        revenant_ma_post_settings_changed();
+    }
     return true;
 }
 
@@ -100,7 +110,11 @@ MACaptionAppearanceDisplayType MACaptionAppearanceGetDisplayType(MACaptionAppear
 
 void MACaptionAppearanceSetDisplayType(MACaptionAppearanceDomain domain, MACaptionAppearanceDisplayType displayType)
 {
+    MACaptionAppearanceDisplayType previous = MACaptionAppearanceGetDisplayType(domain);
     revenant_ma_store(revenant_ma_display_key(domain), (__bridge CFNumberRef)@(displayType));
+    if (domain == kMACaptionAppearanceDomainUser && previous != displayType) {
+        revenant_ma_post_settings_changed();
+    }
 }
 
 CFArrayRef MACaptionAppearanceCopyPreferredCaptioningMediaCharacteristics(MACaptionAppearanceDomain domain)

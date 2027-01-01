@@ -63,6 +63,24 @@ static void print_domain(MACaptionAppearanceDomain domain)
     }
 }
 
+static int local_changes;
+static int darwin_changes;
+
+static void count_local(CFNotificationCenterRef center, void *observer, CFNotificationName name, const void *object, CFDictionaryRef info)
+{
+    local_changes++;
+}
+
+static void count_darwin(CFNotificationCenterRef center, void *observer, CFNotificationName name, const void *object, CFDictionaryRef info)
+{
+    darwin_changes++;
+}
+
+static void pump(void)
+{
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, false);
+}
+
 static void clear_keys(void)
 {
     CFStringRef domain = CFSTR("com.revenant.mediaaccessibility");
@@ -82,6 +100,8 @@ int main(int argc, char **argv)
             return 0;
         }
         clear_keys();
+        CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), NULL, count_local, kMACaptionAppearanceSettingsChangedNotification, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, count_darwin, kMACaptionAppearanceSettingsChangedNotification, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
         printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicDescribesMusicAndSoundForAccessibility UTF8String]);
         printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicTranscribesSpokenDialogForAccessibility UTF8String]);
         printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicDescribesVideoForAccessibility UTF8String]);
@@ -91,11 +111,22 @@ int main(int argc, char **argv)
         printf("audible %ld\n", (long)CFArrayGetCount(audible));
         CFRelease(audible);
         printf("add language %d\n", (int)MACaptionAppearanceAddSelectedLanguage(kMACaptionAppearanceDomainUser, CFSTR("fr-CA")));
+        pump();
+        printf("changes after language add local %d darwin %d\n", local_changes, darwin_changes);
+        printf("add language again %d\n", (int)MACaptionAppearanceAddSelectedLanguage(kMACaptionAppearanceDomainUser, CFSTR("fr-CA")));
+        pump();
+        printf("changes after same language local %d darwin %d\n", local_changes, darwin_changes);
         CFArrayRef languages = MACaptionAppearanceCopySelectedLanguages(kMACaptionAppearanceDomainUser);
         printf("languages %s\n", [[(__bridge NSArray *)languages description] stringByReplacingOccurrencesOfString:@"\n" withString:@""].UTF8String);
         CFRelease(languages);
         MACaptionAppearanceSetDisplayType(kMACaptionAppearanceDomainUser, kMACaptionAppearanceDisplayTypeAlwaysOn);
+        pump();
         printf("user display after set %d\n", (int)MACaptionAppearanceGetDisplayType(kMACaptionAppearanceDomainUser));
+        printf("default display after user set %d\n", (int)MACaptionAppearanceGetDisplayType(kMACaptionAppearanceDomainDefault));
+        printf("changes after display set local %d darwin %d\n", local_changes, darwin_changes);
+        MACaptionAppearanceSetDisplayType(kMACaptionAppearanceDomainUser, kMACaptionAppearanceDisplayTypeAlwaysOn);
+        pump();
+        printf("changes after same display local %d darwin %d\n", local_changes, darwin_changes);
         clear_keys();
     }
     return 0;

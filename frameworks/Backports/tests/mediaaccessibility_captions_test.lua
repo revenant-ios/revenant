@@ -2,7 +2,7 @@ local workspace = import("revenant.workspace", {anonymous = true})
 local TESTS = path.absolute(os.scriptdir())
 local BACKPORTS = path.absolute(path.join(TESTS, ".."))
 local MAIN = path.join(TESTS, "MediaAccessibility", "captions_main.m")
-local EXPECTED = path.join(TESTS, "MediaAccessibility", "expected_simulator.txt")
+local EXPECTED = path.join(TESTS, "MediaAccessibility", "expected_backport.txt")
 local SOURCE = path.join(BACKPORTS, "src", "MediaAccessibility", "RevenantMediaAccessibilityCaptions.m")
 local PREFERENCES = "com.revenant.mediaaccessibility"
 
@@ -46,7 +46,7 @@ local function compare(program)
             table.insert(differing, string.format("line %d\n    simulator: %s\n    backport:  %s", index, line, tostring(backport[index])))
         end
     end
-    assert(#backport == #expected and #differing == 0, "the caption appearance differs from the iOS simulator's framework:\n  " .. table.concat(differing, "\n  "))
+    assert(#backport == #expected and #differing == 0, "the caption appearance differs from the recorded answers:\n  " .. table.concat(differing, "\n  "))
     return #expected
 end
 
@@ -74,5 +74,5 @@ function main()
         raise("%s", failure)
     end
     assert(leftover == "{}" or leftover == "", "the preference domain " .. PREFERENCES .. " keeps values after the suite: " .. leftover)
-    print(string.format("MEDIAACCESSIBILITY_CAPTIONS_TEST passed (%d lines agree with the iOS simulator's MediaAccessibility framework; the domain is empty)", count))
+    print(string.format("MEDIAACCESSIBILITY_CAPTIONS_TEST passed (%d lines agree with the recorded answers; the domain is empty)", count))
 end

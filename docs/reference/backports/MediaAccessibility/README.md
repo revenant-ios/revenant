@@ -24,6 +24,13 @@ settings. The same calls on macOS give the same answers, line for line. The meas
 - Display type defaults to `ForcedOnly` (0), as macOS gives it. The simulator gave 1 for the default domain on one device and 0
   on another, so the default is not stable there; the backport keeps 0.
 
+## Change notification
+
+A change of a user-domain display type or selected languages posts `kMACaptionAppearanceSettingsChangedNotification` on the
+local and the Darwin notification centre, as the simulator's framework does: a write that does not change the value posts
+nothing, and a default-domain write posts nothing. The measurement is in `captions_main.m`, with its counts in
+`expected_backport.txt`.
+
 ## Persistence
 
 Setters persist under `com.revenant.mediaaccessibility` (the app's own preference domain, per user), not under Apple's
@@ -37,7 +44,6 @@ true. The simulator does the same (`fr-CA` then `fr`).
 
 - Setting the display type in the user domain does not change the default domain. The simulator's framework does (the default
   domain then reads the same value), so a program that reads the default domain after a user set gets the older value here.
-- No `kMACaptionAppearanceSettingsChangedNotification` is posted.
 - The default selected languages are empty. The simulator returns the device's language list, for example
   `en-US@rg=plzzzz` and `en` for the en_US device, in a form this backport does not reproduce.
 - `kMACaptionAppearanceDomainVideoConferencing` (iOS 27) is read as the default domain.
