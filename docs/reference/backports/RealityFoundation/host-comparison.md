@@ -78,8 +78,9 @@ The macOS build is not a device build. The armv7 check is separate (below).
   against Apple's vertex order or winding.
 - **Corner radius.** `generateBox` accepts `cornerRadius` and does not round the box. The bounds of a rounded box match Apple's
   because the corner radius does not change them; the surface does.
-- **Convex hull cost.** The faces are found by testing every triple of points, so the cost grows with the fourth power of the
-  point count. Shapes made from a mesh with many vertices are slow to build on a device and are not measured.
+- **Large convex hulls.** Apple's hull has at most 255 faces and is made simpler beyond that: an ellipsoid of 129 points keeps
+  its volume, one of 200 loses 2.8 percent and one of 1000 4.7 percent against the exact hull. Ours stays exact, so its mass and
+  volume are larger there.
 - **Not compared at all.** Ray and convex casts (`Simulation.swift`), animation timing and blending (`Animation.swift`),
   queries (`Query.swift`), physics bodies and joints beyond the mass properties (`Physics.swift`), particles, inverse
   kinematics, materials, and the anchoring and synchronisation components. Casts and physics need a scene, and animation
@@ -91,3 +92,13 @@ The macOS build is not a device build. The armv7 check is separate (below).
 SDK and the Swift runtime of the package store, with `-typecheck` and the lowered overlay. The check ran outside xmake, with
 the paths of the sibling store. It does not run the programs, and it does not build the packages; `packages/r/realityfoundation`
 and `packages/r/realitykit` build them on the device path.
+
+## The convex hull
+
+The faces are found by walking from face to face over their shared edges, so the cost grows with the number of points times the
+number of faces. On the Mac 200 points take 0.7 ms (58 ms when every triple of points was tested), 325 points 0.7 ms (340 ms), and
+2145 points 16 ms. Points closer than the tolerance count as one, and faces are told apart by their corners: the hull of a round
+200-point shape had lost 12 faces and 3 percent of its volume before. The time on a device is not measured.
+
+The principal axes of inertia are reached by rotating from the body's own axes, as Apple's are, so a body already aligned keeps
+the identity orientation and its moments stay in the order x, y, z.

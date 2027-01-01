@@ -17,6 +17,12 @@ enum PhysicsMass {
                                                                SIMD3<Float>(1, 1, -1), SIMD3<Float>(-1, -1, 1), SIMD3<Float>(1, -1, 1),
                                                                SIMD3<Float>(-1, 1, 1), SIMD3<Float>(1, 1, 1), SIMD3<Float>(0, 0, 0),
                                                                SIMD3<Float>(0, -1, 0.5)])),
+            ("convex ellipsoid", ShapeResource.generateConvex(from: (0..<60).map { index in
+                let height = 1 - 2 * (Float(index) + 0.5) / 60
+                let radius = (1 - height * height).squareRoot()
+                let angle = Float(index) * 2.399963
+                return SIMD3<Float>(3 * radius * cos(angle), 2 * height, radius * sin(angle))
+            })),
         ]
         for (name, shape) in shapes {
             let byMass = PhysicsMassProperties(shape: shape, mass: 2)
