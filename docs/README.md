@@ -10,6 +10,7 @@ The documents of revenant, by kind ([Diátaxis](https://diataxis.fr)): tutorials
 | [Architecture](explanation/architecture.md) | the three layers, what each top-level folder is, and how an app built outside gets our libraries |
 | [Target architecture](explanation/target-architecture.md) | the architecture the rebuild moves to: stock xmake, our code as targets, packages for upstream code only, generation by reading, and the order of work |
 | [Loading the backports](explanation/backports-loading.md) | how the backport libraries are loaded |
+| [AVFoundation services that iOS 6.1.3 lacks](explanation/backports/avfoundation-services.md) | what the 6.1.3 image has of the resource loader, compositing and metadata classes, the measured loader contract on macOS and the emulator, and what is open |
 | [Vision text recognition on iOS 6](explanation/backports/vision-text.md) | `VNRecognizeTextRequest` on Tesseract: the languages, the differences from Vision, the measurements, and the packaging |
 | [What iOS 6.1.3 can reach over TLS](explanation/backports/tls-reach-ios-6.md) | the firmware's SecureTransport versions and ciphers, the hosts it reaches, and the proposed BoringSSL fix |
 | [Metal on iOS 6](explanation/backports/metal-on-ios6.md) | the Metal render path and the fragment-pass compute that ship in v1 through air2es, the driver-level backlog for v2, the device findings, and the licence rules for both |
@@ -144,6 +145,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [libSystem: clock_gettime_nsec_np](reference/backports/libSystem/clock_gettime_nsec_np.md) | the eight clocks on iOS 6.1.3 and the one that differs from macOS in its absolute value |
 | [libSystem: OS_dispatch_queue and OS_dispatch_source](reference/backports/libSystem/OS_dispatch_classes.md) | the two dispatch classes iOS 6 registers but does not export, the proxies that bind them, and the limit of a bound symbol |
 | [libSystem: DISPATCH_DATA_DESTRUCTOR_MUNMAP](reference/backports/libSystem/dispatch_data_destructor_munmap.md) | the munmap sentinel of iOS 7, the `dispatch_data_create` wrapper and its override marker, who reaches it and who keeps the release's function, why dyld cannot interpose it |
+| [libSystem: simd and libm vector mathematics](reference/backports/libSystem/simd_math.md) | the 141 simd, libm and half-precision names iOS 6 lacks, the 20 left out and why, the measured tolerances and where Apple's answers differ |
 | [Crutches](reference/backports/crutches.md) | the stand-ins the Backports lowering uses, what each is checked against, and what removes it |
 | [GLSL ES 3.00 to 1.00 translator](https://github.com/revenant-ios/react-native/blob/main/docs/reference/react-native/glsl-translator.md) | the glslang and SPIRV-Cross prototype on three.js's ES 3.00 programs: what translates on the host, the armv7 build, and what is not checked |
 | [OpenGL ES 3 on iOS 6](reference/backports/opengles-es3.md) | the ES3 entry points on the ES2 driver: what is forwarded, emulated and refused, and why no ES3 EAGL context yet |
@@ -174,8 +176,12 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [AppIntentsMacros](reference/backports/AppIntentsMacros/README.md) | the macro plugins of AppIntents and TipKit; the package that would ship them, `revenant@appintents-macros`, does not exist yet |
 | [AuthenticationServices: errors](reference/backports/AuthenticationServices/Errors.md) | the error structs |
 | [AuthenticationServices: ASCredentialUpdater](reference/backports/AuthenticationServices/CredentialUpdater.md) | the reporting methods on iOS 6, the error they throw, and the dylib a consumer takes |
+| [AuthenticationServices: answers](reference/backports/AuthenticationServices/Answers.md) | what each passkey, security key, account creation and web browser API answers on iOS 6, and why |
 | [CloudKit: CKError](reference/backports/CloudKit/CKError.md) | `CKError` |
 | [CloudKit: CKRecord](reference/backports/CloudKit/CKRecord.md) | `CKRecord`, not yet visible to Swift on armv7 and iOS 6.1.3 |
+| [ContactsUI: the picker and the card](reference/backports/ContactsUI/README.md) | the contact picker and the contact card over iOS 6's own screens, and the differences from iOS 9 |
+| [ContactsUI: the Swift module](reference/backports/ContactsUI/SwiftModule.md) | `ContactAccessButton` and the access picker under the permission model of iOS 6 |
+| [Core Data on iOS 6](reference/backports/CoreData/README.md) | the model kept inside a store, so that a store written with an older model opens |
 | [CoreGraphics: the type of an image](reference/backports/CoreGraphics/ImageType.md) | which images answer `CGImageGetUTType` on iOS 6, how the type is kept, and which images it does not cover |
 | [CoreImage: orientation](reference/backports/CoreImage/README.md) | the CGImagePropertyOrientation forms of CIImage on iOS 6, and the EXIF forms the release already has |
 | [CoreML](reference/backports/CoreML/README.md) | `MLModel` load and compile in Swift, and the module a consumer builds |
@@ -193,20 +199,22 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [Metal: linear texture alignment](reference/backports/Metal/LinearTextureAlignment.md) | the row alignment a device reports per pixel format, the padded-row readback fix, and the slice forms of getBytes and replaceRegion |
 | [Metal: textures the driver does not draw into](reference/backports/Metal/NarrowTextures.md) | the power-of-two sizes the SGX driver refuses as a framebuffer attachment, and the renderbuffer that takes their place |
 | [Metal: the background lifecycle](reference/backports/Metal/Lifecycle.md) | why an OpenGL ES context kills the app in the background, the variant table of the device probe, what is restored across the background, and the pixel check on a jailbroken iOS 6 device |
-| [MusicKit](reference/backports/MusicKit/README.md) | MusicKit for a legacy Apple platform |
+| [MusicKit](reference/backports/MusicKit/README.md) | MusicKit for iOS 6: the catalogue types and requests of Apple's interface, the players on MPMusicPlayerController, what is not provided, and the host check against the macOS module |
 | [NaturalLanguage](reference/backports/NaturalLanguage/README.md) | the Swift forms of the recognizer, tokenizer, tagger, model and embedding members, and their refined Objective-C names |
 | [Network: nw_connection](reference/backports/Network/connection.md) | what a connection reports when it is refused, restarted, cancelled or closed by its peer, compared with Apple's library |
 | [NetworkExtension on iOS 6](reference/backports/NetworkExtension/README.md) | the on-demand rules and VPN protocol value classes compared with the macOS framework, and the VPN services not built |
 | [SpriteKit on iOS 6](reference/backports/SpriteKit/README.md) | SKAction (follow-path, colour, resize, textures, timing), the frame order, the constraints, both checked against the framework; the sound, physics and reach actions that report once; and the Box2D physics plan |
 | [MultipeerConnectivity on iOS 6](reference/backports/MultipeerConnectivity/README.md) | MCPeerID's name rules and identity compared with the macOS framework, and the session, browser and advertiser services not built |
 | [PassKit](reference/backports/PassKit/README.md) | the `capability3DS`, `capabilityEMV`, `capabilityCredit` and `capabilityDebit` aliases of `PKMerchantCapability` |
-| [RealityFoundation: SceneKit](reference/backports/RealityFoundation/SceneKit.md) | RealityFoundation and RealityKit below iOS 8.0 |
+| [RealityFoundation: SceneKit](reference/backports/RealityFoundation/SceneKit.md) | RealityFoundation and RealityKit over the SceneKit library of the backports |
+| [RealityFoundation: host comparison](reference/backports/RealityFoundation/host-comparison.md) | the clients compared with Apple's RealityKit on the Mac, what the check fixed, and what is still different or not compared |
 | [SafariServices](reference/backports/SafariServices/README.md) | `SSReadingList` on top of Safari's Reading List, checked on a jailbroken iOS 6 device |
 | [SceneKit](reference/backports/SceneKit/README.md) | the particle system's data model, the Swift module, and what the renderer does not draw |
 | [Spatial](reference/backports/Spatial/README.md) | what is built here, and how it is checked |
 | [Spatial: sources](reference/backports/Spatial/Sources.md) | the files, the Float twin generated from the Double text, and the reasons behind the matrix and geometry code |
 | [SwiftData](reference/backports/SwiftData/README.md) | the package `revenant@swift-data` |
 | [SwiftData: substrate](reference/backports/SwiftData/Substrate.md) | what the port gives SwiftData |
+| [Translation on iOS 6](reference/backports/Translation/README.md) | the refusals the port answers with, the error texts Apple's framework gives, the builtin typedefs that are not built, and what is not verified for armv7 |
 | [TipKit](reference/backports/TipKit/README.md) | the package `revenant@tipkit` |
 | [TipKit: rendering](reference/backports/TipKit/TipKit/Rendering.md) | the seam: the tip is drawn in the app |
 | [TipKit: reuse](reference/backports/TipKit/TipKit/Reuse.md) | what TipKit was compared against, and why |

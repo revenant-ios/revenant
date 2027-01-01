@@ -1,0 +1,4 @@
+module RevenantASBridge {
+    header "RevenantASBridge.h"
+    export *
+}

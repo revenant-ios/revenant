@@ -38,16 +38,19 @@
 
 + (BOOL)supportsSecureCoding
 {
-    return NO;
+    return YES;
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    return [self revenant_initWithUser:@"" password:@""];
+    return [self revenant_initWithUser:[coder decodeObjectOfClass:[NSString class] forKey:@"User"]
+                              password:[coder decodeObjectOfClass:[NSString class] forKey:@"Password"]];
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
+    [coder encodeObject:_user forKey:@"User"];
+    [coder encodeObject:_password forKey:@"Password"];
 }
 
 - (id)copyWithZone:(NSZone *)zone

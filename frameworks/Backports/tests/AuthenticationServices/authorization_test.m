@@ -82,6 +82,16 @@ int main(int argc, char **argv)
     id copy = [registration copy];
     revenant_check([[copy challenge] isEqualToData:challenge] && [[copy name] isEqualToString:@"user"], "copied registration request keeps its fields", @"differs");
 
+    id keyProvider = [[NSClassFromString(@"ASAuthorizationSecurityKeyPublicKeyCredentialProviderRevenant") alloc] initWithRelyingPartyIdentifier:@"example.com"];
+    id keyRegistration = [keyProvider createCredentialRegistrationRequestWithChallenge:challenge displayName:@"User" name:@"user" userID:userID];
+    id keyCopy = [keyRegistration copy];
+    revenant_check([[keyCopy challenge] isEqualToData:challenge] && [[keyCopy name] isEqualToString:@"user"] && [[keyCopy displayName] isEqualToString:@"User"] && [[keyCopy userID] isEqualToData:userID] && [[keyCopy relyingPartyIdentifier] isEqualToString:@"example.com"],
+                   "copied security key registration keeps its fields", @"differs");
+    NSError *keyError = revenant_perform(controllerClass, keyCopy);
+    revenant_check([keyError.domain isEqualToString:hostDomain] && keyError.code == ASAuthorizationErrorFailed, "a copied security key registration fails as the original does", keyError.description);
+    id keyAssertion = [[keyProvider createCredentialAssertionRequestWithChallenge:challenge] copy];
+    revenant_check([[keyAssertion challenge] isEqualToData:challenge] && [[keyAssertion relyingPartyIdentifier] isEqualToString:@"example.com"], "copied security key assertion keeps its fields", @"differs");
+
     ASAuthorizationAppleIDButton *hostButton = [ASAuthorizationAppleIDButton buttonWithType:ASAuthorizationAppleIDButtonTypeSignIn style:ASAuthorizationAppleIDButtonStyleWhite];
     revenant_check(hostButton.cornerRadius == RevenantASAppleIDButtonCornerRadius, "default corner radius matches the host button", [NSString stringWithFormat:@"%g", (double)hostButton.cornerRadius]);
     revenant_expect_string("sign in title", RevenantASAppleIDButtonTitle(ASAuthorizationAppleIDButtonTypeSignIn), @"Sign in with Apple");

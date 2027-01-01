@@ -1,6 +1,4 @@
 import Foundation
-import FoundationEssentials
-import FoundationInternationalization
 
 public struct FetchDescriptor<T> where T: PersistentModel {
     public var predicate: Predicate<T>?
@@ -48,12 +46,16 @@ public struct FetchResultsCollection<Element>: RandomAccessCollection {
     public typealias SubSequence = Slice<FetchResultsCollection<Element>>
 
     public var startIndex: Int { 0 }
-    public var endIndex: Int { elements.count }
-    public subscript(position: Int) -> Element { elements[position] }
+    public let endIndex: Int
+    public subscript(position: Int) -> Element {
+        precondition(position >= 0 && position < endIndex, "index \(position) is outside the results")
+        return element(position)
+    }
 
-    let elements: [Element]
+    private let element: (Int) -> Element
 
-    init(_ elements: [Element]) {
-        self.elements = elements
+    init(count: Int, element: @escaping (Int) -> Element) {
+        endIndex = count
+        self.element = element
     }
 }

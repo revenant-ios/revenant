@@ -20,7 +20,7 @@ own `SpringBoard` has no `SBIntents` class. The surfaces a shortcut is reached t
 | `AppIntent.requestChoice(between:dialog:)` | `IntentChoiceRequest.handler`; with no handler the first option | the handler's own answer |
 | `OpenURLIntent.perform()` | `RevenantURL.open(_:)` hands the URL to `RevenantURL.handler` | the handler's own answer |
 | `SetFocusFilterIntent.current` | `nil`: these releases have no focus filters, which is the framework's own answer for a device without them | `nil` |
-| `CSSearchableIndex.indexAppEntities(_:priority:)` and its two deletes | declared in `Spotlight.swift` behind `REVENANT_APPINTENTS_CORESPOTLIGHT` (see [Spotlight](Spotlight.md)) | the port's own index, read back by the port's search |
+| `CSSearchableIndex.indexAppEntities(_:priority:)` and its two deletes | declared in `Spotlight.swift` (see [Spotlight](Spotlight.md)) | the port's own index, read back by the port's search |
 | `NSUserActivity.appEntityIdentifier` | in the module (`Spotlight.swift`), compiled against the iPhoneOS 26.2 SDK at deployment 6.0 with no port headers | the build of `AppIntents` |
 | `NSUserActivity.widgetConfigurationIntent(of:)` | not in the module: its body reads `NSUserActivity.intent`, which the 26.2 SDK does not declare | - |
 | `_ViewBridgeLoader.loadBridge()` | the SDK's protocol requirement; no conformer is carried, since the framework's own bridge is a SwiftUI loader and these releases have no SwiftUI | none: the requirement is declared and nothing answers it |
