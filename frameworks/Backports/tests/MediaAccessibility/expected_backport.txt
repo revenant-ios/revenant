@@ -16,14 +16,14 @@ window opacity 0.5000 behavior 0
 corner radius 8.0000 behavior 0
 relative size 1.0000 behavior 0
 edge style 1 behavior 0
-font 0 .AppleSystemUIFontMedium behavior 0
-font 1 .AppleSystemUIFontMonospaced-Regular behavior 0
-font 2 IowanOldStyle-Bold behavior 0
-font 3 Menlo-Bold behavior 0
-font 4 TrebuchetMS-Bold behavior 0
-font 5 AvenirNext-Medium behavior 0
-font 6 .SavoyeLetPlainCC behavior 0
-font 7 Copperplate-Bold behavior 0
+font 0 HelveticaNeue-Medium behavior 0
+font 1 CourierNewPS-BoldMT behavior 0
+font 2 TimesNewRomanPS-BoldMT behavior 0
+font 3 Courier behavior 0
+font 4 Arial-BoldMT behavior 0
+font 5 Chalkduster behavior 0
+font 6 SnellRoundhand-Bold behavior 0
+font 7 AcademyEngravedLetPlain behavior 0
 domain 1
 display 0
 preferred 0
@@ -39,14 +39,14 @@ window opacity 0.5000 behavior 0
 corner radius 8.0000 behavior 0
 relative size 1.0000 behavior 1
 edge style 1 behavior 1
-font 0 .AppleSystemUIFontMedium behavior 1
-font 1 .AppleSystemUIFontMonospaced-Regular behavior 1
-font 2 IowanOldStyle-Bold behavior 1
-font 3 Menlo-Bold behavior 1
-font 4 TrebuchetMS-Bold behavior 1
-font 5 AvenirNext-Medium behavior 1
-font 6 .SavoyeLetPlainCC behavior 1
-font 7 Copperplate-Bold behavior 1
+font 0 HelveticaNeue-Medium behavior 1
+font 1 CourierNewPS-BoldMT behavior 1
+font 2 TimesNewRomanPS-BoldMT behavior 1
+font 3 Courier behavior 1
+font 4 Arial-BoldMT behavior 1
+font 5 Chalkduster behavior 1
+font 6 SnellRoundhand-Bold behavior 1
+font 7 AcademyEngravedLetPlain behavior 1
 audible 0
 default languages 2 first is preferred 1
 add language 1

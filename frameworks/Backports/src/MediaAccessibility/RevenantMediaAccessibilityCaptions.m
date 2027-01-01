@@ -74,14 +74,14 @@ static NSString *const revenant_ma_videos_domain = @"com.apple.videos";
 static NSString *const revenant_ma_closed_captioning_key = @"MovieClosedCaptioningEnabledSetting";
 
 static NSString *const revenant_ma_font_names[] = {
-    @".AppleSystemUIFontMedium",
-    @".AppleSystemUIFontMonospaced-Regular",
-    @"IowanOldStyle-Bold",
-    @"Menlo-Bold",
-    @"TrebuchetMS-Bold",
-    @"AvenirNext-Medium",
-    @".SavoyeLetPlainCC",
-    @"Copperplate-Bold",
+    @"HelveticaNeue-Medium",
+    @"CourierNewPS-BoldMT",
+    @"TimesNewRomanPS-BoldMT",
+    @"Courier",
+    @"Arial-BoldMT",
+    @"Chalkduster",
+    @"SnellRoundhand-Bold",
+    @"AcademyEngravedLetPlain",
 };
 
 bool MACaptionAppearanceAddSelectedLanguage(MACaptionAppearanceDomain domain, CFStringRef language)

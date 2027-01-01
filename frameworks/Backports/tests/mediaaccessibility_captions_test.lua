@@ -5,6 +5,7 @@ local MAIN = path.join(TESTS, "MediaAccessibility", "captions_main.m")
 local EXPECTED = path.join(TESTS, "MediaAccessibility", "expected_backport.txt")
 local SOURCE = path.join(BACKPORTS, "src", "MediaAccessibility", "RevenantMediaAccessibilityCaptions.m")
 local PREFERENCES = "com.revenant.mediaaccessibility"
+local FONT_NAMES = path.join(TESTS, "MediaAccessibility", "ios6_font_names.txt")
 
 local function clang()
     return os.iorunv("xcrun", {"--sdk", "macosx", "--find", "clang"}):trim()
@@ -37,9 +38,25 @@ local function domain_contents()
     return (text:gsub("%s", ""))
 end
 
+local function check_fonts(lines)
+    local known = {}
+    for name in string.gmatch(io.readfile(FONT_NAMES), "([^\n]+)") do
+        known[name] = true
+    end
+    local missing = {}
+    for _, line in ipairs(lines) do
+        local name = string.match(line, "^font %d+ (%S+) behavior %d+$")
+        if name and not known[name] then
+            table.insert(missing, name)
+        end
+    end
+    assert(#missing == 0, "the font names are not in the iOS 6.1.3 firmware: " .. table.concat(missing, ", "))
+end
+
 local function compare(program)
     local backport = lines_of(os.iorunv(program, {}))
     local expected = lines_of(io.readfile(EXPECTED))
+    check_fonts(backport)
     local differing = {}
     for index, line in ipairs(expected) do
         if backport[index] ~= line then
