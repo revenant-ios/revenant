@@ -77,7 +77,15 @@ unavailable has an implementation. The generated classes are run on the host by 
 
 ## Not implemented
 
-`INDateComponentsRange` and `INRideDriver` are written by hand in `src/Intents/RevenantIntentsValues.m`: their initializers, properties,
+`INMessage`, `INDateComponentsRange` and `INRideDriver` are written by hand in `src/Intents/RevenantIntentsValues.m`. `INMessage` has
+its properties as ivars (copy, secure coding and equality over the ivar walk of `coding/RevenantCoding.m`), its designated initializer with
+`referencedMessage`, `sticker` and `reaction` (iOS 18), the base initializer of `messageType:serviceName:` (iOS 13.2) that the iOS 17
+attachment and link categories in `IN17_0.m` chain to, and the iOS 10 and 11 forms. The iOS 18 category file is gone: its members are ivars now.
+The iOS 17 members (`attachmentFiles`, `numberOfAttachments`, `linkMetadata`) stay in `IN17_0.m` with associated-object storage,
+so the class declares them `@dynamic`; `audioMessageFile` has no implementation in the backport. The runtime case
+`intents_value_classes` checks `INMessage` against the iOS simulator's answers.
+
+`INDateComponentsRange` and `INRideDriver`: their initializers, properties,
 `NSCopying`, `NSSecureCoding` (the ivar walk of `coding/RevenantCoding.m`, or explicit keys for `INRideDriver`'s own two
 properties), equality and hash. They were measured on the iOS 27.2 simulator: an `INRideDriver` built with a nil display name
 answers the formatted phone number (`+1 (555) 010-0`) there, and this backport answers the phone number as it was given (it has no
@@ -86,9 +94,7 @@ when not given, and the `INDateComponentsRange` answers nil for its empty start,
 initializers (the handle forms) moved into the class with them, since the category called an initializer of `INPerson` that the
 SDK does not declare. The designated `INRideDriver` initializer calls `INPerson`'s `initWithPersonHandle:...customIdentifier:`.
 
-`INMessage` is still refused by the generator (`data-classes-refused.txt`: its initializer takes `referencedMessage`, which is no
-property). Its categories in `src/Intents` chain to a base initializer that is not written, so its members stop with `not
-implemented` when called. Its base class is not built.
+`INMessage` is not refused by the generator any more: a hand-written `@implementation` without a category counts as implemented.
 
 `INRecurrenceRule`, `INMessageReaction` and `INSticker` are data classes and are generated. A search intent cannot be built with a date range.
 

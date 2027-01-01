@@ -24,6 +24,21 @@ static void revenant_intents_run(void)
     components.year = 2027;
     components.month = 1;
     components.day = 2;
+    NSDate *sent = [NSDate dateWithTimeIntervalSince1970:1000];
+    INMessage *message = [[INMessage alloc] initWithIdentifier:@"m1" conversationIdentifier:@"c1" content:@"hello" dateSent:sent
+                                                        sender:nil recipients:nil groupName:nil serviceName:@"svc"
+                                                   messageType:INMessageTypeText referencedMessage:nil sticker:nil reaction:nil];
+    [revenant_intents_lines addObject:[NSString stringWithFormat:@"message identifier [%@] content [%@] type %ld service [%@] conversation [%@]",
+        message.identifier, message.content, (long)message.messageType, message.serviceName, message.conversationIdentifier]];
+    [revenant_intents_lines addObject:[NSString stringWithFormat:@"message sender %@ recipients %@ group %@ sticker %@ reaction %@",
+        message.sender ?: @"nil", message.recipients ?: @"nil", message.groupName ?: @"nil", message.sticker ?: @"nil", message.reaction ?: @"nil"]];
+    [revenant_intents_lines addObject:[NSString stringWithFormat:@"message copy equal %d", [[message copy] isEqual:message]]];
+    INMessage *messageBack = [NSKeyedUnarchiver unarchiveObjectWithData:[NSKeyedArchiver archivedDataWithRootObject:message]];
+    [revenant_intents_lines addObject:[NSString stringWithFormat:@"message archive equal %d content [%@]", [messageBack isEqual:message], messageBack.content]];
+    INMessage *brief = [[INMessage alloc] initWithIdentifier:@"m2" content:@"short" dateSent:sent sender:nil recipients:nil];
+    [revenant_intents_lines addObject:[NSString stringWithFormat:@"message short content [%@] type %ld service [%@] equal %d",
+        brief.content, (long)brief.messageType, brief.serviceName ?: @"nil", [brief isEqual:message]]];
+
     INDateComponentsRange *range = [[INDateComponentsRange alloc] initWithStartDateComponents:components endDateComponents:nil];
     [revenant_intents_lines addObject:[NSString stringWithFormat:@"range2 start year %ld copy equal %d",
         (long)range.startDateComponents.year, [[range copy] isEqual:range]]];

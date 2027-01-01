@@ -13,6 +13,211 @@ static NSString *revenant_ride_driver_name(NSPersonNameComponents *components)
     return parts.count ? [parts componentsJoinedByString:@" "] : nil;
 }
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wobjc-designated-initializers"
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
+
+@implementation INMessage {
+    NSString *_identifier;
+    NSString *_conversationIdentifier;
+    NSString *_content;
+    NSDate *_dateSent;
+    INPerson *_sender;
+    NSArray<INPerson *> *_recipients;
+    INSpeakableString *_groupName;
+    NSString *_serviceName;
+    INMessageType _messageType;
+    INMessage *_referencedMessage;
+    INSticker *_sticker;
+    INMessageReaction *_reaction;
+}
+
+@synthesize identifier = _identifier;
+@synthesize conversationIdentifier = _conversationIdentifier;
+@synthesize content = _content;
+@synthesize dateSent = _dateSent;
+@synthesize sender = _sender;
+@synthesize recipients = _recipients;
+@synthesize groupName = _groupName;
+@synthesize serviceName = _serviceName;
+@synthesize messageType = _messageType;
+@synthesize sticker = _sticker;
+@synthesize reaction = _reaction;
+
+@dynamic attachmentFiles, numberOfAttachments, linkMetadata, audioMessageFile;
+
++ (BOOL)supportsSecureCoding
+{
+    return YES;
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier
+            conversationIdentifier:(NSString *)conversationIdentifier
+                           content:(NSString *)content
+                          dateSent:(NSDate *)dateSent
+                            sender:(INPerson *)sender
+                        recipients:(NSArray<INPerson *> *)recipients
+                         groupName:(INSpeakableString *)groupName
+                       serviceName:(NSString *)serviceName
+                       messageType:(INMessageType)messageType
+                 referencedMessage:(INMessage *)referencedMessage
+                          sticker:(INSticker *)sticker
+                          reaction:(INMessageReaction *)reaction
+{
+    if ((self = [super init])) {
+        _identifier = [identifier copy];
+        _conversationIdentifier = [conversationIdentifier copy];
+        _content = [content copy];
+        _dateSent = [dateSent copy];
+        _sender = [sender copy];
+        _recipients = [recipients copy];
+        _groupName = [groupName copy];
+        _serviceName = [serviceName copy];
+        _messageType = messageType;
+        _referencedMessage = referencedMessage;
+        _sticker = [sticker copy];
+        _reaction = [reaction copy];
+    }
+    return self;
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier
+            conversationIdentifier:(NSString *)conversationIdentifier
+                           content:(NSString *)content
+                          dateSent:(NSDate *)dateSent
+                            sender:(INPerson *)sender
+                        recipients:(NSArray<INPerson *> *)recipients
+                         groupName:(INSpeakableString *)groupName
+                       messageType:(INMessageType)messageType
+                       serviceName:(NSString *)serviceName
+{
+    return [self initWithIdentifier:identifier
+             conversationIdentifier:conversationIdentifier
+                            content:content
+                           dateSent:dateSent
+                             sender:sender
+                         recipients:recipients
+                          groupName:groupName
+                        serviceName:serviceName
+                        messageType:messageType
+                  referencedMessage:nil
+                            sticker:nil
+                           reaction:nil];
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier
+            conversationIdentifier:(NSString *)conversationIdentifier
+                           content:(NSString *)content
+                          dateSent:(NSDate *)dateSent
+                            sender:(INPerson *)sender
+                        recipients:(NSArray<INPerson *> *)recipients
+                         groupName:(INSpeakableString *)groupName
+                       serviceName:(NSString *)serviceName
+                       messageType:(INMessageType)messageType
+                 referencedMessage:(INMessage *)referencedMessage
+                          reaction:(INMessageReaction *)reaction
+{
+    return [self initWithIdentifier:identifier
+             conversationIdentifier:conversationIdentifier
+                            content:content
+                           dateSent:dateSent
+                             sender:sender
+                         recipients:recipients
+                          groupName:groupName
+                        serviceName:serviceName
+                        messageType:messageType
+                  referencedMessage:referencedMessage
+                            sticker:nil
+                           reaction:reaction];
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier
+            conversationIdentifier:(NSString *)conversationIdentifier
+                           content:(NSString *)content
+                          dateSent:(NSDate *)dateSent
+                            sender:(INPerson *)sender
+                        recipients:(NSArray<INPerson *> *)recipients
+                       messageType:(INMessageType)messageType
+{
+    return [self initWithIdentifier:identifier conversationIdentifier:conversationIdentifier content:content dateSent:dateSent
+                             sender:sender recipients:recipients groupName:nil messageType:messageType serviceName:nil];
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier
+            conversationIdentifier:(NSString *)conversationIdentifier
+                           content:(NSString *)content
+                          dateSent:(NSDate *)dateSent
+                            sender:(INPerson *)sender
+                        recipients:(NSArray<INPerson *> *)recipients
+                         groupName:(INSpeakableString *)groupName
+                       messageType:(INMessageType)messageType
+{
+    return [self initWithIdentifier:identifier conversationIdentifier:conversationIdentifier content:content dateSent:dateSent
+                             sender:sender recipients:recipients groupName:groupName messageType:messageType serviceName:nil];
+}
+
+- (instancetype)initWithIdentifier:(NSString *)identifier
+                           content:(NSString *)content
+                          dateSent:(NSDate *)dateSent
+                            sender:(INPerson *)sender
+                        recipients:(NSArray<INPerson *> *)recipients
+{
+    return [self initWithIdentifier:identifier conversationIdentifier:nil content:content dateSent:dateSent sender:sender
+                         recipients:recipients groupName:nil messageType:INMessageTypeUnspecified serviceName:nil];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    INMessage *copy = [[[self class] allocWithZone:zone] initWithIdentifier:_identifier
+                                                   conversationIdentifier:_conversationIdentifier
+                                                                  content:_content
+                                                                 dateSent:_dateSent
+                                                                   sender:_sender
+                                                               recipients:_recipients
+                                                                groupName:_groupName
+                                                              serviceName:_serviceName
+                                                              messageType:_messageType
+                                                        referencedMessage:_referencedMessage
+                                                                  sticker:_sticker
+                                                                 reaction:_reaction];
+    revenant_intents_copy(copy, self);
+    return copy;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    revenant_intents_encode(self, coder);
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    if ((self = [super init])) {
+        revenant_intents_decode(self, coder);
+    }
+    return self;
+}
+
+- (BOOL)isEqual:(id)object
+{
+    if (object == self) {
+        return YES;
+    }
+    if (![object isKindOfClass:[INMessage class]]) {
+        return NO;
+    }
+    return revenant_intents_equal(self, object, [INMessage class]);
+}
+
+- (NSUInteger)hash
+{
+    return revenant_intents_hash(self, [INMessage class]);
+}
+
+@end
+
+#pragma clang diagnostic pop
+
 @implementation INDateComponentsRange {
     NSDateComponents *_startDateComponents;
     NSDateComponents *_endDateComponents;
