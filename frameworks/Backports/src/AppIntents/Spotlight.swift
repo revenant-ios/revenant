@@ -1,7 +1,5 @@
-import Foundation
-
-#if REVENANT_APPINTENTS_CORESPOTLIGHT
 import CoreSpotlight
+import Foundation
 
 extension CSSearchableIndex {
     public func indexAppEntities(_ appEntities: [some IndexedEntity], priority: Int = 0) async throws {
@@ -145,7 +143,6 @@ public enum RevenantSpotlightJournal {
 }
 
 public let RevenantAppEntityIdentifierAttribute = RevenantSpotlightJournal.entityIdentifierAttribute
-#endif
 
 @available(iOS 6.0, *)
 extension NSUserActivity {

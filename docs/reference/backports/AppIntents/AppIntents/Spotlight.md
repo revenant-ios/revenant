@@ -3,16 +3,14 @@
 The five members this module adds to CoreSpotlight are AppIntents' own extensions on the three classes the CoreSpotlight
 backports carry: `CSSearchableIndex.indexAppEntities(_:priority:)`, `.deleteAppEntities(ofType:)`,
 `.deleteAppEntities(identifiedBy:ofType:)`, `CSSearchableItem.init(appEntity:)` and `.init(appEntity:priority:)`, plus
-`associateAppEntity(_:priority:)` on the item and its attribute set. They are compiled only when the Swift rule's probe
-defines `REVENANT_APPINTENTS_CORESPOTLIGHT` (`frameworks/Backports/src/Swift/xmake.lua`), and the file is
+`associateAppEntity(_:priority:)` on the item and its attribute set. The file is
 `frameworks/Backports/src/AppIntents/Spotlight.swift`.
 
-## Why the classes need the port's headers
+## The classes' availability
 
-The SDK marks the three classes iOS 9 (`CS_CLASS_AVAILABLE(10_13, 9_0)`). The port's headers lower the mark to the port's
-release, as they do for every declaration the registry implements. AppIntents reaches CoreSpotlight through them by the
-runtime's port overlay. Without the overlay, a Swift file naming `CSSearchableIndex` at
-`armv7-apple-ios6.1.3` fails with "'CSSearchableIndex' is only available in iOS 9.0 or newer".
+The SDK marks the three classes iOS 9 (`CS_CLASS_AVAILABLE(10_13, 9_0)`), and the CoreSpotlight backports provide them on iOS 6.
+The Swift modules of the Backports are compiled with `-disable-availability-checking`
+(`frameworks/Backports/src/Swift/overlays.lua`), so the extensions name the classes without a check.
 
 ## What the extensions do
 

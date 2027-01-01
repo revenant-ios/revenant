@@ -11,19 +11,6 @@ local add_flags = overlay_flags()
 add_requires("revenant@micro-ecc", {alias = "micro-ecc"})
 add_requires("revenant@swift-crypto", {alias = "swift-crypto"})
 
-local APPINTENTS_PROBES = {
-    {flag = "REVENANT_APPINTENTS_ATTRIBUTED_STRING",
-     body = "import Foundation\npublic func probe() -> AttributedString { return AttributedString(\"x\") }"},
-    {flag = "REVENANT_APPINTENTS_MEASUREMENT",
-     body = "import Foundation\npublic func probe() -> Measurement { return Measurement(value: 1, unit: UnitLength.meters) }"},
-    {flag = "REVENANT_APPINTENTS_RECURRENCE_RULE",
-     body = "import Foundation\npublic func probe() -> Calendar.RecurrenceRule { return Calendar.RecurrenceRule(weekOfMonth: 1, weekOfYear: 2, month: 3, dayOfWeek: 4) }"}
-}
-
-local CORESPOTLIGHT = "import CoreSpotlight\npublic func probe() -> CSSearchableItem {\n"
-    .. "    return CSSearchableItem(uniqueIdentifier: \"x\", domainIdentifier: nil, attributeSet: CSSearchableItemAttributeSet(contentType: \"public.item\"))\n}\n"
-    .. "public func probeIndex() -> CSSearchableIndex { return CSSearchableIndex.default() }\n"
-
 local SWIFT_DIR = os.scriptdir()
 local OVERLAY_DIRS = {[SWIFT_DIR] = true, [path.join(SRC, "SwiftUIOverlays")] = true}
 
@@ -33,19 +20,6 @@ swift_target("AppIntents", "static")
     add_frameworks("Foundation", "CoreFoundation")
     on_load(function (target)
         target:add("files", path.join(SRC, "AppIntents", "*.swift"))
-    end)
-    on_config(function (target)
-        local swift = import("revenant.apple.swift", {anonymous = true})
-        local flags = {}
-        for _, probe in ipairs(APPINTENTS_PROBES) do
-            if swift.probe(target, probe.body) then
-                table.insert(flags, "-D" .. probe.flag)
-            end
-        end
-        if swift.probe(target, CORESPOTLIGHT) then
-            table.insert(flags, "-DREVENANT_APPINTENTS_CORESPOTLIGHT")
-        end
-        add_flags(target, flags)
     end)
 
 swift_target("ActivityKit", "static")

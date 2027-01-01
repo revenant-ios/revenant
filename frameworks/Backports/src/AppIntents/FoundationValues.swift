@@ -21,7 +21,6 @@ extension CLPlacemark: DisplayRepresentable, _IntentValue {
     }
 }
 
-#if REVENANT_APPINTENTS_ATTRIBUTED_STRING
 extension AttributedString: _IntentValue {
     public typealias ValueType = AttributedString
     public typealias UnwrappedType = AttributedString
@@ -45,9 +44,7 @@ public struct AttributedStringFromStringResolver: Resolver {
                            b: AttributedStringFromStringResolver) -> Bool { return true }
 
 }
-#endif
 
-#if REVENANT_APPINTENTS_MEASUREMENT
 extension Measurement: _IntentValue {
     public typealias ValueType = Measurement
     public typealias UnwrappedType = Measurement
@@ -55,14 +52,3 @@ extension Measurement: _IntentValue {
 
     public static var defaultResolverSpecification: Specification { return Specification() }
 }
-#endif
-
-#if REVENANT_APPINTENTS_RECURRENCE_RULE
-extension Calendar.RecurrenceRule: _IntentValue {
-    public typealias ValueType = Calendar.RecurrenceRule
-    public typealias UnwrappedType = Calendar.RecurrenceRule
-    public typealias Specification = EmptyResolverSpecification<Calendar.RecurrenceRule>
-
-    public static var defaultResolverSpecification: Specification { return Specification() }
-}
-#endif
