@@ -487,6 +487,7 @@ else
         securetransport = "security_ssl_test.lua",
         setup_phases = "setup_phase_test.lua",
         sincospi_header = "sincospi_header_test.lua",
+        spritekit_camera = "spritekit_camera_test.lua",
         spritekit_actions = "spritekit_actions_test.lua",
         spritekit_actions_more = "spritekit_actions_more_test.lua",
         spritekit_actions_variants = "spritekit_actions_variants_test.lua",
@@ -671,6 +672,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("spritekit_view")
         add_tests("spritekit_textures")
         add_tests("spritekit_labels")
+        add_tests("spritekit_camera")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
         add_tests("libsystem_simd")

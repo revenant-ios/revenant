@@ -1,4 +1,5 @@
 #import "RevenantSpriteKit.h"
+#import "RevenantSKDraw.h"
 #if !TARGET_OS_IPHONE
 #import <AppKit/AppKit.h>
 #endif
@@ -17,6 +18,7 @@ static RevenantSKColor *RevenantSKDefaultBackground(void)
     SKSceneScaleMode _scaleMode;
     CGPoint _anchorPoint;
     RevenantSKColor *_backgroundColor;
+    __weak SKCameraNode *_camera;
 #if TARGET_OS_IPHONE
     __weak SKView *_view;
 #endif
@@ -77,6 +79,16 @@ static RevenantSKColor *RevenantSKDefaultBackground(void)
     _anchorPoint = anchorPoint;
 }
 
+- (SKCameraNode *)camera
+{
+    return _camera;
+}
+
+- (void)setCamera:(SKCameraNode *)camera
+{
+    _camera = camera;
+}
+
 - (RevenantSKColor *)backgroundColor
 {
     return _backgroundColor;
@@ -132,6 +144,19 @@ static RevenantSKColor *RevenantSKDefaultBackground(void)
 - (SKView *)view
 {
     return _view;
+}
+
+- (CGPoint)convertPointToView:(CGPoint)point
+{
+    CGSize size = _view.bounds.size;
+    CGPoint gl = RevenantSKScenePointInView(self, size, point);
+    return CGPointMake(gl.x, size.height - gl.y);
+}
+
+- (CGPoint)convertPointFromView:(CGPoint)point
+{
+    CGSize size = _view.bounds.size;
+    return RevenantSKViewPointInScene(self, size, CGPointMake(point.x, size.height - point.y));
 }
 
 - (void)didMoveToView:(SKView *)view

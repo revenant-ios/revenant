@@ -279,6 +279,20 @@ static void Run(const char *label, CGSize size, SKSceneScaleMode mode, CGPoint a
     RunScene(label, size, size, mode, anchor, setup);
 }
 
+static SKCameraNode *CameraSetup(SKScene *scene, CGPoint position, CGFloat xScale, CGFloat yScale, CGFloat rotation, BOOL inTree)
+{
+    SKCameraNode *camera = [SKCameraNode node];
+    camera.position = position;
+    camera.xScale = xScale;
+    camera.yScale = yScale;
+    camera.zRotation = rotation;
+    scene.camera = camera;
+    if (inTree) {
+        [scene addChild:camera];
+    }
+    return camera;
+}
+
 static SKSpriteNode *Box(NSColor *colour, CGFloat size, CGFloat x, CGFloat y, CGFloat z)
 {
     SKSpriteNode *node = [SKSpriteNode spriteNodeWithColor:colour size:CGSizeMake(size, size)];
@@ -585,6 +599,74 @@ int main(void)
             n.anchorPoint = CGPointMake(0, 0);
             n.position = CGPointMake(15.3, 20.7);
             [s addChild:n];
+        });
+        Run("camera moved, scale 1", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CameraSetup(s, CGPointMake(30, 60), 1, 1, 0, YES);
+            [s addChild:Box([NSColor blueColor], 30, 10, 10, 0)];
+            [s addChild:Box([NSColor redColor], 30, 60, 60, 1)];
+            [s addChild:Box([NSColor greenColor], 20, 80, 10, 0)];
+        });
+        Run("camera zoom 2 and 0.5", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CameraSetup(s, CGPointMake(50, 50), 2, 2, 0, YES);
+            [s addChild:Box([NSColor blueColor], 30, 10, 10, 0)];
+            [s addChild:Box([NSColor redColor], 30, 60, 60, 1)];
+            [s addChild:Box([NSColor greenColor], 20, 40, 40, 0)];
+        });
+        Run("camera zoom 0.5", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CameraSetup(s, CGPointMake(40, 45), 0.5, 0.5, 0, YES);
+            [s addChild:Box([NSColor blueColor], 30, 10, 10, 0)];
+            [s addChild:Box([NSColor redColor], 20, 60, 60, 1)];
+        });
+        Run("camera rotated 45 degrees", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CameraSetup(s, CGPointMake(50, 50), 1, 1, M_PI / 4, YES);
+            [s addChild:Box([NSColor blueColor], 30, 35, 35, 0)];
+            [s addChild:Box([NSColor redColor], 20, 10, 50, 1)];
+            [s addChild:Box([NSColor greenColor], 20, 70, 70, 0)];
+        });
+        Run("camera quarter turn, xScale 2, yScale 1", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CameraSetup(s, CGPointMake(50, 50), 2, 1, M_PI / 2, YES);
+            [s addChild:Box([NSColor blueColor], 20, 40, 40, 0)];
+            [s addChild:Box([NSColor redColor], 20, 10, 60, 1)];
+        });
+        Run("camera child is a HUD", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKCameraNode *camera = CameraSetup(s, CGPointMake(60, 40), 1.5, 1.5, 0.2, YES);
+            [s addChild:Box([NSColor blueColor], 30, 10, 10, 0)];
+            [camera addChild:Box([NSColor yellowColor], 12, -40, -30, 2)];
+            [camera addChild:Box([NSColor whiteColor], 8, 10, 10, 3)];
+        });
+        Run("camera anchor 0.5, camera at origin", square, SKSceneScaleModeFill, CGPointMake(0.5, 0.5), ^(SKScene *s) {
+            CameraSetup(s, CGPointZero, 1, 1, 0, YES);
+            [s addChild:Box([NSColor blueColor], 30, 10, 10, 0)];
+            [s addChild:Box([NSColor redColor], 20, 60, 60, 1)];
+        });
+        RunScene("camera aspect fill 3:1 view", CGSizeMake(100, 50), CGSizeMake(300, 100), SKSceneScaleModeAspectFill, origin, ^(SKScene *s) {
+            CameraSetup(s, CGPointMake(30, 20), 1.5, 1.5, 0, YES);
+            [s addChild:Box([NSColor blueColor], 20, 10, 10, 0)];
+            [s addChild:Box([NSColor redColor], 10, 60, 30, 1)];
+        });
+        RunScene("camera aspect fit 3:1 view", CGSizeMake(100, 50), CGSizeMake(300, 100), SKSceneScaleModeAspectFit, origin, ^(SKScene *s) {
+            CameraSetup(s, CGPointMake(30, 20), 1, 1, 0.3, YES);
+            [s addChild:Box([NSColor blueColor], 20, 10, 10, 0)];
+            [s addChild:Box([NSColor redColor], 10, 60, 30, 1)];
+        });
+        RunScene("camera fill 3:1 view, centred", CGSizeMake(100, 50), CGSizeMake(300, 100), SKSceneScaleModeFill, CGPointMake(0.5, 0.5), ^(SKScene *s) {
+            CameraSetup(s, CGPointMake(50, 25), 1, 1, 0, YES);
+            [s addChild:Box([NSColor blueColor], 20, 10, 10, 0)];
+            [s addChild:Box([NSColor redColor], 10, 60, 30, 1)];
+        });
+        Run("camera not in the tree is ignored", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CameraSetup(s, CGPointMake(60, 60), 2, 2, 0, NO);
+            [s addChild:Box([NSColor blueColor], 30, 10, 10, 0)];
+        });
+        Run("camera under a moved parent", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKNode *rig = [SKNode node];
+            rig.position = CGPointMake(20, 10);
+            rig.zRotation = 0.4;
+            [s addChild:rig];
+            SKCameraNode *camera = CameraSetup(s, CGPointMake(30, 30), 1.25, 1.25, 0.1, NO);
+            [rig addChild:camera];
+            [s addChild:Box([NSColor blueColor], 30, 10, 10, 0)];
+            [s addChild:Box([NSColor redColor], 20, 60, 60, 1)];
         });
         Run("centerRect 1/3 inset", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
             SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:plain size:CGSizeMake(60, 60)];

@@ -44,29 +44,6 @@ static unsigned char RevenantSKByte(CGFloat value)
     return (unsigned char)(value * 255 + 0.5);
 }
 
-CGAffineTransform RevenantSKSceneTransform(SKScene *scene, CGSize viewSize)
-{
-    CGFloat width = scene.size.width;
-    CGFloat height = scene.size.height;
-    if (width <= 0 || height <= 0) {
-        return CGAffineTransformMake(0, 0, 0, 0, 0, 0);
-    }
-    CGFloat sx = viewSize.width / width;
-    CGFloat sy = viewSize.height / height;
-    CGFloat offsetX = 0;
-    CGFloat offsetY = 0;
-    if (scene.scaleMode == SKSceneScaleModeAspectFill || scene.scaleMode == SKSceneScaleModeAspectFit) {
-        CGFloat scale = scene.scaleMode == SKSceneScaleModeAspectFill ? MAX(sx, sy) : MIN(sx, sy);
-        sx = scale;
-        sy = scale;
-        offsetX = (viewSize.width - width * scale) / 2;
-        offsetY = (viewSize.height - height * scale) / 2;
-    }
-    CGFloat tx = offsetX + scene.anchorPoint.x * width * sx;
-    CGFloat ty = offsetY + scene.anchorPoint.y * height * sy;
-    return CGAffineTransformMake(sx, 0, 0, sy, tx, ty);
-}
-
 static void RevenantSKEnsure(void **buffer, NSUInteger *capacity, NSUInteger needed, NSUInteger size)
 {
     if (needed <= *capacity) {

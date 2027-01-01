@@ -5,12 +5,15 @@ local SPRITEKIT = path.join(BACKPORTS, "src", "SpriteKit")
 local MAIN = path.join(TESTS, "SpriteKit", "render_main.m")
 local BUILDER = path.join(SPRITEKIT, "SKRender8.m")
 local RASTER = path.join(SPRITEKIT, "SKRaster8.m")
+local CAMERA = path.join(SPRITEKIT, "SKCamera8.m")
+local TRANSFORM = path.join(SPRITEKIT, "SKNodeTransform8.m")
 
 local TOLERANCE = 2
 local LIMITS = {
     {prefix = "label", maximum = 255, mean = 5},
     {prefix = "shape glow", maximum = 255, mean = 3},
     {prefix = "shape", maximum = 100, mean = 1},
+    {prefix = "camera aspect fit", maximum = 255, mean = 0.01},
 }
 
 local function clang()
@@ -34,7 +37,7 @@ function main()
     local program = path.join(work, "render_test")
     local flags = {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-I", SPRITEKIT, "-DREVENANT_HOST_BUILD",
                    "-framework", "Foundation", "-framework", "AppKit", "-framework", "Metal", "-framework", "CoreGraphics", "-framework", "CoreText", "-framework", "SpriteKit"}
-    os.vrunv(clang(), table.join(flags, {MAIN, BUILDER, RASTER, "-o", program}))
+    os.vrunv(clang(), table.join(flags, {MAIN, BUILDER, RASTER, CAMERA, TRANSFORM, "-o", program}))
     local output = os.iorunv(program, {})
     local reported = {}
     local failures = {}

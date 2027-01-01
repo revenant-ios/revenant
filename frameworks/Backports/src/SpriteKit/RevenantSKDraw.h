@@ -87,6 +87,11 @@ NSUInteger RevenantSKTileCount(size_t width, size_t height, NSUInteger maximum);
 RevenantSKTile RevenantSKTileFor(size_t width, size_t height, NSUInteger maximum, NSUInteger index);
 
 CGAffineTransform RevenantSKSceneTransform(SKScene *scene, CGSize viewSize);
+SKCameraNode *RevenantSKActiveCamera(SKScene *scene);
+BOOL RevenantSKCameraContainsNode(SKCameraNode *camera, SKNode *node);
+NSSet *RevenantSKCameraContainedNodes(SKCameraNode *camera);
+CGPoint RevenantSKScenePointInView(SKScene *scene, CGSize viewSize, CGPoint point);
+CGPoint RevenantSKViewPointInScene(SKScene *scene, CGSize viewSize, CGPoint point);
 void RevenantSKDrawListBuild(RevenantSKDrawList *list, SKScene *scene, CGSize viewSize, NSUInteger maximumTexture);
 void RevenantSKDrawListFree(RevenantSKDrawList *list);
 

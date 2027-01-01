@@ -378,6 +378,55 @@ known yet, so the mode stays unimplemented.
 
 Not compared: `removeLastKeyframe` on an empty sequence (the backport does nothing; the framework was not measured).
 
+## Camera: SKCameraNode and SKScene.camera
+
+`SKCameraNode` is a node. `SKScene.camera` (weak) draws the scene through it when the camera is in the scene's tree; a
+camera that is set but not added has no effect on drawing and containment, as the framework does. The geometry is in
+`frameworks/Backports/src/SpriteKit/SKCamera8.m` (host-compilable), the class in `SpriteKitCamera7.m`, and the
+conversions in `SpriteKitScene7.m`.
+
+Measured on the macOS framework (`frameworks/Backports/tests/SpriteKit/camera_main.m`, compared by
+`spritekit_camera_test.lua`):
+
+- The camera's position is the point at the view's centre. The visible area is the scene's size times the camera's
+  `xScale` and `yScale`, turned by its `zRotation`. The scene's anchor point has no effect while a camera is set.
+- Drawing follows the same rule: `spritekit_render` has 12 camera scenes (position, zoom, zoom out, a rotation of 45
+  degrees, a non-uniform scale with a quarter turn, a HUD child, anchor 0.5 with the camera at the origin, aspect fill and
+  aspect fit in a 3 to 1 view, a camera under a rotated and moved parent, and a camera outside the tree). All agree pixel
+  by pixel (0 levels), except the aspect fit scene, below.
+- A child of the camera is a HUD: it stays at its own size and position on the screen whatever the camera's scale or
+  rotation is.
+- `containsNode:` is true when the node's own frame, as a quad through its transform, overlaps the camera's visible
+  quad (the two are oriented rectangles; the test is on their edges). A node outside the scene's tree, a camera, a node
+  with no size (a plain `SKNode`, whose frame is empty), and a sprite of zero width or height are not contained. Hidden
+  nodes and nodes of alpha 0 are contained. The visible area is the scene's size, not the view's: an aspect fit view of
+  200 by 100 does not change the answer.
+- `containedNodeSet` is the set of nodes of the scene's tree that `containsNode:` accepts, at any depth, the camera's own
+  children included.
+- `convertPointToView:` and `convertPointFromView:` apply the same transform as drawing, the camera included. The
+  framework's view on the Mac has its origin at the bottom left. On iOS the view is a UIKit view, with its origin at the
+  top left; the check for that is in `spritekit_camera` on the emulator.
+- `SKSpriteNode.frame` is now the bounding box of the sprite's quad in its parent's space (before, it was the position
+  with no size, so `calculateAccumulatedFrame` and `intersectsNode:` saw no sprite). The framework gives a 10 point sprite at
+  45 degrees, centred on (−6, −6), the frame origin −13.07 and size 14.14; `spritekit_camera` checks that value on the
+  emulator, since the host cannot compile the sprite class.
+
+Differences measured:
+
+- The framework's visible rectangle is a little larger than the scene's: at scale 1 its left and bottom edges lie 0.019
+  points inside the scene's, and its right and top edges 0.060 points outside. The backport uses the exact rectangle, so
+  a node within those margins of an edge is contained by the framework and not by the backport, or the other way round.
+  At a camera scale of 2 the margins are 0.009 and 0.030. On a camera rotated 0.3 radians, scale 1.5, the left edge
+  differs by 0.014. The comparison allows 0.07 for these edges (the largest measured difference).
+- The aspect fit scene at a rotation of 0.3 radians has one pixel of 90000 that differs by 255 levels: the backport draws
+  a blue box's edge pixel that the framework leaves black, where the box edge is 0.02 pixels from the pixel centre in the
+  backport's geometry. Moving the sample position of the harness by up to 0.45 pixels does not change it, so it is an edge
+  difference, not a sampling tie. The scene family has the measured limit (largest 255, mean 0.01) in
+  `spritekit_render_test.lua`; the other camera scenes agree exactly.
+- Labels and shapes have an empty frame in the backport, so `containsNode:` is false for them and they are not in
+  `containedNodeSet`. The framework's label and shape frames (their text and path bounds) are not implemented.
+- Not checked: a camera whose scale is zero or negative, and a camera in a scene whose size is zero.
+
 ## Drawing: batches and the OpenGL ES 2 layer
 
 The view draws the scene each frame in two steps. `frameworks/Backports/src/SpriteKit/SKRender8.m` (plain C and
