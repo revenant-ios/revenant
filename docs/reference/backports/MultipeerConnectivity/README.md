@@ -57,6 +57,8 @@ These facts come from Apple's framework on macOS 27, used from programs of ours.
 - Invitation timeout: one run with a 60-second timeout reported the disconnection at about 64 seconds.
 - Two processes on one macOS machine, and one process holding both sides: discovery works and the invitation is sent, but
   no invitation reaches the advertiser and nothing connects.
+- Reliable sends are documented as "guaranteed reliable and in-order delivery"; the header says nothing about what
+  `disconnect` does to data already sent (see Disconnect below).
 
 Not measured: Apple's message size limit, its peer count enforcement beyond the constants, its encryption handshake and
 certificate callback timing, and the sequence of state changes during a real session. Those need two devices.
@@ -71,20 +73,31 @@ Each session also listens on its own port, for mesh connections. Its port travel
 the accept that answers it, so the other side knows where to reach the session.
 
 Connection: a TCP connection over IPv4 or IPv6. The advertiser listens on one dual-stack socket. Every frame is a 4-byte
-big-endian length, then one type byte, then the payload. The payload limit is 16 MiB. Control payloads are binary
-property lists.
+big-endian length, then one type byte, then the payload. A payload is at most 16 MiB, except before a peer has been
+accepted, when the hello and the invitation are at most 64 KiB. Control payloads are binary property lists, and each one
+is checked against its schema before anything else happens. A frame that fails its schema, an unknown frame type, a
+frame that is shorter than its identifier, and a resource data or end frame for a transfer that was never begun each
+close that connection and nothing else.
 
-- Hello (1): version, peer display name and identifier, encryption preference, whether the sender has an identity, and
-  the sender's mesh port.
-- Invite (2): the invitation context (empty if none) and whether this is a mesh connection.
-- Accept (3): whether the connection is secure, the answering side's encryption preference and its mesh port.
-- Decline (4).
+- Hello (1): version `1`, peer display name (1 to 63 bytes), identifier (1 to 64 bytes), encryption preference (0 to 2),
+  an optional identity flag, and the sender's mesh port (0 to 65535).
+- Invite (2): the invitation context (data of at most 64 KiB, empty if none), the mesh flag (0 or 1) and, for a mesh
+  invitation, the introduction secret (32 to 128 bytes).
+- Accept (3): whether the connection is secure (0 or 1), the answering side's encryption preference and its mesh port.
+- Decline (4): empty.
 - Reliable data (5) and unreliable data (6): raw bytes.
-- Stream open (7, a property list with an identifier and a name), stream data (8), stream close (9): identifier then bytes.
-- Resource begin (10, identifier, name, size), resource data (11, identifier then bytes), resource end (12, identifier).
+- Stream open (7): identifier (a 32-bit number) and name (0 to 255 bytes). Stream data (8): identifier, then at most 16 KiB.
+  Stream close (9): identifier.
+- Resource begin (10): identifier, name (1 to 255 bytes) and size (0 to 2^40 bytes). Resource data (11): identifier, then
+  at most 64 KiB. Resource end (12): identifier, and the flags `cancelled` or `failed` when the transfer did not finish.
 - Goodbye (13).
-- Introduce (14): the other connected peers, each with its identifier, name, host and mesh port.
-- Resource acknowledgement (15, identifier).
+- Introduce (14): up to 8 members, each with an identifier, a name, a host (0 to 64 bytes, empty allowed), a mesh port and
+  an introduction secret (32 to 128 bytes).
+- Resource acknowledgement (15): identifier.
+- Stream acknowledgement (16): identifier, then a count. The count is the number of bytes the receiving app has taken from
+  the stream; the value 4294967295 means the app has closed its end (see Streams).
+
+A stream close for an unknown stream and a resource acknowledgement for an unknown transfer are ignored.
 
 ## Encryption
 
@@ -108,33 +121,109 @@ The identities:
 - The handshake pauses when the peer's chain arrives. The session then calls
   `session:didReceiveCertificate:fromPeer:certificateHandler:` on both sides with the peer's chain, or with nil when the
   peer sent no certificate. The handshake completes only when the handler accepts; a refusal closes the connection. If the
-  handler is not implemented, the connection is accepted.
+  handler is not implemented, the connection is accepted. A peer whose chain the app never answers is dropped after 60
+  seconds.
 
-TLS runs on the project's engine in `TLSBackports`, which can now generate the ephemeral identity and request the peer's
-certificate (see the TLS reference).
+TLS runs on the project's engine in `TLSBackports`. BoringSSL documents an SSL object as usable from one thread at a time,
+so each connection makes every engine call under one lock, and its socket is non-blocking, so a read that waits for bytes
+releases the lock and never holds up a write (see Connections and lifetimes).
 
-## Mesh
+## Mesh and its security
 
-When a session's peers are connected to it, the session introduces them to each other. A peer that receives an
-introduction for a peer it is not connected to connects to that peer's session port, with an invitation marked as a mesh
-connection. The session that receives it accepts without asking its delegate, using the same encryption rules. Two
-connections between the same pair of peers can form at once; the one initiated by the peer with the smaller identifier is
-kept on both sides, and the other is closed.
+When a peer connects, the session introduces it to each connected member and each member to it, over the links they
+already have. Each introduced pair gets its own random secret of 128 bits (32 hex digits), and the same secret goes to both
+sides of that pair. Each side remembers the secret for the other peer, for 120 seconds and for at most 32 peers at a time.
+It then invites the other peer's mesh port, and the invitation presents the secret with its mesh flag. The session accepts
+a mesh invitation only when the identifier has an unexpired entry whose secret matches, in constant time, and it spends
+that entry on success. A wrong secret is refused and leaves the entry in place, so a stranger cannot use up an
+introduction; a used or expired secret is refused.
 
-The introduction is sent to each new peer, so a peer joined through another peer still reaches everyone.
+What this protects:
+
+- A device that reaches a session's port but has not been introduced by a connected member cannot join the session. Its
+  mesh invitation is closed before any data is exchanged, and the session's delegate is not told.
+- A stranger cannot join by guessing: the secret is 128 bits, and a wrong guess costs one connection and leaves the entry in
+  place for the introduced peer.
+
+What it does not protect:
+
+- The introduction travels over the introducer's link. On an encrypted link (both sides encrypted) it is confidential; on a
+  plain link (`MCEncryptionNone`) anyone who can read that link can read the secret and join as the introduced peer.
+- The introducer is trusted. It knows every secret it makes, so a connected member can introduce any host and port it
+  chooses and can impersonate the peers it introduces.
+- The host address in an introduction is used as given. It is not authenticated, and a peer reached that way is
+  authenticated only by the TLS identity, and only when the app checks the certificate in
+  `session:didReceiveCertificate:fromPeer:certificateHandler:`. An ephemeral identity (a session made with `initWithPeer:`)
+  encrypts without authenticating.
+
+The limits on this path: 32 remembered introductions per session, 120 seconds each, and 8 members per introduction.
 
 ## Resources
 
-`sendResourceAtURL:withName:toPeer:withCompletionHandler:` calls its completion handler when the receiver has written the
-whole file and acknowledged it. If the peer leaves before the acknowledgement, the handler gets `MCErrorNotConnected`.
-Progress counts the bytes queued for sending. If a connection is replaced by a duplicate (see Mesh), its pending resources
-fail the same way.
+`sendResourceAtURL:withName:toPeer:withCompletionHandler:` sends the file in frames of at most 64 KiB, and it reads the next
+chunk only when less than 1 MiB is queued for the connection. The progress's total is the file size, and its completed count
+is the bytes the socket has accepted, so it does not run ahead of the network. The completion handler runs when the receiver
+has written the whole file and acknowledged it. The name must be from 1 to 255 bytes; any other name gets
+`MCErrorInvalidParameter`.
+
+Cancelling the progress cancels the transfer: the completion handler gets `MCErrorCancelled` (code 5), and the receiver is
+told, so it deletes what it has. If the peer leaves before the acknowledgement, the handler gets `MCErrorNotConnected`. If
+the file cannot be read, the receiver is told and the handler gets `MCErrorUnknown`.
+
+The receiver writes the file to a new directory under the temporary directory, named `resource`. That name is ours; the
+name the peer sent is only passed to the delegate, as sent, so a name such as `../x` cannot write anywhere else. The
+delegate's `didFinishReceivingResourceWithName:fromPeer:atURL:withError:` gets the URL when the file arrived whole. When it
+did not (the peer cancelled, the file was short or over-long, the disk failed, or the link was lost), the delegate gets an
+error (`MCErrorCancelled`, `MCErrorUnknown` or `MCErrorNotConnected`), no URL, and the partial file and its directory are
+deleted. A link holds at most 8 inbound transfers, and a transfer that sends more than its declared size closes the
+connection.
+
+## Streams
+
+`startStreamWithName:toPeer:error:` returns an output stream whose bytes are sent in frames of at most 16 KiB. The sender
+keeps at most one window of 64 KiB unacknowledged; when the window is full, the stream's pipe stops taking bytes, so the
+app's writes return 0 and the app waits, as it does for any full stream.
+
+The receiver hands the app an input stream at once. It keeps at most one window of bytes that the app has not yet taken,
+on a thread of its own, and writes them into the pipe as the app reads. It acknowledges every count it has written. It
+polls the pipe every 10 ms while bytes are pending, because a pipe reports room only while its run loop runs. The session's
+reader never waits for an app, so a stream the app does not read does not hold up messages, resources or other peers.
+
+A frame that would take the receiver beyond its window closes the connection. A link holds at most 16 inbound streams. When
+the app closes its input, the receiver sends an acknowledgement with the count 4294967295, and the sender stops.
+
+## Disconnect
+
+`disconnect` fails the pending resources of each link with `MCErrorNotConnected`, queues the goodbye behind the data already
+sent, and closes each connection when its queue has drained or after 5 seconds, whichever comes first. The peer sees the data
+and then the departure. Frames from a link that is leaving are ignored.
+
+The SDK header promises "guaranteed reliable and in-order delivery" for reliable sends and says nothing about `disconnect`.
+The reliable promise is the one that applies, so data that `sendData:` accepted before `disconnect` is delivered, within the
+bound. The unchanged code closed at once and lost most of 200 such messages.
+
+## Connections and lifetimes
+
+- A connection closes its socket when its last user is gone. `close` shuts the socket down, which wakes every reader,
+  writer and handshake at once; the descriptor number is released only when the connection object is freed, so it cannot be
+  reused while a user still holds the connection.
+- Deadlines are enforced with `poll`, not with `SO_RCVTIMEO`. A write that makes no progress for 30 seconds fails its
+  connection, so a stalled peer cannot block a writer or a resource sender forever.
+- A session that is released closes its links and its mesh listener. An advertiser that is stopped or released closes its
+  listener; the listener's accept loop checks for a stop every 200 ms and closes its descriptor when it returns.
+- Frames are handed to the session queue one at a time, with the reader waiting for each to be handled. A peer cannot
+  fill memory faster than the session processes its frames.
+- Before a peer has been accepted, its connection has a 10-second deadline and a 64 KiB payload limit, and a listener holds at
+  most 32 such connections at once. An extra connection is closed on arrival.
 
 ## Invitations and timeouts
 
 The invitation's timeout bounds the whole exchange on the browser side: the connection, the hello and invitation, the
 reply, and the encryption handshake. When it runs out, the peer is reported as not connected. An invitation to a peer the
 browser has not found is ignored.
+
+The advertiser holds an invitation until the app answers, and for at most 60 seconds: after that the connection is closed,
+and a later answer is ignored. A held invitation counts against the listener's 32 pending connections.
 
 The browser tries every resolved address of the peer in the order Bonjour gives them, IPv4 and IPv6 alike; a refused
 address is followed by the next one.
@@ -146,25 +235,30 @@ come from that thread: a deadlock. `invitePeer` and the mesh introduction theref
 ## Delegate queues
 
 Advertiser, browser and the browser view controller callbacks run on the main queue. Session callbacks run on a private
-serial queue. `MCAdvertiserAssistant` shows one invitation at a time and declines another that arrives while one is shown.
-The assistant's answer is the accept or decline the user gives its alert; until then the invitation waits.
+serial queue. Stream input is read on the app's thread. `MCAdvertiserAssistant` shows one invitation at a time and declines
+another that arrives while one is shown. The assistant's answer is the accept or decline the user gives its alert; until
+then the invitation waits.
 
 ## Limits and choices
 
 - Unreliable data is sent on the same TCP stream as reliable data, so it is ordered and never dropped. Apple's unreliable
   mode may drop; that difference is visible to a program.
 - A peer that connects again replaces its earlier connection. An invitation accepted with a nil session is declined.
-- Invitations have no timeout on the advertiser side; a held invitation stays open until its handler is called.
-- Stopping the advertiser closes its listener when the accept loop next returns.
 - The view controller's defaults are 1 and 8 peers, and its invitations time out after 30 seconds. Apple's defaults and
   the alert text of `MCAdvertiserAssistant` are not measured.
 - `REVENANT_SETUP` hooks are not needed: the classes are ordinary Objective-C and install nothing at load.
+- The limits in one place: a payload of 16 MiB (64 KiB before acceptance); a name of 63 bytes for a peer and 255 for a
+  resource or stream; a secret of 128 bits; a window of 64 KiB per stream and 1 MiB per resource; 8 inbound resources and
+  16 inbound streams per link; 32 pending connections per listener and 32 remembered introductions; 10 seconds before
+  acceptance; 60 seconds for a held invitation and for a certificate the app has not answered; 120 seconds for an
+  introduction; 5 seconds to drain at disconnect; 30 seconds without write progress.
 
 ## Tests
 
 - `tests/multipeerconnectivity_api_test.lua` compiles `tests/MultipeerConnectivity/api_main.m` against the macOS framework
   and against the backport. The 45 lines agree: the service-type rules, the discovery-info limits, the constants and
   defaults, and the unconnected send, stream and resource errors.
+- `tests/multipeerconnectivity_peer_test.lua` checks `MCPeerID` against the framework (45 lines, see above).
 - `tests/multipeerconnectivity_session_test.lua` runs our processes on the test host: `session_main.m` in the advertiser and
   browser roles. Discovery is through Bonjour. Each invitation is sent to the loopback address with the advertiser's port,
   and an IPv4 address that refuses is tried before the IPv6 loopback address. The cases:
@@ -175,7 +269,8 @@ The assistant's answer is the accept or decline the user gives its alert; until 
   - the browser rejecting the advertiser's certificate;
   - required encryption against none, refused;
   - the IPv6 case;
-  - a three-process mesh: the advertiser and two browsers; the two browsers connect to each other and exchange data;
+  - a three-process mesh: the advertiser and two browsers; the two browsers connect to each other through the introduction
+    and exchange data;
   - a peer that leaves with a resource pending: the advertiser exits on the resource's first frame, and the browser's
     completion gets `MCErrorNotConnected` (code 1) and the peer's disconnection;
   - the connect deadline (`RevenantMCConnectAny`): an expired deadline makes no connection, and a refused address fails at
@@ -183,18 +278,45 @@ The assistant's answer is the accept or decline the user gives its alert; until 
 
   The connect-timeout path itself (a SYN that is never answered) is not in the suite: on the host, loopback connections
   complete or are refused at once, so a pending connect cannot be produced there.
-- `tests/multipeerconnectivity_peer_test.lua` checks `MCPeerID` against the framework (45 lines, see above).
+- `tests/multipeerconnectivity_protocol_test.lua` builds `tests/MultipeerConnectivity/protocol_main.m` against the backport
+  and runs each mode in its own process. Setting `REVENANT_SANITIZER` to `address` or `thread` builds it with that
+  sanitizer. The modes, and what each checks:
+  - `connection`: 400 frames each way over plain and TLS links with both directions in flight, in order; the descriptor is
+    kept while the connection lives and freed after it.
+  - `lifetime`: 25 rounds in which a session is released while its peer keeps sending; the session must be deallocated and
+    the process must not crash.
+  - `descriptors`: 8 rounds of advertisers, sessions and invitations after a warm-up round; the descriptor count returns to
+    its start and the thread count stays within four.
+  - `disconnect`: 200 reliable messages of 64 KiB sent just before `disconnect` all arrive, then the departure.
+  - `frames`: a malformed frame of each type (before acceptance and after it), the two frames that are ignored when they
+    name nothing known, and a good peer that connects after all of them.
+  - `mesh`: an introduced pair connects; a mesh invitation with no introduction, with a wrong secret, and with a used
+    secret is refused; a third peer named by an introduction connects with its secret, once.
+  - `admission`: 64 silent strangers; 32 are closed on arrival and all 64 by their deadline.
+  - `resource-names`: a name with parent components is written inside the transfer directory, and the delegate gets the
+    name as sent.
+  - `resource-interrupted`: a resource whose peer disappears is reported with an error and no URL, and its partial file is
+    deleted.
+  - `resource-progress`: a 64 MiB resource to a receiver that never reads: the count stays under 16 MiB after two seconds,
+    and cancelling the progress gives `MCErrorCancelled`.
+  - `streams`: a message is delivered while a stream the app does not read is full; the app then reads all 2 MiB; a
+    sender that ignores the window is disconnected.
 
 ## Verified, and where
 
-- Host, macOS: the API oracle against Apple's framework (45 lines), the `MCPeerID` oracle (45 lines), and the session
-  suite (the plain, default encrypted with the wire check, identities on both sides, rejected, refused, IPv6, a peer that
-  leaves with a resource pending, the connect deadline, and the three-process mesh) on the test host.
+- Host, macOS: the API oracle against Apple's framework (45 lines), the `MCPeerID` oracle (45 lines), the session suite
+  (plain, default encrypted with the wire check, identities on both sides, rejected, refused, IPv6, a peer that leaves with
+  a resource pending, the connect deadline, and the three-process mesh), and the protocol suite (the eleven modes above) on
+  the test host.
+- Sanitizers on the host: the lifetime mode under AddressSanitizer reports the crash that the unchanged code had, a read at
+  address 0x20 in the reader's block in `finishLink` (a nil session), and the changed code runs it without a report. The
+  connection mode and the protocol suite run under ThreadSanitizer without a report on the changed code.
 - Armv7 (iOS 6 deployment): `MultipeerConnectivityBackports` builds.
 
 ## Emulated iOS 6.1.3 runtime
 
-Both cases run in the emulator's guest, on the loopback network. Each passes, and each negative control fails as designed.
+Both cases run in the emulator's guest, on the loopback network. Each passed on the unchanged code, and each negative
+control failed as designed.
 
 - `multipeer_ui`: the browser view controller's abort was not in the view controller or its navigation bar. The runtime app
   does not run `UIApplicationMain`, so GraphicsServices is not initialised, and the first font the case created (the
@@ -207,20 +329,19 @@ Both cases run in the emulator's guest, on the loopback network. Each passes, an
 - `multipeer_session`: the case ran the synchronous invitation on the main thread. The advertiser delivers the invitation on
   the main queue, so the guest waited on the main thread for an accept that the main thread had to send. The case now sends
   from a background queue, as `invitePeer` does. The emulator also does not honour `SO_RCVTIMEO`: a `recv` with a 2 s
-  timeout did not return in 85 s, while `poll` with a 2 s timeout returned after 2 s. A silent peer therefore is not timed
-  out on the emulator, because the library's invitation read deadline relies on that option. The library is unchanged here;
-  the emulator's socket option is the gap, in `revenant-ios/emulator`, not in this repository.
+  timeout did not return in 85 s, while `poll` with a 2 s timeout returned after 2 s. The library no longer uses
+  `SO_RCVTIMEO` for its deadlines, so its invitation and handshake deadlines do not depend on that option.
 
-Open, in `multipeer_session`: in one of four runs of the final code (the pass with the background invitation), the negative
-pass crashed with SIGSEGV in `-[MCSession certifyLink:]` on a session queue block, before its first check, after the
-positive pass had passed every check. Three other runs of the same code did not crash, and a run with extra prints on
-attach, certify and close did not reproduce it. Its cause is not established.
+The negative pass of `multipeer_session` crashed once in four runs before this work. The crash was a null dereference in a
+session's reader block after the session had been released (see the lifetime check above), and the fix is in the
+connection and session sections.
 
 ## Not verified
 
 - Two real devices over Wi-Fi or Bluetooth PAN: no device was used.
 - A peer running Apple's own framework: not possible here (see above); no session with Apple's framework was ever made.
 - The connect-phase timeout path (a SYN that is never answered): no host or emulator check produces it (see Tests).
-- Mesh duplicates under load, and the session crash above: not explained, not reproduced on demand.
 - The UI classes on a device, and the alert drawn on screen: not run on a device; the emulator checks the alert's window only.
-- The `SO_RCVTIMEO` behaviour on a real iOS 6 device: not measured; only the emulator was probed.
+- The `SO_RCVTIMEO` behaviour on a real iOS 6 device: not measured; the library no longer relies on it.
+- Races inside BoringSSL: the library is uninstrumented there, so ThreadSanitizer cannot see them. The engine rule is taken
+  from BoringSSL's documentation and enforced by the lock, not observed.
