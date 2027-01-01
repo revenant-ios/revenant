@@ -1,4 +1,5 @@
 #include "../setup.h"
+#include "../revenant_exchange.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -31,11 +32,8 @@ static const char revenant_adjusts_key;
 
 @end
 
-REVENANT_SETUP(load, revenant_install_indicator_insets13)
+REVENANT_SETUP(start, revenant_install_indicator_insets13)
 {
-    Method original = class_getInstanceMethod([UIScrollView class], @selector(setContentInset:));
-    Method replacement = class_getInstanceMethod([UIScrollView class], @selector(revenant_setContentInset:));
-    if (original && replacement)
-        method_exchangeImplementations(original, replacement);
+    revenant_exchange([UIScrollView class], NO, @selector(setContentInset:), @selector(revenant_setContentInset:));
 }
 

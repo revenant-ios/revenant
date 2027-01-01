@@ -474,6 +474,7 @@ else
         sec_shared_web = "security_shared_web_test.lua",
         secure_collections = "secure_collections_test.lua",
         securetransport = "security_ssl_test.lua",
+        setup_phases = "setup_phase_test.lua",
         sincospi_header = "sincospi_header_test.lua",
         spritekit_actions = "spritekit_actions_test.lua",
         spritekit_actions_more = "spritekit_actions_more_test.lua",
@@ -633,6 +634,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         set_group("device")
         add_deps("backports_runtime_app", "RevenantWeakProbe", "RevenantMissingProbe", "RevenantSystemProbe", "RevenantStaleUserProbe")
         add_packages("emulator-guest", "emulator", "swiftshader")
+        add_tests("hooks_installed")
         add_tests("foundation_url_components")
         add_tests("foundation_url_resource_values")
         add_tests("foundation_url_local_keys")
