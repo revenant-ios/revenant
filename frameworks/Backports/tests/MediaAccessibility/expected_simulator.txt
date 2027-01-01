@@ -1,0 +1,53 @@
+constant public.accessibility.describes-music-and-sound
+constant public.accessibility.transcribes-spoken-dialog
+constant public.accessibility.describes-video
+domain 0
+display 0
+preferred 0
+foreground 1.0000 1.0000 1.0000 1.0000 alpha 1.0000
+foreground behavior 0
+background 0.0000 0.0000 0.0000 1.0000 alpha 1.0000
+background behavior 0
+window 0.0000 0.0000 0.0000 1.0000 alpha 1.0000
+window behavior 0
+foreground opacity 1.0000 behavior 0
+background opacity 0.0000 behavior 0
+window opacity 0.5000 behavior 0
+corner radius 8.0000 behavior 0
+relative size 1.0000 behavior 0
+edge style 1 behavior 0
+font 0 .AppleSystemUIFontMedium behavior 0
+font 1 .AppleSystemUIFontMonospaced-Regular behavior 0
+font 2 IowanOldStyle-Bold behavior 0
+font 3 Menlo-Bold behavior 0
+font 4 TrebuchetMS-Bold behavior 0
+font 5 AvenirNext-Medium behavior 0
+font 6 .SavoyeLetPlainCC behavior 0
+font 7 Copperplate-Bold behavior 0
+domain 1
+display 0
+preferred 0
+foreground 1.0000 1.0000 1.0000 1.0000 alpha 1.0000
+foreground behavior 1
+background 0.0000 0.0000 0.0000 1.0000 alpha 1.0000
+background behavior 0
+window 0.0000 0.0000 0.0000 1.0000 alpha 1.0000
+window behavior 1
+foreground opacity 1.0000 behavior 1
+background opacity 0.0000 behavior 0
+window opacity 0.5000 behavior 0
+corner radius 8.0000 behavior 0
+relative size 1.0000 behavior 1
+edge style 1 behavior 1
+font 0 .AppleSystemUIFontMedium behavior 1
+font 1 .AppleSystemUIFontMonospaced-Regular behavior 1
+font 2 IowanOldStyle-Bold behavior 1
+font 3 Menlo-Bold behavior 1
+font 4 TrebuchetMS-Bold behavior 1
+font 5 AvenirNext-Medium behavior 1
+font 6 .SavoyeLetPlainCC behavior 1
+font 7 Copperplate-Bold behavior 1
+audible 0
+add language 1
+languages (    "fr-CA",    fr)
+user display after set 2

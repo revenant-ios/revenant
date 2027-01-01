@@ -100,6 +100,7 @@ local LIBRARIES = {
     {name = "CryptoTokenKitBackports", folder = "CryptoTokenKit", frameworks = {"CryptoTokenKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "MultipeerConnectivityBackports", folder = "MultipeerConnectivity", frameworks = {"UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "MediaToolboxBackports", folder = "MediaToolbox", frameworks = {"MediaToolbox", "CoreMedia", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
+    {name = "MediaAccessibilityBackports", folder = "MediaAccessibility", frameworks = {"MediaAccessibility", "CoreGraphics", "CoreText", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "AudioToolboxBackports", folder = "AudioToolbox", frameworks = {"AudioToolbox", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
 }
 

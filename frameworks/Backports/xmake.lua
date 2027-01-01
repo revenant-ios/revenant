@@ -427,6 +427,7 @@ else
         lowered_import = "lowered_import_test.lua",
         lowering = "lowering_test.lua",
         markdownparser = "markdown_parser_oracle_test.lua",
+        mediaaccessibility_captions = "mediaaccessibility_captions_test.lua",
         mediatoolbox_names = "mediatoolbox_names_test.lua",
         missing_report = "missing_report_test.lua",
         multipeer_peer = "multipeerconnectivity_peer_test.lua",

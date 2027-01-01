@@ -1,0 +1,89 @@
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <CoreText/CoreText.h>
+#import <MediaAccessibility/MediaAccessibility.h>
+
+static void print_color(const char *label, CGColorRef color)
+{
+    if (!color) {
+        printf("%s NULL\n", label);
+        return;
+    }
+    const CGFloat *components = CGColorGetComponents(color);
+    size_t count = CGColorGetNumberOfComponents(color);
+    printf("%s", label);
+    for (size_t i = 0; i < count; i++) {
+        printf(" %.4f", (double)components[i]);
+    }
+    printf(" alpha %.4f\n", (double)CGColorGetAlpha(color));
+    CGColorRelease(color);
+}
+
+static void print_domain(MACaptionAppearanceDomain domain)
+{
+    MACaptionAppearanceBehavior behavior;
+    printf("domain %d\n", (int)domain);
+    printf("display %d\n", (int)MACaptionAppearanceGetDisplayType(domain));
+    CFArrayRef preferred = MACaptionAppearanceCopyPreferredCaptioningMediaCharacteristics(domain);
+    printf("preferred %ld\n", (long)CFArrayGetCount(preferred));
+    CFRelease(preferred);
+    behavior = -1;
+    print_color("foreground", MACaptionAppearanceCopyForegroundColor(domain, &behavior));
+    printf("foreground behavior %d\n", (int)behavior);
+    behavior = -1;
+    print_color("background", MACaptionAppearanceCopyBackgroundColor(domain, &behavior));
+    printf("background behavior %d\n", (int)behavior);
+    behavior = -1;
+    print_color("window", MACaptionAppearanceCopyWindowColor(domain, &behavior));
+    printf("window behavior %d\n", (int)behavior);
+    behavior = -1;
+    printf("foreground opacity %.4f behavior %d\n", (double)MACaptionAppearanceGetForegroundOpacity(domain, &behavior), (int)behavior);
+    behavior = -1;
+    printf("background opacity %.4f behavior %d\n", (double)MACaptionAppearanceGetBackgroundOpacity(domain, &behavior), (int)behavior);
+    behavior = -1;
+    printf("window opacity %.4f behavior %d\n", (double)MACaptionAppearanceGetWindowOpacity(domain, &behavior), (int)behavior);
+    behavior = -1;
+    printf("corner radius %.4f behavior %d\n", (double)MACaptionAppearanceGetWindowRoundedCornerRadius(domain, &behavior), (int)behavior);
+    behavior = -1;
+    printf("relative size %.4f behavior %d\n", (double)MACaptionAppearanceGetRelativeCharacterSize(domain, &behavior), (int)behavior);
+    behavior = -1;
+    printf("edge style %d behavior %d\n", (int)MACaptionAppearanceGetTextEdgeStyle(domain, &behavior), (int)behavior);
+    for (int style = 0; style <= 7; style++) {
+        behavior = -1;
+        CTFontDescriptorRef font = MACaptionAppearanceCopyFontDescriptorForStyle(domain, &behavior, (MACaptionAppearanceFontStyle)style);
+        CFStringRef name = font ? CTFontDescriptorCopyAttribute(font, kCTFontNameAttribute) : NULL;
+        printf("font %d %s behavior %d\n", style, name ? [(__bridge NSString *)name UTF8String] : "NULL", (int)behavior);
+        if (name) {
+            CFRelease(name);
+        }
+        if (font) {
+            CFRelease(font);
+        }
+    }
+}
+
+int main(void)
+{
+    @autoreleasepool {
+        CFPreferencesSetAppValue(CFSTR("DisplayType.User"), NULL, CFSTR("com.revenant.mediaaccessibility"));
+        CFPreferencesSetAppValue(CFSTR("DisplayType.Default"), NULL, CFSTR("com.revenant.mediaaccessibility"));
+        CFPreferencesSetAppValue(CFSTR("SelectedLanguages.User"), NULL, CFSTR("com.revenant.mediaaccessibility"));
+        CFPreferencesSetAppValue(CFSTR("SelectedLanguages.Default"), NULL, CFSTR("com.revenant.mediaaccessibility"));
+        CFPreferencesAppSynchronize(CFSTR("com.revenant.mediaaccessibility"));
+        printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicDescribesMusicAndSoundForAccessibility UTF8String]);
+        printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicTranscribesSpokenDialogForAccessibility UTF8String]);
+        printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicDescribesVideoForAccessibility UTF8String]);
+        print_domain(kMACaptionAppearanceDomainDefault);
+        print_domain(kMACaptionAppearanceDomainUser);
+        CFArrayRef audible = MAAudibleMediaCopyPreferredCharacteristics();
+        printf("audible %ld\n", (long)CFArrayGetCount(audible));
+        CFRelease(audible);
+        printf("add language %d\n", (int)MACaptionAppearanceAddSelectedLanguage(kMACaptionAppearanceDomainUser, CFSTR("fr-CA")));
+        CFArrayRef languages = MACaptionAppearanceCopySelectedLanguages(kMACaptionAppearanceDomainUser);
+        printf("languages %s\n", [[(__bridge NSArray *)languages description] stringByReplacingOccurrencesOfString:@"\n" withString:@""].UTF8String);
+        CFRelease(languages);
+        MACaptionAppearanceSetDisplayType(kMACaptionAppearanceDomainUser, kMACaptionAppearanceDisplayTypeAlwaysOn);
+        printf("user display after set %d\n", (int)MACaptionAppearanceGetDisplayType(kMACaptionAppearanceDomainUser));
+    }
+    return 0;
+}

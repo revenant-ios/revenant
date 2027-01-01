@@ -1,0 +1,42 @@
+local workspace = import("revenant.workspace", {anonymous = true})
+local TESTS = path.absolute(os.scriptdir())
+local BACKPORTS = path.absolute(path.join(TESTS, ".."))
+local MAIN = path.join(TESTS, "MediaAccessibility", "captions_main.m")
+local EXPECTED = path.join(TESTS, "MediaAccessibility", "expected_simulator.txt")
+local SOURCE = path.join(BACKPORTS, "src", "MediaAccessibility", "RevenantMediaAccessibilityCaptions.m")
+local PREFERENCES = "com.revenant.mediaaccessibility"
+
+local function clang()
+    return os.iorunv("xcrun", {"--sdk", "macosx", "--find", "clang"}):trim()
+end
+
+local function macos_sdk()
+    return os.iorunv("xcrun", {"--sdk", "macosx", "--show-sdk-path"}):trim()
+end
+
+local function lines_of(text)
+    local lines = {}
+    for line in string.gmatch(text, "([^\n]*)\n") do
+        table.insert(lines, line)
+    end
+    return lines
+end
+
+function main()
+    local work = workspace.fresh("mediaaccessibility-captions")
+    local program = path.join(work, "captions")
+    os.vrunv(clang(), {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-framework", "Foundation", "-framework", "CoreGraphics",
+        "-framework", "CoreText", "-framework", "MediaAccessibility", MAIN, SOURCE, "-o", program})
+    local backport = lines_of(os.iorunv(program, {}))
+    local expected = lines_of(io.readfile(EXPECTED))
+    local differing = {}
+    for index, line in ipairs(expected) do
+        if backport[index] ~= line then
+            table.insert(differing, string.format("line %d\n    simulator: %s\n    backport:  %s", index, line, tostring(backport[index])))
+        end
+    end
+    assert(#backport == #expected and #differing == 0, "the caption appearance differs from the iOS simulator's framework:\n  " .. table.concat(differing, "\n  "))
+    os.tryrm(os.getenv("HOME") and path.join(os.getenv("HOME"), "Library", "Preferences", PREFERENCES .. ".plist") or "")
+    os.tryrm(work)
+    print(string.format("MEDIAACCESSIBILITY_CAPTIONS_TEST passed (%d lines agree with the iOS simulator's MediaAccessibility framework)", #expected))
+end
