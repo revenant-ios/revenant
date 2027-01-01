@@ -64,13 +64,19 @@ public protocol LibraryArtistFilter {
     var genres: MusicItemCollection<Genre>? { get }
     var playlists: MusicItemCollection<Playlist>? { get }
     var name: String { get }
-    var albumCount: Int? { get }
 }
 
 public protocol LibraryArtistSortProperties {
     var albumCount: Int? { get }
     var libraryAddedDate: Date? { get }
     var name: String { get }
+}
+
+public protocol LibraryPlaylistEntryFilter {
+    var id: MusicItemID { get }
+}
+
+public protocol LibraryPlaylistEntrySortProperties {
 }
 
 public protocol LibraryPlaylistFilter {
@@ -250,7 +256,7 @@ public struct TitledSection: Equatable, Hashable, Identifiable, Sendable, MusicL
 }
 
 @dynamicMemberLookup
-public struct MusicLibrarySection<SectionType, MusicItemType>: Sendable where SectionType: MusicLibrarySectionRequestable & Sendable, MusicItemType: MusicLibraryRequestable {
+public struct MusicLibrarySection<SectionType, MusicItemType> where SectionType: MusicLibrarySectionRequestable, MusicItemType: MusicLibraryRequestable {
 
     public let items: MusicItemCollection<MusicItemType>
     let section: SectionType
@@ -273,16 +279,50 @@ extension MusicLibrarySection: Identifiable {
     public typealias ID = MusicItemID
 }
 
-public struct MusicLibrarySectionedRequest<SectionType, MusicItemType>: Sendable where SectionType: MusicLibrarySectionRequestable & Sendable, MusicItemType: MusicLibraryRequestable {
+public struct MusicLibrarySectionedRequest<SectionType, MusicItemType> where SectionType: MusicLibrarySectionRequestable, MusicItemType: MusicLibraryRequestable {
 
     public var limit: Int = Int.max
     public var offset: Int = 0
     public var includeOnlyDownloadedContent: Bool = false
+    var predicates: [RevenantLibraryPredicate] = []
+    var orderings: [RevenantLibraryOrdering] = []
 
     public init() {}
+
+    public mutating func filterItems<RelatedMusicItemType>(matching keyPath: KeyPath<MusicItemType.LibraryFilter, MusicItemCollection<RelatedMusicItemType>?>, contains relatedItem: RelatedMusicItemType) where RelatedMusicItemType: MusicItem {
+        predicates.append(RevenantLibraryPredicate(keyPath: keyPath as AnyKeyPath, operation: .unsupported))
+    }
+
+    public mutating func filterItems(matching keyPath: KeyPath<MusicItemType.LibraryFilter, String>, contains text: String) {
+        predicates.append(RevenantLibraryPredicate(keyPath: keyPath as AnyKeyPath, operation: .contains(text)))
+    }
+
+    public mutating func filterItems<Value>(matching keyPath: KeyPath<MusicItemType.LibraryFilter, Value>, equalTo value: Value) where Value: MusicLibraryRequestFilterValueEquatable {
+        predicates.append(RevenantLibraryPredicate(keyPath: keyPath as AnyKeyPath, operation: .equal(RevenantLibraryValue(any: value))))
+    }
+
+    public mutating func filterItems<Value>(matching keyPath: KeyPath<MusicItemType.LibraryFilter, Value?>, equalTo value: Value?) where Value: MusicLibraryRequestFilterValueEquatable {
+        predicates.append(RevenantLibraryPredicate(keyPath: keyPath as AnyKeyPath, operation: .equal(RevenantLibraryValue(any: value as Any))))
+    }
+
+    public mutating func filterItems<Value>(matching keyPath: KeyPath<MusicItemType.LibraryFilter, Value>, memberOf values: [Value]) where Value: MusicLibraryRequestFilterValueMembershipComparable {
+        predicates.append(RevenantLibraryPredicate(keyPath: keyPath as AnyKeyPath, operation: .member(values.map { RevenantLibraryValue(any: $0) })))
+    }
+
+    public mutating func filterItems<Value>(matching keyPath: KeyPath<MusicItemType.LibraryFilter, Value?>, memberOf values: [Value?]) where Value: MusicLibraryRequestFilterValueMembershipComparable {
+        predicates.append(RevenantLibraryPredicate(keyPath: keyPath as AnyKeyPath, operation: .member(values.map { RevenantLibraryValue(any: $0 as Any) })))
+    }
+
+    public mutating func filterItems(text: String) {
+        predicates.append(RevenantLibraryPredicate(keyPath: nil, operation: .anyText(text)))
+    }
+
+    public mutating func sortItems<Value>(by keyPath: KeyPath<MusicItemType.LibrarySortProperties, Value>, ascending: Bool) {
+        orderings.append(RevenantLibraryOrdering(keyPath: keyPath as AnyKeyPath, ascending: ascending))
+    }
 }
 
-public struct MusicLibrarySectionedResponse<SectionType, MusicItemType>: Sendable where SectionType: MusicLibrarySectionRequestable & Sendable, MusicItemType: MusicLibraryRequestable {
+public struct MusicLibrarySectionedResponse<SectionType, MusicItemType> where SectionType: MusicLibrarySectionRequestable, MusicItemType: MusicLibraryRequestable {
 
     public let sections: [MusicLibrarySection<SectionType, MusicItemType>]
 
@@ -376,6 +416,16 @@ public struct MusicLibrarySearchResponse: Equatable, Hashable, Sendable {
             case .song(let item): return item.title
             }
         }
+
+        public var artwork: Artwork? {
+            switch self {
+            case .album(let item): return item.artwork
+            case .artist(let item): return item.artwork
+            case .musicVideo(let item): return item.artwork
+            case .playlist(let item): return item.artwork
+            case .song(let item): return item.artwork
+            }
+        }
     }
 }
 
@@ -425,6 +475,17 @@ public class MusicLibrary {
         case editPlaylistFailed
 
         public var description: String { rawValue }
+
+        public var errorDescription: String? {
+            switch self {
+            case .permissionDenied: return "The application is not allowed to change the Apple Music library."
+            default: return "The Apple Music library could not be changed."
+            }
+        }
+
+        public var failureReason: String? { nil }
+        public var recoverySuggestion: String? { nil }
+        public var helpAnchor: String? { nil }
     }
 }
 
@@ -565,3 +626,7 @@ enum RevenantLibraryPage {
         }.map { $0.element }
     }
 }
+
+extension MusicLibrarySection: Sendable where SectionType: Sendable, MusicItemType: Sendable {}
+
+extension MusicLibrarySectionedResponse: Sendable where SectionType: Sendable, MusicItemType: Sendable {}

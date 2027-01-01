@@ -1,6 +1,6 @@
 import Foundation
 
-public struct MusicItemID: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible, Codable {
+@frozen public struct MusicItemID: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible, Codable {
 
     public let rawValue: String
 

@@ -41,6 +41,19 @@ public struct MusicItemCollection<MusicItemType: MusicItem>: RandomAccessCollect
     public func index(after i: Index) -> Index { items.index(after: i) }
     public func index(before i: Index) -> Index { items.index(before: i) }
 
+    public func formIndex(after i: inout Index) { items.formIndex(after: &i) }
+    public func formIndex(before i: inout Index) { items.formIndex(before: &i) }
+
+    public func index(_ i: Index, offsetBy distance: Int) -> Index { items.index(i, offsetBy: distance) }
+
+    public func index(_ i: Index, offsetBy distance: Int, limitedBy limit: Index) -> Index? {
+        items.index(i, offsetBy: distance, limitedBy: limit)
+    }
+
+    public func distance(from start: Index, to end: Index) -> Int { items.distance(from: start, to: end) }
+
+    public var indices: Indices { items.indices }
+
     public subscript(position: Index) -> Element { items[position] }
     public subscript(bounds: Range<Index>) -> SubSequence { items[bounds] }
 

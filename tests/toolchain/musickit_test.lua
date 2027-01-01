@@ -14,6 +14,62 @@ local function run(program, samples)
     end } }
 end
 
+local function xcrun_sdk(args)
+    return try { function ()
+        return true, os.iorunv("xcrun", table.join({"--sdk", "iphoneos"}, args))
+    end, catch { function (errors)
+        return false, tostring(errors)
+    end } }
+end
+
+local function api_check(root, scratch, found)
+    local sources = path.join(root, "frameworks", "Backports", "src", "MusicKit")
+    local tests = path.join(root, "frameworks", "Backports", "tests", "MusicKit")
+    local work = path.join(scratch, "api")
+    local ours = path.join(work, "ours")
+    os.mkdir(ours)
+    local sdk = os.iorunv("xcrun", {"--sdk", "iphoneos", "--show-sdk-path"}):trim()
+    local target = "arm64-apple-ios16.0"
+    local built, errors = xcrun_sdk(table.join({"swiftc", "-parse-as-library", "-emit-module", "-emit-module-path",
+        path.join(ours, "MusicKit.swiftmodule"), "-module-name", "MusicKit", "-target", target},
+        os.files(path.join(sources, "*.swift"))))
+    if not built then
+        table.insert(found, "the iOS module does not compile for the API check: " .. errors)
+        return
+    end
+    local apple = path.join(work, "apple.json")
+    local dumped, dump_errors = xcrun("swift-api-digester", {"-dump-sdk", "-module", "MusicKit", "-sdk", sdk, "-target", target, "-o", apple})
+    local diag = path.join(work, "diag.txt")
+    local diagnosed, diag_errors = xcrun("swift-api-digester", {"-diagnose-sdk", "-baseline-path", apple, "-I", ours, "-sdk", sdk,
+        "-target", target, "-module", "MusicKit", "-o", diag, "-disable-fail-on-error"})
+    if not dumped or not diagnosed then
+        table.insert(found, "swift-api-digester does not run: " .. tostring(dump_errors) .. tostring(diag_errors))
+        return
+    end
+    local reported = {}
+    for line in io.readfile(diag):gmatch("[^\n]+") do
+        local text = line:match("^%s*(.-)%s*$")
+        if text ~= "" and text:sub(1, 2) ~= "/*" then
+            reported[text] = true
+        end
+    end
+    local gaps = {}
+    for line in io.readfile(path.join(tests, "api-gaps.txt")):gmatch("[^\n]+") do
+        local key = line:match("^(.-)\t")
+        gaps[key or line] = true
+    end
+    for text in pairs(reported) do
+        if not gaps[text] then
+            table.insert(found, "the interface differs from Apple's and the difference has no reason in api-gaps.txt: " .. text)
+        end
+    end
+    for text in pairs(gaps) do
+        if not reported[text] then
+            table.insert(found, "api-gaps.txt names a difference the check no longer reports: " .. text)
+        end
+    end
+end
+
 function failures(opt)
     local found = {}
     local root = path.absolute(os.projectdir())
@@ -27,7 +83,7 @@ function failures(opt)
     os.mkdir(module)
     local files = {}
     for _, file in ipairs(os.files(path.join(sources, "*.swift"))) do
-        local ios_only = path.filename(file) == "Player.swift" or path.filename(file) == "LibraryMedia.swift"
+        local ios_only = path.filename(file) == "Player.swift" or path.filename(file) == "PlayerWitnesses.swift" or path.filename(file) == "LibraryMedia.swift"
         if not ios_only then
             table.insert(files, file)
         end
@@ -92,6 +148,7 @@ function failures(opt)
             table.insert(found, "the library check prints a different result from expected.txt:\n" .. tostring(out))
         end
     end
+    api_check(root, scratch, found)
     os.rm(scratch)
     return found
 end

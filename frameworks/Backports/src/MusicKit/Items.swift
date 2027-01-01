@@ -595,7 +595,10 @@ public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, 
         }
     }
 
-    public struct Entry: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, PlayableMusicItem, MusicPropertyContainer, RevenantRelatable {
+    public struct Entry: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, PlayableMusicItem, MusicPropertyContainer, RevenantRelatable, MusicLibraryRequestable {
+
+        public typealias LibraryFilter = LibraryPlaylistEntryFilter
+        public typealias LibrarySortProperties = LibraryPlaylistEntrySortProperties
 
         public typealias ID = MusicItemID
 
@@ -605,6 +608,7 @@ public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, 
         let occurrence: Int
         let placement: Int
         let attributes: SongAttributes
+        let library: RevenantLibraryFields
         public let item: Item?
 
         private enum TypeKey: String, CodingKey {
@@ -618,6 +622,7 @@ public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, 
             occurrence = 0
             placement = 0
             attributes = resource.attributes
+            library = RevenantLibraryFields()
             switch type {
             case "songs": item = .song(try Song(from: decoder))
             case "music-videos": item = .musicVideo(try MusicVideo(from: decoder))
@@ -629,12 +634,13 @@ public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, 
             try RevenantResource<SongAttributes, RevenantNoLinks>(id: trackID, attributes: attributes).encode(to: encoder)
         }
 
-        init(trackID: MusicItemID, occurrence: Int, placement: Int, attributes: SongAttributes, item: Item?) {
+        init(trackID: MusicItemID, occurrence: Int, placement: Int, attributes: SongAttributes, item: Item?, library: RevenantLibraryFields) {
             self.trackID = trackID
             self.occurrence = occurrence
             self.placement = placement
             self.attributes = attributes
             self.item = item
+            self.library = library
         }
 
         static func placed(_ entries: MusicItemCollection<Playlist.Entry>) -> MusicItemCollection<Playlist.Entry> {
@@ -643,7 +649,7 @@ public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, 
                 let occurrence = seen[entry.trackID, default: 0]
                 seen[entry.trackID] = occurrence + 1
                 return Playlist.Entry(trackID: entry.trackID, occurrence: occurrence, placement: index,
-                                      attributes: entry.attributes, item: entry.item)
+                                      attributes: entry.attributes, item: entry.item, library: entry.library)
             })
         }
 
@@ -663,8 +669,11 @@ public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, 
         public var previewAssets: [PreviewAsset]? { attributes.previews }
         public var releaseDate: Date? { RevenantDate.parse(attributes.releaseDate) }
         public var url: URL? { RevenantDate.url(attributes.url) }
+        public var lastPlayedDate: Date? { library.lastPlayedDate }
+        public var libraryAddedDate: Date? { library.libraryAddedDate }
+        public var playCount: Int? { library.playCount }
 
-        public enum Item: MusicItem, Equatable, Hashable, Identifiable, Sendable, PlayableMusicItem {
+        public enum Item: MusicItem, Equatable, Hashable, Identifiable, Sendable, PlayableMusicItem, Codable {
             case song(Song)
             case musicVideo(MusicVideo)
 
@@ -679,6 +688,139 @@ public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, 
                 switch self {
                 case .song(let song): return song.playParameters
                 case .musicVideo(let video): return video.playParameters
+                }
+            }
+
+            public var title: String {
+                switch self {
+                case .song(let song): return song.title
+                case .musicVideo(let video): return video.title
+                }
+            }
+
+            public var artistName: String {
+                switch self {
+                case .song(let song): return song.artistName
+                case .musicVideo(let video): return video.artistName
+                }
+            }
+
+            public var albumTitle: String? {
+                switch self {
+                case .song(let song): return song.albumTitle
+                case .musicVideo(let video): return video.albumTitle
+                }
+            }
+
+            public var artistURL: URL? {
+                switch self {
+                case .song(let song): return song.artistURL
+                case .musicVideo(let video): return video.artistURL
+                }
+            }
+
+            public var artwork: Artwork? {
+                switch self {
+                case .song(let song): return song.artwork
+                case .musicVideo(let video): return video.artwork
+                }
+            }
+
+            public var contentRating: ContentRating? {
+                switch self {
+                case .song(let song): return song.contentRating
+                case .musicVideo(let video): return video.contentRating
+                }
+            }
+
+            public var duration: TimeInterval? {
+                switch self {
+                case .song(let song): return song.duration
+                case .musicVideo(let video): return video.duration
+                }
+            }
+
+            public var editorialNotes: EditorialNotes? {
+                switch self {
+                case .song(let song): return song.editorialNotes
+                case .musicVideo(let video): return video.editorialNotes
+                }
+            }
+
+            public var genreNames: [String] {
+                switch self {
+                case .song(let song): return song.genreNames
+                case .musicVideo(let video): return video.genreNames
+                }
+            }
+
+            public var isrc: String? {
+                switch self {
+                case .song(let song): return song.isrc
+                case .musicVideo(let video): return video.isrc
+                }
+            }
+
+            public var previewAssets: [PreviewAsset]? {
+                switch self {
+                case .song(let song): return song.previewAssets
+                case .musicVideo(let video): return video.previewAssets
+                }
+            }
+
+            public var releaseDate: Date? {
+                switch self {
+                case .song(let song): return song.releaseDate
+                case .musicVideo(let video): return video.releaseDate
+                }
+            }
+
+            public var url: URL? {
+                switch self {
+                case .song(let song): return song.url
+                case .musicVideo(let video): return video.url
+                }
+            }
+
+            public var lastPlayedDate: Date? {
+                switch self {
+                case .song(let song): return song.lastPlayedDate
+                case .musicVideo(let video): return video.lastPlayedDate
+                }
+            }
+
+            public var libraryAddedDate: Date? {
+                switch self {
+                case .song(let song): return song.libraryAddedDate
+                case .musicVideo(let video): return video.libraryAddedDate
+                }
+            }
+
+            public var playCount: Int? {
+                switch self {
+                case .song(let song): return song.playCount
+                case .musicVideo(let video): return video.playCount
+                }
+            }
+
+            private enum TypeKey: String, CodingKey {
+                case type
+            }
+
+            public init(from decoder: any Decoder) throws {
+                let type = try decoder.container(keyedBy: TypeKey.self).decode(String.self, forKey: .type)
+                switch type {
+                case "songs": self = .song(try Song(from: decoder))
+                case "music-videos": self = .musicVideo(try MusicVideo(from: decoder))
+                default:
+                    throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Entry.Item cannot be decoded from type \(type)"))
+                }
+            }
+
+            public func encode(to encoder: any Encoder) throws {
+                switch self {
+                case .song(let song): try song.encode(to: encoder)
+                case .musicVideo(let video): try video.encode(to: encoder)
                 }
             }
         }
@@ -1208,6 +1350,90 @@ public enum Track: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codab
         switch self {
         case .song(let song): return song.playCount
         case .musicVideo(let video): return video.playCount
+        }
+    }
+
+    public var artistURL: URL? {
+        switch self {
+        case .song(let song): return song.artistURL
+        case .musicVideo(let video): return video.artistURL
+        }
+    }
+
+    public var contentRating: ContentRating? {
+        switch self {
+        case .song(let song): return song.contentRating
+        case .musicVideo(let video): return video.contentRating
+        }
+    }
+
+    public var discNumber: Int? {
+        switch self {
+        case .song(let song): return song.discNumber
+        case .musicVideo: return nil
+        }
+    }
+
+    public var editorialNotes: EditorialNotes? {
+        switch self {
+        case .song(let song): return song.editorialNotes
+        case .musicVideo(let video): return video.editorialNotes
+        }
+    }
+
+    public var endTime: TimeInterval? {
+        switch self {
+        case .song(let song): return song.endTime
+        case .musicVideo(let video): return video.endTime
+        }
+    }
+
+    public var startTime: TimeInterval? {
+        switch self {
+        case .song(let song): return song.startTime
+        case .musicVideo(let video): return video.startTime
+        }
+    }
+
+    public var genreNames: [String] {
+        switch self {
+        case .song(let song): return song.genreNames
+        case .musicVideo(let video): return video.genreNames
+        }
+    }
+
+    public var isrc: String? {
+        switch self {
+        case .song(let song): return song.isrc
+        case .musicVideo(let video): return video.isrc
+        }
+    }
+
+    public var previewAssets: [PreviewAsset]? {
+        switch self {
+        case .song(let song): return song.previewAssets
+        case .musicVideo(let video): return video.previewAssets
+        }
+    }
+
+    public var releaseDate: Date? {
+        switch self {
+        case .song(let song): return song.releaseDate
+        case .musicVideo(let video): return video.releaseDate
+        }
+    }
+
+    public var trackNumber: Int? {
+        switch self {
+        case .song(let song): return song.trackNumber
+        case .musicVideo(let video): return video.trackNumber
+        }
+    }
+
+    public var workName: String? {
+        switch self {
+        case .song(let song): return song.workName
+        case .musicVideo(let video): return video.workName
         }
     }
 

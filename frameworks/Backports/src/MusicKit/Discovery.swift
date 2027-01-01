@@ -434,7 +434,7 @@ public struct MusicPersonalRecommendationsRequest: Equatable, Hashable, Sendable
 
     public var limit: Int?
     public var offset: Int?
-    private var ids: [String]
+    var ids: [String]
 
     public init() {
         ids = []

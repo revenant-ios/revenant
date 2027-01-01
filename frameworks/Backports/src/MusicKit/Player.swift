@@ -108,8 +108,11 @@ extension MusicPlayer {
             changes.eraseToAnyPublisher()
         }
 
+        private var currentStorage: Entry?
+
         public var currentEntry: Entry? {
-            nil
+            get { currentStorage }
+            set { currentStorage = newValue }
         }
 
         public func insert<PlayableMusicItemType>(_ playableItem: PlayableMusicItemType, position: EntryInsertionPosition) async throws where PlayableMusicItemType: PlayableMusicItem {
@@ -175,12 +178,20 @@ extension MusicPlayer {
             public let item: Item?
             public let transientItem: (any PlayableMusicItem)?
             public let isTransient: Bool
+            public let startTime: TimeInterval?
+            public let endTime: TimeInterval?
 
-            init(item: any PlayableMusicItem) {
+            public init(_ playableMusicItem: any PlayableMusicItem, startTime: TimeInterval? = nil, endTime: TimeInterval? = nil) {
+                self.init(item: playableMusicItem, startTime: startTime, endTime: endTime)
+            }
+
+            init(item: any PlayableMusicItem, startTime: TimeInterval? = nil, endTime: TimeInterval? = nil) {
                 self.id = UUID().uuidString
                 self.item = Entry.catalogueItem(item)
                 self.transientItem = nil
                 self.isTransient = false
+                self.startTime = startTime
+                self.endTime = endTime
                 if let song = item as? Song {
                     self.title = song.title
                     self.subtitle = song.artistName
@@ -214,9 +225,30 @@ extension MusicPlayer {
                 "Entry(id: \(id), title: \(title))"
             }
 
-            public enum Item: MusicItem, Equatable, Hashable, Identifiable, Sendable, PlayableMusicItem {
+            public enum Item: MusicItem, Equatable, Hashable, Identifiable, Sendable, PlayableMusicItem, Codable {
                 case song(Song)
                 case musicVideo(MusicVideo)
+
+                private enum TypeKey: String, CodingKey {
+                    case type
+                }
+
+                public init(from decoder: any Decoder) throws {
+                    let type = try decoder.container(keyedBy: TypeKey.self).decode(String.self, forKey: .type)
+                    switch type {
+                    case "songs": self = .song(try Song(from: decoder))
+                    case "music-videos": self = .musicVideo(try MusicVideo(from: decoder))
+                    default:
+                        throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Entry.Item cannot be decoded from type \(type)"))
+                    }
+                }
+
+                public func encode(to encoder: any Encoder) throws {
+                    switch self {
+                    case .song(let song): try song.encode(to: encoder)
+                    case .musicVideo(let video): try video.encode(to: encoder)
+                    }
+                }
 
                 public var id: MusicItemID {
                     switch self {
@@ -236,7 +268,7 @@ extension MusicPlayer {
     }
 }
 
-public class ApplicationMusicPlayer: MusicPlayer {
+@_inheritsConvenienceInitializers public class ApplicationMusicPlayer: MusicPlayer {
 
     public static let shared = ApplicationMusicPlayer()
 
@@ -258,10 +290,22 @@ public class ApplicationMusicPlayer: MusicPlayer {
     }
 
     public class Queue: MusicPlayer.Queue {
+
+        public required convenience init(arrayLiteral elements: (any PlayableMusicItem)...) {
+            self.init(storedEntries: elements.map { MusicPlayer.Queue.Entry(item: $0) })
+        }
+
+        public required convenience init<S>(_ entries: S, startingAt startEntry: S.Element? = nil) where S: Sequence, S.Element == MusicPlayer.Queue.Entry {
+            self.init(storedEntries: Array(entries))
+        }
+
+        public required convenience init<S, PlayableMusicItemType>(for playableItems: S, startingAt startPlayableItem: S.Element? = nil) where S: Sequence, PlayableMusicItemType: PlayableMusicItem, PlayableMusicItemType == S.Element {
+            self.init(storedEntries: playableItems.map { MusicPlayer.Queue.Entry(item: $0) })
+        }
     }
 }
 
-public class SystemMusicPlayer: MusicPlayer {
+@_inheritsConvenienceInitializers public class SystemMusicPlayer: MusicPlayer {
 
     public static let shared = SystemMusicPlayer()
 
@@ -320,11 +364,26 @@ extension MusicPlayer {
         }
 
         public var repeatMode: RepeatMode? {
-            RepeatMode(controller.repeatMode)
+            get { RepeatMode(controller.repeatMode) }
+            set {
+                switch newValue {
+                case .some(.none): controller.repeatMode = .none
+                case .some(.one): controller.repeatMode = .one
+                case .some(.all): controller.repeatMode = .all
+                case .none: controller.repeatMode = .default
+                }
+            }
         }
 
         public var shuffleMode: ShuffleMode? {
-            ShuffleMode(controller.shuffleMode)
+            get { ShuffleMode(controller.shuffleMode) }
+            set {
+                switch newValue {
+                case .some(.off): controller.shuffleMode = .off
+                case .some(.songs): controller.shuffleMode = .songs
+                case .none: controller.shuffleMode = .default
+                }
+            }
         }
 
         public var audioVariant: AudioVariant? {

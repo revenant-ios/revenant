@@ -288,3 +288,5 @@ extension MusicCatalogResourceResponse: Encodable where MusicItemType: Encodable
         try container.encode(Array(items), forKey: .data)
     }
 }
+
+extension MusicCatalogResourceResponse: Sendable where MusicItemType: Sendable {}

@@ -52,6 +52,18 @@ public struct MusicSubscription: Equatable, Hashable, Sendable, CustomStringConv
         case unknown
         case permissionDenied
         case privacyAcknowledgementRequired
+
+        public var errorDescription: String? {
+            switch self {
+            case .unknown: return "The Apple Music subscription could not be read."
+            case .permissionDenied: return "The application is not allowed to read the Apple Music subscription."
+            case .privacyAcknowledgementRequired: return "The user must acknowledge the privacy policy before the subscription is read."
+            }
+        }
+
+        public var failureReason: String? { nil }
+        public var recoverySuggestion: String? { nil }
+        public var helpAnchor: String? { nil }
     }
 
     public static var subscriptionUpdates: MusicSubscription.Updates {
@@ -97,6 +109,10 @@ public enum MusicTokenRequestError: String, LocalizedError, Sendable, CustomStri
     case developerTokenRequestFailed
     case userTokenRequestFailed
 
+    public var failureReason: String? { nil }
+    public var recoverySuggestion: String? { nil }
+    public var helpAnchor: String? { nil }
+
     public var errorDescription: String? {
         switch self {
         case .unknown: return "The token could not be requested."
@@ -137,3 +153,5 @@ public class DefaultMusicTokenProvider: MusicUserTokenProvider, MusicDeveloperTo
         throw MusicTokenRequestError.developerTokenRequestFailed
     }
 }
+
+extension MusicSubscription.Updates.Iterator: Sendable {}

@@ -36,7 +36,7 @@ public class PartialMusicProperty<Root>: AnyMusicProperty, @unchecked Sendable {
 
 public class PartialMusicAsyncProperty<Root>: PartialMusicProperty<Root>, @unchecked Sendable {}
 
-public class MusicAttributeProperty<Root, Value>: PartialMusicProperty<Root>, CustomStringConvertible, @unchecked Sendable where Value: Decodable {
+@_inheritsConvenienceInitializers public class MusicAttributeProperty<Root, Value>: PartialMusicProperty<Root>, CustomStringConvertible, @unchecked Sendable where Value: Decodable {
 
     init(_ name: String) {
         super.init(name: name, parameter: .none)
@@ -47,7 +47,7 @@ public class MusicAttributeProperty<Root, Value>: PartialMusicProperty<Root>, Cu
     }
 }
 
-public class MusicExtendedAttributeProperty<Root, Value>: PartialMusicAsyncProperty<Root>, CustomStringConvertible, @unchecked Sendable where Value: Decodable {
+@_inheritsConvenienceInitializers public class MusicExtendedAttributeProperty<Root, Value>: PartialMusicAsyncProperty<Root>, CustomStringConvertible, @unchecked Sendable where Value: Decodable {
 
     init(_ name: String) {
         super.init(name: name, parameter: .extend)
@@ -58,7 +58,7 @@ public class MusicExtendedAttributeProperty<Root, Value>: PartialMusicAsyncPrope
     }
 }
 
-public class MusicRelationshipProperty<Root, RelatedMusicItemType>: PartialMusicAsyncProperty<Root>, CustomStringConvertible, @unchecked Sendable where RelatedMusicItemType: MusicItem & Decodable {
+@_inheritsConvenienceInitializers public class MusicRelationshipProperty<Root, RelatedMusicItemType>: PartialMusicAsyncProperty<Root>, CustomStringConvertible, @unchecked Sendable where RelatedMusicItemType: MusicItem & Decodable {
 
     let kind: MusicRelationshipPropertyKind
 
@@ -96,6 +96,13 @@ public protocol MusicPropertyContainer {
     func with(_ properties: [PartialMusicAsyncProperty<Self>]) async throws -> Self
     func with(_ properties: [PartialMusicAsyncProperty<Self>], preferredSource: MusicPropertySource) async throws -> Self
     func with(_ properties: PartialMusicAsyncProperty<Self>..., preferredSource: MusicPropertySource) async throws -> Self
+}
+
+extension MusicPropertyContainer {
+
+    public func with(_ properties: PartialMusicAsyncProperty<Self>...) async throws -> Self {
+        try await with(properties)
+    }
 }
 
 extension MusicItem where Self: MusicPropertyContainer & Decodable {

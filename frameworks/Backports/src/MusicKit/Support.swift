@@ -155,7 +155,7 @@ enum RevenantDate {
 
 public struct Artwork: Equatable, Hashable, Sendable, Codable {
 
-    private let attributes: ArtworkAttributes
+    let attributes: ArtworkAttributes
 
     init(attributes: ArtworkAttributes) {
         self.attributes = attributes
@@ -274,6 +274,10 @@ public enum AudioVariant: CaseIterable, Equatable, Hashable, Sendable, Codable, 
     case highResolutionLossless
     case lossyStereo
     case spatialAudio
+
+    public static var allCases: [AudioVariant] {
+        [.dolbyAtmos, .dolbyAudio, .lossless, .highResolutionLossless, .lossyStereo, .spatialAudio]
+    }
 
     private static let names: [(AudioVariant, String)] = [
         (.dolbyAtmos, "dolby-atmos"),

@@ -212,14 +212,14 @@ enum RevenantLibraryDispatch {
         throw RevenantMusicError.unsupportedRequest
     }
 
-    static func sections(_ type: Any.Type, downloadedOnly: Bool) throws -> [(title: String, items: [Any])] {
-        if same(type, Song.self) { return titledSections(Song.self, downloadedOnly) }
-        if same(type, Album.self) { return titledSections(Album.self, downloadedOnly) }
-        if same(type, Artist.self) { return titledSections(Artist.self, downloadedOnly) }
-        if same(type, Playlist.self) { return titledSections(Playlist.self, downloadedOnly) }
-        if same(type, MusicVideo.self) { return titledSections(MusicVideo.self, downloadedOnly) }
-        if same(type, Genre.self) { return titledSections(Genre.self, downloadedOnly) }
-        if same(type, Track.self) { return titledSections(Track.self, downloadedOnly) }
+    static func sections(_ type: Any.Type, downloadedOnly: Bool, predicates: [RevenantLibraryPredicate], orderings: [RevenantLibraryOrdering]) throws -> [(title: String, items: [Any])] {
+        if same(type, Song.self) { return try titledSections(Song.self, downloadedOnly, predicates, orderings) }
+        if same(type, Album.self) { return try titledSections(Album.self, downloadedOnly, predicates, orderings) }
+        if same(type, Artist.self) { return try titledSections(Artist.self, downloadedOnly, predicates, orderings) }
+        if same(type, Playlist.self) { return try titledSections(Playlist.self, downloadedOnly, predicates, orderings) }
+        if same(type, MusicVideo.self) { return try titledSections(MusicVideo.self, downloadedOnly, predicates, orderings) }
+        if same(type, Genre.self) { return try titledSections(Genre.self, downloadedOnly, predicates, orderings) }
+        if same(type, Track.self) { return try titledSections(Track.self, downloadedOnly, predicates, orderings) }
         throw RevenantMusicError.unsupportedRequest
     }
 
@@ -229,11 +229,13 @@ enum RevenantLibraryDispatch {
                                       downloadedOnly: downloadedOnly, offset: offset, limit: limit).map { $0 as Any }
     }
 
-    private static func titledSections<Item: RevenantMediaItem>(_ type: Item.Type, _ downloadedOnly: Bool) -> [(title: String, items: [Any])] {
+    private static func titledSections<Item: RevenantMediaItem>(_ type: Item.Type, _ downloadedOnly: Bool, _ predicates: [RevenantLibraryPredicate],
+                                                               _ orderings: [RevenantLibraryOrdering]) throws -> [(title: String, items: [Any])] {
         let all = type.libraryItems()
-        return type.sections().map { section in
+        return try type.sections().map { section in
             let range = section.range.location ..< min(section.range.location + section.range.length, all.count)
-            let items = all[range].filter { !downloadedOnly || $0.isDownloaded }
+            let items = try RevenantLibraryPage.apply(Array(all[range]), predicates: predicates, orderings: orderings,
+                                                      downloadedOnly: downloadedOnly, offset: 0, limit: Int.max)
             return (title: section.title, items: items.map { $0 as Any })
         }
     }
@@ -249,11 +251,12 @@ extension MusicLibraryRequest {
     }
 }
 
-extension MusicLibrarySectionedRequest where SectionType: MusicLibrarySectionRequestable & Sendable {
+extension MusicLibrarySectionedRequest where SectionType: MusicLibrarySectionRequestable {
 
     public func response() async throws -> MusicLibrarySectionedResponse<SectionType, MusicItemType> {
         guard SectionType.self == TitledSection.self else { throw RevenantMusicError.unsupportedRequest }
-        let sections = try RevenantLibraryDispatch.sections(MusicItemType.self, downloadedOnly: includeOnlyDownloadedContent)
+        let sections = try RevenantLibraryDispatch.sections(MusicItemType.self, downloadedOnly: includeOnlyDownloadedContent,
+                                                            predicates: predicates, orderings: orderings)
         var result: [MusicLibrarySection<SectionType, MusicItemType>] = []
         for section in sections {
             guard let items = section.items as? [MusicItemType], let titled = TitledSection(title: section.title) as? SectionType else {
