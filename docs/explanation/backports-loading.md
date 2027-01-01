@@ -64,6 +64,45 @@ How a symbol that iOS 6 lacks resolves to a backports library, and how one `.deb
 - **Notifications.** The UserNotifications classes are in `UserNotificationsBackports`, not `UIKitBackports`, so an app that uses
   them links that library too; its package is the same `org.revenant.backports`.
 
+## What a start costs
+
+Measured on an iPhone 4S with iOS 6.1.3: a program that links only the libraries it names, with an empty `main`, started
+40 times per series, three series alternating between the libraries before and after the change. Each figure is the minimum
+and the median of the 120 starts of a program, from spawn to exit.
+
+| Program | Before, min / median | After, min / median |
+| --- | --- | --- |
+| plain UIKit, no backports (reference) | 26.6 / 26.7 ms | not rerun |
+| `UIKitBackports` alone | 960 / 965 ms | 792 / 797 ms |
+| `FoundationBackports` alone | 187 / 188 ms | 112 / 112 ms |
+| the 16 ordinary libraries (ObjC, `SceneKit`, `CoreSpotlight`, `AVFoundation`, `Metal`, `UIKit`, `Foundation` and their dependencies) | 1763 / 1768 ms | 1560 / 1564 ms |
+
+The change is in the generated `define` entry of every library: a failed `dlopen` of an image the system lacks is now kept with
+the handles, so each global of that image does not retry it. About 170 ms of the `UIKitBackports` start and about 75 ms of the
+`FoundationBackports` start were those retries; the rest is unchanged.
+
+Where the start of `UIKitBackports` goes, from timed probes in one run (the probes add a little themselves):
+
+| Part | Time |
+| --- | --- |
+| `define`: copying the system's globals (`dlsym` and `dlopen` per global) in `UIKitBackports`, `GraphicsBackports`, `FoundationBackports` | about 340, 130 and 110 ms before the change |
+| the `start` entries of `UIKitBackports` (the installers that message UIKit classes, see [#380](https://github.com/revenant-ios/revenant/issues/380)) | about 94 ms |
+| the `start` entries of `FoundationBackports` | about 17 ms |
+| `attach` over all the libraries of the process (alias release lookups, method adoption, category attachment, resolvers) | about 13 ms in all, 4 ms in `UIKitBackports` |
+| dyld and the Objective-C runtime | the rest |
+
+The `attach` phase is not where the time goes: a scan of the images for aliases, the release lookups, the adoption of methods
+and protocols, the `class_addMethod` calls and the property copies together take 0.6 ms or less per step in `UIKitBackports`.
+The suspected costs, the alias scan, the linear lookup of categories, the method snapshots and property parsing, are measured
+and small here, so they are not changed.
+
+The `define` cost that remains is the `dlsym` of each global the system lacks: about 1400 lookups in the `UIKitBackports`
+process, 0.1 ms in a small framework and 0.5 ms in UIKit, where dyld searches the images UIKit re-exports. A lookup that finds the
+name costs about 0.01 ms. Both the system's value and the fallback depend on the answer, and the answer is decided at load on
+each release, so the lookup stays. A faster lookup would have to reimplement dyld's export search, and that is not done here.
+The start steps that message UIKit classes are the cost #380 measures: an application that shows a window pays most of them
+anyway.
+
 ## Swift overlays
 
 A Swift overlay defines the public Swift API of a backported framework: classes, structs, enums and protocol conformances. The
