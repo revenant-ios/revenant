@@ -1,0 +1,80 @@
+local DEFAULT_TARGET = "arm64-apple-ios16.0"
+
+local function run(program, args)
+    return try { function ()
+        return true, os.iorunv(program, args)
+    end, catch { function (errors)
+        return false, tostring(errors)
+    end } }
+end
+
+local function xcrun(tool, args)
+    return run("xcrun", table.join({tool}, args))
+end
+
+local function repeated(flag, values)
+    local out = {}
+    for _, value in ipairs(values or {}) do
+        table.insert(out, flag)
+        table.insert(out, value)
+    end
+    return out
+end
+
+function differences(found, scratch, module, sources, opt)
+    opt = opt or {}
+    local target = opt.target or DEFAULT_TARGET
+    local sdk = os.iorunv("xcrun", {"--sdk", "iphoneos", "--show-sdk-path"}):trim()
+    local work = path.join(scratch, "api-" .. module)
+    local ours = path.join(work, "ours")
+    os.rm(work)
+    os.mkdir(ours)
+    local files = opt.files or os.files(path.join(sources, "*.swift"))
+    local built, errors = run("xcrun", table.join({"--sdk", "iphoneos", "swiftc", "-parse-as-library", "-emit-module",
+        "-emit-module-path", path.join(ours, module .. ".swiftmodule"), "-module-name", module, "-target", target},
+        opt.compile or {}, repeated("-I", opt.search), files))
+    if not built then
+        table.insert(found, "the iOS module " .. module .. " does not compile for the API check: " .. errors)
+        return
+    end
+    local apple = path.join(work, "apple.json")
+    local dumped, dump_errors = xcrun("swift-api-digester", {"-dump-sdk", "-module", module, "-sdk", sdk, "-target", target, "-o", apple})
+    local diag = path.join(work, "diag.txt")
+    local diagnosed, diag_errors = xcrun("swift-api-digester", table.join({"-diagnose-sdk", "-baseline-path", apple, "-I", ours},
+        repeated("-I", opt.search), {"-sdk", sdk, "-target", target, "-module", module, "-o", diag, "-disable-fail-on-error"}))
+    if not dumped or not diagnosed then
+        table.insert(found, "swift-api-digester does not run for " .. module .. ": " .. tostring(dump_errors) .. tostring(diag_errors))
+        return
+    end
+    local reported = {}
+    for line in io.readfile(diag):gmatch("[^\n]+") do
+        local text = line:match("^%s*(.-)%s*$")
+        if text ~= "" and text:sub(1, 2) ~= "/*" then
+            reported[text] = true
+        end
+    end
+    return reported
+end
+
+function check(found, scratch, module, sources, gaps, opt)
+    local reported = differences(found, scratch, module, sources, opt)
+    if not reported then
+        return
+    end
+    local known = {}
+    for line in io.readfile(gaps):gmatch("[^\n]+") do
+        local key = line:match("^(.-)\t")
+        known[key or line] = true
+    end
+    for text in pairs(reported) do
+        if not known[text] then
+            table.insert(found, "the interface of " .. module .. " differs from Apple's and the difference has no reason in "
+                .. path.filename(gaps) .. ": " .. text)
+        end
+    end
+    for text in pairs(known) do
+        if not reported[text] then
+            table.insert(found, path.filename(gaps) .. " names a difference the check of " .. module .. " no longer reports: " .. text)
+        end
+    end
+end
