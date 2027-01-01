@@ -213,7 +213,7 @@ static MCSession *plainSession(MCPeerID *peer, Recorder *recorder)
 static void invite(MCSession *guest, MCPeerID *guestPeer, MCPeerID *hostPeer, uint16_t port)
 {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        RevenantMCSendInvitation(loopback(port), hostPeer, guest, text(@"accept"), 20, guestPeer, NO);
+        RevenantMCSendInvitation(loopback(port), hostPeer, guest, text(@"accept"), 20, guestPeer, nil);
     });
 }
 
@@ -604,9 +604,23 @@ static void mode_mesh(void)
     RevenantMCConnection *withoutSecret = dial(peerMesh);
     check(withoutSecret == nil || !introduceRaw(withoutSecret, hello(@"stranger", @"stranger-id", 0), plist(@{@"context": [NSData data], @"mesh": @YES}), YES),
           @"mesh: a mesh invitation with no introduction is refused");
+    NSString *thirdSecret = @"fedcba9876543210fedcba9876543210";
+    NSDictionary *third = @{@"id": @"mesh-third-id", @"name": @"mesh-third", @"host": @"127.0.0.1", @"port": @1, @"secret": thirdSecret};
+    check([introducerToPeer writeFrameType:RevenantMCFrameIntroduce payload:plist(@{@"members": @[third]})],
+          @"mesh: the introducer names a third peer to the peer");
+    spin(0.3);
     RevenantMCConnection *wrongSecret = dial(peerMesh);
-    check(wrongSecret == nil || !introduceRaw(wrongSecret, hello(@"stranger", @"stranger-id", 0), plist(@{@"context": [NSData data], @"mesh": @YES, @"secret": @"guessed"}), YES),
+    check(wrongSecret == nil || !introduceRaw(wrongSecret, hello(@"mesh-third", @"mesh-third-id", 0), plist(@{@"context": [NSData data], @"mesh": @YES, @"secret": @"guessed"}), YES),
           @"mesh: a mesh invitation with a wrong secret is refused");
+    RevenantMCConnection *rightSecret = dial(peerMesh);
+    check(rightSecret != nil && introduceRaw(rightSecret, hello(@"mesh-third", @"mesh-third-id", 0), plist(@{@"context": [NSData data], @"mesh": @YES, @"secret": thirdSecret}), YES),
+          @"mesh: the introduced peer's invitation with its secret is accepted");
+    check(until(10, ^BOOL {
+        return [peerRecorder isConnectedTo:@"mesh-third"];
+    }), @"mesh: the accepted peer is connected to the session that introduced it");
+    RevenantMCConnection *thirdReplay = dial(peerMesh);
+    check(thirdReplay == nil || !introduceRaw(thirdReplay, hello(@"mesh-third", @"mesh-third-id", 0), plist(@{@"context": [NSData data], @"mesh": @YES, @"secret": thirdSecret}), YES),
+          @"mesh: the same secret is refused a second time");
     RevenantMCConnection *replay = dial(peerMesh);
     check(replay == nil || !introduceRaw(replay, hello(@"mesh-host", hostPeer.revenantIdentifier, hostMesh), plist(@{@"context": [NSData data], @"mesh": @YES, @"secret": kSecret}), YES),
           @"mesh: a secret that has been used once is refused the second time");
@@ -753,7 +767,7 @@ static void mode_resources(int part)
     Recorder *guestRecorder = [[Recorder alloc] init];
     MCSession *guest = plainSession(guestPeer, guestRecorder);
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        RevenantMCSendInvitation(loopback(receiverListener.port), stalledPeer, guest, text(@"accept"), 20, guestPeer, NO);
+        RevenantMCSendInvitation(loopback(receiverListener.port), stalledPeer, guest, text(@"accept"), 20, guestPeer, nil);
     });
     check(until(15, ^BOOL {
         return [guestRecorder isConnectedTo:@"res-stalled"];

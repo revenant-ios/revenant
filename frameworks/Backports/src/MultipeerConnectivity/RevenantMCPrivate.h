@@ -25,6 +25,9 @@
 #define REVENANT_MC_PREAUTH_PAYLOAD (64u * 1024u)
 #define REVENANT_MC_PREAUTH_SECONDS 10
 #define REVENANT_MC_INVITATION_SECONDS 60
+#define REVENANT_MC_SECRET_BYTES 16
+#define REVENANT_MC_INTRODUCTION_SECONDS 120
+#define REVENANT_MC_INTRODUCTION_LIMIT 32
 #define REVENANT_MC_CERTIFICATION_SECONDS 60
 #define REVENANT_MC_TXT_KEY_DISPLAY_NAME @"_d"
 #define REVENANT_MC_TXT_KEY_IDENTIFIER @"_rvid"
@@ -70,6 +73,8 @@ NSDictionary *RevenantMCParseIdentifier(NSData *payload);
 NSArray *RevenantMCParseIntroduction(NSData *payload);
 BOOL RevenantMCSplitIdentified(NSData *payload, uint32_t *identifier, NSData **body);
 NSString *RevenantMCRandomInstanceName(void);
+NSString *RevenantMCRandomSecret(void);
+BOOL RevenantMCSecretsMatch(NSString *expected, NSString *presented);
 RevenantMCSecurity RevenantMCDecideSecurity(MCEncryptionPreference local, MCEncryptionPreference remote);
 SecIdentityRef RevenantMCIdentityOf(NSArray *identity);
 NSArray *RevenantMCAddresses(NSString *host, uint16_t port);
@@ -125,6 +130,6 @@ typedef void (^RevenantMCAdmissionHandler)(int descriptor, void (^finished)(void
 - (uint16_t)revenantListeningPort;
 @end
 
-void RevenantMCSendInvitation(NSArray *addresses, MCPeerID *peerID, MCSession *session, NSData *context, NSTimeInterval timeout, MCPeerID *myPeerID, BOOL mesh);
+void RevenantMCSendInvitation(NSArray *addresses, MCPeerID *peerID, MCSession *session, NSData *context, NSTimeInterval timeout, MCPeerID *myPeerID, NSString *introduction);
 
 #endif

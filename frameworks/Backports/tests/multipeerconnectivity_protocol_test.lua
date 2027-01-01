@@ -30,6 +30,7 @@ local MODES = {
     "disconnect",
     "frames",
     "admission",
+    "mesh",
 }
 
 local function clang()

@@ -331,7 +331,7 @@ static void start_relay(void)
     MCPeerID *me = self.me;
     NSData *body = bytes_of(context);
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        RevenantMCSendInvitation(addresses, remote, session, body, timeout, me, NO);
+        RevenantMCSendInvitation(addresses, remote, session, body, timeout, me, nil);
     });
 }
 

@@ -163,14 +163,15 @@
     NSData *body = [context copy];
     MCPeerID *me = _myPeerID;
     [NSThread detachNewThreadWithBlock:^{
-        RevenantMCSendInvitation(addresses, peerID, session, body, timeout, me, NO);
+        RevenantMCSendInvitation(addresses, peerID, session, body, timeout, me, nil);
     }];
 }
 
 @end
 
-void RevenantMCSendInvitation(NSArray *addresses, MCPeerID *peerID, MCSession *session, NSData *context, NSTimeInterval timeout, MCPeerID *myPeerID, BOOL mesh)
+void RevenantMCSendInvitation(NSArray *addresses, MCPeerID *peerID, MCSession *session, NSData *context, NSTimeInterval timeout, MCPeerID *myPeerID, NSString *introduction)
 {
+    BOOL mesh = introduction != nil;
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
     int descriptor = RevenantMCConnectAny(addresses, deadline);
     if (descriptor < 0) {
@@ -190,7 +191,11 @@ void RevenantMCSendInvitation(NSArray *addresses, MCPeerID *peerID, MCSession *s
         @"identity": @(session.securityIdentity.count > 0),
         @"port": @([session revenantMeshPort]),
     });
-    NSData *invite = RevenantMCEncodePropertyList(@{@"context": context ?: [NSData data], @"mesh": @(mesh)});
+    NSMutableDictionary *inviteFields = [NSMutableDictionary dictionaryWithDictionary:@{@"context": context ?: [NSData data], @"mesh": @(mesh)}];
+    if (mesh) {
+        inviteFields[@"secret"] = introduction;
+    }
+    NSData *invite = RevenantMCEncodePropertyList(inviteFields);
     uint8_t type = 0;
     NSData *reply = nil;
     BOOL accepted = [connection writeFrameType:RevenantMCFrameHello payload:hello]

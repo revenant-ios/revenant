@@ -237,10 +237,10 @@ NSArray *RevenantMCParseIntroduction(NSData *payload)
             || !revenant_text(entry, @"name", 1, 63, YES, &name)
             || !revenant_text(entry, @"host", 0, REVENANT_MC_HOST_LIMIT, YES, &host)
             || !revenant_integer(entry, @"port", 0, 65535, YES, &port)
-            || !revenant_text(entry, @"secret", 1, REVENANT_MC_SECRET_LIMIT, NO, &secret)) {
+            || !revenant_text(entry, @"secret", REVENANT_MC_SECRET_BYTES * 2, REVENANT_MC_SECRET_LIMIT, YES, &secret)) {
             return nil;
         }
-        [parsed addObject:@{@"id": identifier, @"name": name, @"host": host, @"port": @(port), @"secret": secret ?: @""}];
+        [parsed addObject:@{@"id": identifier, @"name": name, @"host": host, @"port": @(port), @"secret": secret}];
     }
     return parsed;
 }
@@ -256,6 +256,35 @@ BOOL RevenantMCSplitIdentified(NSData *payload, uint32_t *identifier, NSData **b
         *body = [payload subdataWithRange:NSMakeRange(4, payload.length - 4)];
     }
     return YES;
+}
+
+NSString *RevenantMCRandomSecret(void)
+{
+    uint8_t bytes[REVENANT_MC_SECRET_BYTES];
+    if (SecRandomCopyBytes(kSecRandomDefault, sizeof bytes, bytes) != errSecSuccess) {
+        return nil;
+    }
+    NSMutableString *text = [NSMutableString stringWithCapacity:sizeof bytes * 2];
+    for (NSUInteger index = 0; index < sizeof bytes; index++) {
+        [text appendFormat:@"%02x", bytes[index]];
+    }
+    return text;
+}
+
+BOOL RevenantMCSecretsMatch(NSString *expected, NSString *presented)
+{
+    NSData *left = [expected dataUsingEncoding:NSUTF8StringEncoding];
+    NSData *right = [presented dataUsingEncoding:NSUTF8StringEncoding];
+    if (left.length == 0 || left.length != right.length) {
+        return NO;
+    }
+    const uint8_t *a = left.bytes;
+    const uint8_t *b = right.bytes;
+    uint8_t difference = 0;
+    for (NSUInteger index = 0; index < left.length; index++) {
+        difference |= a[index] ^ b[index];
+    }
+    return difference == 0;
 }
 
 NSString *RevenantMCRandomInstanceName(void)

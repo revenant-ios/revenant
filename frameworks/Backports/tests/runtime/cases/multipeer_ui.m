@@ -10,7 +10,7 @@
 - (uint16_t)revenantListeningPort;
 @end
 
-extern void RevenantMCSendInvitation(NSArray *addresses, MCPeerID *peerID, MCSession *session, NSData *context, NSTimeInterval timeout, MCPeerID *myPeerID, BOOL mesh);
+extern void RevenantMCSendInvitation(NSArray *addresses, MCPeerID *peerID, MCSession *session, NSData *context, NSTimeInterval timeout, MCPeerID *myPeerID, NSString *introduction);
 
 @interface RevenantRuntimeAssistantDelegate : NSObject <MCAdvertiserAssistantDelegate>
 @property (nonatomic, assign) BOOL presented;
@@ -96,7 +96,7 @@ REVENANT_CASE(multipeer_ui)
         NSArray *addresses = @[[NSData dataWithBytes:&address length:sizeof address], [NSData dataWithBytes:&loopback6 length:sizeof loopback6]];
         NSData *context = [@"accept" dataUsingEncoding:NSUTF8StringEncoding];
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            RevenantMCSendInvitation(addresses, hostPeer, remoteSession, context, 20, remotePeer, NO);
+            RevenantMCSendInvitation(addresses, hostPeer, remoteSession, context, 20, remotePeer, nil);
         });
     }
 

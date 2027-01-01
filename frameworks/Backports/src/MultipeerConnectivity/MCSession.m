@@ -169,6 +169,7 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
     MCEncryptionPreference _encryptionPreference;
     dispatch_queue_t _queue;
     NSMutableArray *_links;
+    NSMutableDictionary *_introductions;
     uint32_t _identifiers;
     RevenantMCListener *_mesh;
     __weak id<MCSessionDelegate> _delegate;
@@ -190,6 +191,7 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         _encryptionPreference = encryptionPreference;
         _queue = dispatch_queue_create("org.revenant.multipeer.session", DISPATCH_QUEUE_SERIAL);
         _links = [NSMutableArray array];
+        _introductions = [NSMutableDictionary dictionary];
     }
     return self;
 }
@@ -389,7 +391,7 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         return;
     }
     NSDictionary *invite = RevenantMCParseInvite(payload);
-    if (invite == nil || [invite[@"mesh"] integerValue] != 1) {
+    if (invite == nil || [invite[@"mesh"] integerValue] != 1 || ![self consumeIntroductionOf:hello[@"id"] secret:invite[@"secret"]]) {
         [connection close];
         finished();
         return;
@@ -539,9 +541,42 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
     [self introduce:link];
 }
 
-- (NSDictionary *)memberOf:(RevenantMCLink *)link
+- (NSDictionary *)memberOf:(RevenantMCLink *)link secret:(NSString *)secret
 {
-    return @{@"id": link.peer.revenantIdentifier, @"name": link.peer.displayName, @"host": link.host ?: @"", @"port": @(link.port)};
+    return @{@"id": link.peer.revenantIdentifier, @"name": link.peer.displayName, @"host": link.host ?: @"", @"port": @(link.port), @"secret": secret};
+}
+
+- (BOOL)rememberIntroductionOf:(NSString *)identifier secret:(NSString *)secret
+{
+    @synchronized (self) {
+        NSDate *now = [NSDate date];
+        for (NSString *key in [_introductions allKeys]) {
+            if ([_introductions[key][@"expires"] timeIntervalSinceDate:now] <= 0) {
+                [_introductions removeObjectForKey:key];
+            }
+        }
+        if (_introductions[identifier] == nil && _introductions.count >= REVENANT_MC_INTRODUCTION_LIMIT) {
+            return NO;
+        }
+        _introductions[identifier] = @{@"secret": secret, @"expires": [now dateByAddingTimeInterval:REVENANT_MC_INTRODUCTION_SECONDS]};
+        return YES;
+    }
+}
+
+- (BOOL)consumeIntroductionOf:(NSString *)identifier secret:(NSString *)presented
+{
+    @synchronized (self) {
+        NSDictionary *entry = _introductions[identifier];
+        if (entry == nil || [entry[@"expires"] timeIntervalSinceNow] <= 0) {
+            [_introductions removeObjectForKey:identifier];
+            return NO;
+        }
+        if (!RevenantMCSecretsMatch(entry[@"secret"], presented)) {
+            return NO;
+        }
+        [_introductions removeObjectForKey:identifier];
+        return YES;
+    }
 }
 
 - (void)introduce:(RevenantMCLink *)link
@@ -559,8 +594,12 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
     }
     NSMutableArray *members = [NSMutableArray array];
     for (RevenantMCLink *other in others) {
-        [members addObject:[self memberOf:other]];
-        NSData *about = RevenantMCEncodePropertyList(@{@"members": @[[self memberOf:link]]});
+        NSString *secret = RevenantMCRandomSecret();
+        if (secret == nil) {
+            continue;
+        }
+        [members addObject:[self memberOf:other secret:secret]];
+        NSData *about = RevenantMCEncodePropertyList(@{@"members": @[[self memberOf:link secret:secret]]});
         [other.connection queueFrameType:RevenantMCFrameIntroduce payload:about];
     }
     [link.connection queueFrameType:RevenantMCFrameIntroduce payload:RevenantMCEncodePropertyList(@{@"members": members})];
@@ -580,9 +619,13 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         if (known) {
             continue;
         }
+        NSString *secret = member[@"secret"];
+        if (![self rememberIntroductionOf:peer.revenantIdentifier secret:secret]) {
+            continue;
+        }
         NSArray *addresses = RevenantMCAddresses(member[@"host"], (uint16_t)[member[@"port"] unsignedIntegerValue]);
         [NSThread detachNewThreadWithBlock:^{
-            RevenantMCSendInvitation(addresses, peer, self, nil, 20, self->_myPeerID, YES);
+            RevenantMCSendInvitation(addresses, peer, self, nil, 20, self->_myPeerID, secret);
         }];
     }
 }
