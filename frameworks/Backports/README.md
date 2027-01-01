@@ -91,7 +91,7 @@ umbrella header; there is no `<N>.c`.
   forwarder aborts naming the member, as a stub does. A variadic function, or a signature the generator cannot split
   into a return type and parameter types, gets no stub and no forwarder; the generator's log does not name it (the
   count `unavailable on iOS (not stubbed)` counts other members). The variadic functions are the `C function` rows of
-  the facts whose signature has `...`. The SDK 27.2 has 13 (listed under [Variadic C functions](#variadic-c-functions)),
+  the facts whose signature has `...`. The SDK 26.2 has 13 (listed under [Variadic C functions](#variadic-c-functions)),
   and only the ones the iOS 6.1.3 release lacks need an implementation in `frameworks/Backports/src/`. The assembly trampolines of such functions follow the same rule: a trampoline `frameworks/Backports/src/` implements is a
   strong definition, and a stub is weak.
 - Swift function stubs are weak definitions bound to the mangled symbol, so the strong definition in `frameworks/Backports/src/` wins at link
@@ -231,7 +231,7 @@ into their class, and from the objects with `nm`, which lists each method implem
 
 ## Variadic C functions
 
-The SDK 27.2 declares 13 variadic C functions (the `C function` rows of the facts whose signature has `...`). Each is checked
+The SDK 26.2 declares 13 variadic C functions (the `C function` rows of the facts whose signature has `...`). Each is checked
 against the exports of every library in the iOS 6.1.3 dyld shared cache of the `iphoneos-firmware` package, the same
 cache the device release of the lowering reads:
 
