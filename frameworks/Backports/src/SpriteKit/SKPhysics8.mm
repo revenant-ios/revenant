@@ -2092,6 +2092,10 @@ SKPhysicsBody *RevenantSKBodyWithCGImage(CGImageRef image, float alphaThreshold,
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CGContextRef context = CGBitmapContextCreate(pixels.data(), width, height, 8, width * 4, space, kCGImageAlphaPremultipliedLast);
     CGColorSpaceRelease(space);
+    if (context == NULL) {
+        NSLog(@"SpriteKit: no bitmap for a texture's physics body");
+        return nil;
+    }
     CGContextDrawImage(context, CGRectMake(0, 0, (CGFloat)width, (CGFloat)height), image);
     CGContextRelease(context);
     std::vector<float> alpha(width * height, 0);

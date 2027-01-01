@@ -367,6 +367,16 @@ if is_plat("iphoneos") and not SELECTED then
         set_values("app.plist-file", "tests/SpriteKit/actions-benchmark-Info.plist")
     target_end()
 
+    target("SpriteKitSpriteBenchmark")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/sprite_benchmark.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/SpriteKit/sprite-benchmark-Info.plist")
+    target_end()
+
     target("SpriteKitPhysicsBenchmark")
         add_rules("revenant::app")
         set_default(false)
@@ -404,7 +414,7 @@ if is_plat("iphoneos") and not SELECTED then
     for _, library in ipairs(LIBRARIES) do
         table.insert(built, library.name)
     end
-    backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua"}, built)
+    backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua", method_stubs = "method_stubs_test.lua"}, built)
 else
     backports_tests("backports", {
         archived_settings = "archived_settings_test.lua",
@@ -427,10 +437,13 @@ else
         constant_values = "constant_values_test.lua",
         constants = "constants_test.lua",
         coretelephony = "coretelephony_test.lua",
+        cloudkit_record = "cloudkit_record_oracle_test.lua",
+        cloudkit_request_bodies = "cloudkit_request_bodies_test.lua",
         cryptotokenkit_tlv_atr = "cryptotokenkit_tlv_atr_test.lua",
         data_classes = "data_classes_test.lua",
         facts_folder = "facts_folder_test.lua",
         forwarders = "forwarders_test.lua",
+        global_handles = "global_handles_test.lua",
         foundation_base64 = "foundation_base64_test.lua",
         foundation_url_resource_values = "foundation_url_resource_values_test.lua",
         imagecapture_constants = "imagecapture_constants_test.lua",
@@ -472,12 +485,15 @@ else
         sec_shared_web = "security_shared_web_test.lua",
         secure_collections = "secure_collections_test.lua",
         securetransport = "security_ssl_test.lua",
+        setup_phases = "setup_phase_test.lua",
         sincospi_header = "sincospi_header_test.lua",
         spritekit_actions = "spritekit_actions_test.lua",
         spritekit_actions_more = "spritekit_actions_more_test.lua",
         spritekit_actions_variants = "spritekit_actions_variants_test.lua",
         spritekit_constraints = "spritekit_constraints_test.lua",
         spritekit_physics = "spritekit_physics_test.lua",
+        spritekit_keyframes = "spritekit_keyframes_test.lua",
+        spritekit_render = "spritekit_render_test.lua",
         spritekit_values = "spritekit_values_test.lua",
         storekit = "storekit_test.lua",
         translationbehaviour = "translation_behaviour_test.lua",
@@ -526,12 +542,15 @@ local RUNTIME_DIRECT = {
     "HealthKitBackports",
     "IOSurfaceBackports",
     "ImageCaptureCoreBackports",
+    "MetalBackports",
     "OpenGLESBackports",
     "PassKitBackports",
     "PhotosBackports",
     "SceneKitBackports",
+    "SpriteKitBackports",
     "SecurityBackports",
     "SocialBackports",
+    "SystemBackports",
     "UIKitBackports",
     "UserNotificationsBackports",
     "VideoSubscriberAccountBackports",
@@ -562,7 +581,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData", "PassKit")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenGLES", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData", "CoreLocation", "PassKit")
         add_syslinks("objc", "sqlite3")
     target_end()
 
@@ -633,6 +652,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         set_group("device")
         add_deps("backports_runtime_app", "RevenantWeakProbe", "RevenantMissingProbe", "RevenantSystemProbe", "RevenantStaleUserProbe")
         add_packages("emulator-guest", "emulator", "swiftshader")
+        add_tests("hooks_installed")
         add_tests("foundation_url_components")
         add_tests("foundation_url_resource_values")
         add_tests("foundation_url_local_keys")
@@ -650,8 +670,14 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("interpose_launch", {should_fail = true})
         add_tests("scenekit_render")
         add_tests("scenekit_members")
+        add_tests("spritekit_batches")
+        add_tests("spritekit_placeholder")
+        add_tests("spritekit_view")
+        add_tests("spritekit_textures")
+        add_tests("spritekit_labels")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
+        add_tests("written_methods")
         add_tests("libsystem_simd")
         add_tests("cf_mutable_cast")
         add_tests("gesture_failure")
@@ -691,6 +717,10 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("addressbook_composite")
         add_tests("intents_value_classes")
         add_tests("protocol_ck_key_value_setting")
+        add_tests("cloudkit_record_value")
+        add_tests("cloudkit_record")
+        add_tests("cloudkit_no_account")
+        add_tests("cloudkit_token_archive")
         add_tests("secure_collections")
         add_tests("coredata_model_cache")
         add_tests("contacts_ui")
@@ -900,6 +930,7 @@ if not is_plat("iphoneos") then
     host_tests("Foundation", {session_configuration = {"NSURLSessionConfiguration.m", "RevenantCookieStorage.m"}}, nil, {"Foundation"}, {prefix = "session_configuration_prefix.h"})
     host_tests("Release", {release = {"RevenantRelease.c"}}, nil, {}, {extension = "c", defines = {'REVENANT_RELEASE="26.2"', 'REVENANT_RELEASE_BUILD="23C53"'}})
     host_tests("Installd", {version = {"RevenantInstalld.c"}}, nil, {"CoreFoundation"}, {extension = "c"})
+    host_tests("CoreFoundation", {validated_format = {"CFStringCreateStringWithValidatedFormat.m", "CFStringCreateStringWithValidatedFormatAndArguments.m", "../Foundation/NSString+ValidatedFormat.m"}}, nil, {"Foundation", "CoreFoundation"})
     host_tests("AVFoundation", {qr_decoder ={"RevenantQRCode.c", "RevenantQRECI.c"}, audio_preset = {"RevenantAudioUnitPreset.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "AudioToolbox"})
     host_tests("AVFoundation", {track_frame_duration = {"AVAssetTrackFrameDuration7.m"}}, nil, {"Foundation", "AVFoundation", "CoreMedia", "CoreVideo"})
     if is_arch("arm64", "x86_64") then
