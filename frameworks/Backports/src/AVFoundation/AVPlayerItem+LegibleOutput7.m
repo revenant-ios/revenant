@@ -43,10 +43,11 @@ static char revenant_legible_outputs_key;
 - (NSArray *)revenant_outputs
 {
     NSArray *system = [self revenant_outputs];
+    NSArray *legible;
     @synchronized (self) {
-        NSArray *legible = objc_getAssociatedObject(self, &revenant_legible_outputs_key) ?: @[];
-        return [system arrayByAddingObjectsFromArray:legible];
+        legible = objc_getAssociatedObject(self, &revenant_legible_outputs_key) ?: @[];
     }
+    return RevenantVisibleOutputs(self, [system arrayByAddingObjectsFromArray:legible]);
 }
 
 - (void)revenant_selectMediaOption:(AVMediaSelectionOption *)option inMediaSelectionGroup:(AVMediaSelectionGroup *)group

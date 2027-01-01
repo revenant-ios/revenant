@@ -515,6 +515,19 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
 
 @end
 
+NSArray *RevenantVisibleOutputs(AVPlayerItem *item, NSArray *outputs)
+{
+    RevenantPlaybackEngine *engine = RevenantEngineOfItem(item);
+    if (!engine)
+        return outputs;
+    AVPlayerItemVideoOutput *source = engine.sourceOutput;
+    NSMutableArray *visible = [NSMutableArray arrayWithCapacity:outputs.count];
+    for (AVPlayerItemOutput *output in outputs)
+        if (output != source)
+            [visible addObject:output];
+    return visible;
+}
+
 RevenantPlaybackEngine *RevenantEngineOfItem(AVPlayerItem *item)
 {
     return item ? objc_getAssociatedObject(item, &RevenantEngineKey) : nil;
