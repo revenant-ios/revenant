@@ -101,6 +101,49 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
     return overlay;
 }
 
+@interface RevenantPlaybackPlan : NSObject
+@property (nonatomic, strong) AVVideoComposition *composition;
+@property (nonatomic, strong) AVAssetTrack *track;
+@property (nonatomic, assign) CMTimeRange range;
+@property (nonatomic, strong) id compositor;
+@property (nonatomic, strong) NSError *error;
+@end
+
+@implementation RevenantPlaybackPlan
+@end
+
+static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AVAsset *asset)
+{
+    RevenantPlaybackPlan *plan = [[RevenantPlaybackPlan alloc] init];
+    plan.composition = composition;
+    Class compositorClass = RevenantCompositorClassOf(composition);
+    NSSet *required = RevenantRequiredTrackIDs(composition, asset);
+    if (required.count > 1) {
+        plan.error = RevenantCompositionError(@"an instruction needs more than one source track at a time, and the system supplies one video frame at a time");
+        return plan;
+    }
+    AVAssetTrack *track = nil;
+    for (NSNumber *trackID in required)
+        track = [asset trackWithTrackID:trackID.intValue];
+    if (!track)
+        track = [[asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+    if (!track || track.naturalSize.width <= 0 || track.naturalSize.height <= 0) {
+        plan.error = RevenantCompositionError(@"the item has no video track to composite");
+        return plan;
+    }
+    CGSize size = composition.renderSize;
+    if (size.width <= 0 || size.height <= 0) {
+        plan.error = RevenantCompositionError(@"the composition has no render size");
+        return plan;
+    }
+    id candidate = [[compositorClass alloc] init];
+    plan.error = RevenantPlaybackFormatError(candidate);
+    plan.track = track;
+    plan.range = CMTimeRangeMake(kCMTimeZero, asset.duration);
+    plan.compositor = candidate;
+    return plan;
+}
+
 @interface RevenantPlaybackEngine (RevenantPresentation)
 - (void)presentFrame;
 @end
@@ -128,6 +171,8 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
 @implementation RevenantPlaybackEngine {
     __weak AVPlayerItem *_item;
     AVVideoComposition *_composition;
+    AVVideoComposition *_requested;
+    NSUInteger _generation;
     AVPlayerItemVideoOutput *_source;
     BOOL _sourceAttached;
     id _compositor;
@@ -170,6 +215,14 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
     return composition;
 }
 
+- (AVVideoComposition *)requestedComposition
+{
+    [_lock lock];
+    AVVideoComposition *composition = _requested;
+    [_lock unlock];
+    return composition;
+}
+
 - (AVPlayerItemVideoOutput *)sourceOutput
 {
     return _source;
@@ -188,32 +241,37 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
     AVPlayerItem *item = _item;
     if (!item)
         return;
-    Class compositorClass = RevenantCompositorClassOf(composition);
-    NSSet *required = RevenantRequiredTrackIDs(composition, item.asset);
-    if (required.count > 1) {
-        [self failWith:RevenantCompositionError(@"an instruction needs more than one source track at a time, and the system supplies one video frame at a time")];
+    AVAsset *asset = item.asset;
+    [_lock lock];
+    _requested = composition;
+    NSUInteger generation = ++_generation;
+    [_lock unlock];
+    __weak RevenantPlaybackEngine *weakSelf = self;
+    [asset loadValuesAsynchronouslyForKeys:@[@"tracks", @"duration"] completionHandler:^{
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            RevenantPlaybackPlan *plan = RevenantPlanFor(composition, asset);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf adopt:plan generation:generation];
+            });
+        });
+    }];
+}
+
+- (void)adopt:(RevenantPlaybackPlan *)plan generation:(NSUInteger)generation
+{
+    [_lock lock];
+    BOOL current = generation == _generation;
+    [_lock unlock];
+    if (!current)
+        return;
+    if (plan.error) {
+        [self failWith:plan.error];
         return;
     }
-    AVAssetTrack *track = nil;
-    for (NSNumber *trackID in required)
-        track = [item.asset trackWithTrackID:trackID.intValue];
-    if (!track)
-        track = [[item.asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
-    if (!track || track.naturalSize.width <= 0 || track.naturalSize.height <= 0) {
-        [self failWith:RevenantCompositionError(@"the item has no video track to composite")];
-        return;
-    }
+    AVPlayerItem *item = _item;
+    AVVideoComposition *composition = plan.composition;
     CGSize size = composition.renderSize;
-    if (size.width <= 0 || size.height <= 0) {
-        [self failWith:RevenantCompositionError(@"the composition has no render size")];
-        return;
-    }
-    id candidate = [[compositorClass alloc] init];
-    NSError *formatError = RevenantPlaybackFormatError(candidate);
-    if (formatError) {
-        [self failWith:formatError];
-        return;
-    }
+    AVAssetTrack *track = plan.track;
 
     [_lock lock];
     if (_compositor && [_compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
@@ -229,7 +287,7 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
         CVPixelBufferPoolCreate(kCFAllocatorDefault, NULL, (__bridge CFDictionaryRef)attributes, &_pool);
         _poolSize = size;
     }
-    _compositor = candidate;
+    _compositor = plan.compositor;
     _context = [[AVVideoCompositionRenderContext alloc] initWithRevenantComposition:composition size:size renderScale:1.0f pool:_pool];
     id compositor = _compositor;
     AVVideoCompositionRenderContext *context = _context;
@@ -240,7 +298,7 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
 
     AVMutableVideoCompositionLayerInstruction *layer = [AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:track];
     AVMutableVideoCompositionInstruction *instruction = [AVMutableVideoCompositionInstruction videoCompositionInstruction];
-    instruction.timeRange = CMTimeRangeMake(kCMTimeZero, item.asset.duration);
+    instruction.timeRange = plan.range;
     instruction.layerInstructions = @[layer];
     AVMutableVideoComposition *identity = [AVMutableVideoComposition videoComposition];
     identity.renderSize = track.naturalSize;
@@ -286,6 +344,8 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
     [_timer invalidate];
     _timer = nil;
     [_lock lock];
+    _generation++;
+    _requested = nil;
     if (_compositor && [_compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
         [_compositor cancelAllPendingVideoCompositionRequests];
     _compositor = nil;

@@ -301,7 +301,9 @@ static void RevenantCheckOutputs(AVURLAsset *asset)
     AVPlayerItemVideoOutput *output = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{
         (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
     [item addOutput:output];
+    AVPlayerLayer *layer = [AVPlayerLayer playerLayerWithPlayer:[AVPlayer playerWithPlayerItem:item]];
     item.videoComposition = RevenantComposition(asset, [RevenantPassCompositor class]);
+    RevenantWait(^BOOL{ return RevenantOverlay(layer) != nil; }, 5);
     BOOL only = item.outputs.count == 1 && item.outputs.firstObject == output;
     item.videoComposition = nil;
     RevenantCheck("app_sees_only_its_own_outputs", only && item.outputs.count == 1 && item.outputs.firstObject == output);

@@ -31,8 +31,8 @@ static dispatch_once_t RevenantPlaybackHooksOnce;
 - (AVVideoComposition *)revenant_videoComposition
 {
     RevenantPlaybackEngine *engine = RevenantEngineOfItem(self);
-    if (engine && engine.composition)
-        return engine.composition;
+    if (engine && engine.requestedComposition)
+        return engine.requestedComposition;
     return [self revenant_videoComposition];
 }
 

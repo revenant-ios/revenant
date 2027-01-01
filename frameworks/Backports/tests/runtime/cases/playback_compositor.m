@@ -36,6 +36,9 @@ REVENANT_CASE(playback_compositor)
     composition.frameDuration = CMTimeMake(1, 30);
     composition.customVideoCompositorClass = [RevenantPlaybackNoopCompositor class];
     custom.videoComposition = composition;
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+    while (custom.status != AVPlayerItemStatusFailed && [deadline timeIntervalSinceNow] > 0)
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
     BOOL failed = custom.status == AVPlayerItemStatusFailed && custom.error != nil;
     revenant_expect_true(@"a custom compositor on an item with no video track fails the item with an error",
                          failed != flip, [NSString stringWithFormat:@"status %ld error %@", (long)custom.status, custom.error]);

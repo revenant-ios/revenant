@@ -8,6 +8,7 @@
 - (void)useComposition:(AVVideoComposition *)composition;
 - (void)stop;
 - (AVVideoComposition *)composition;
+- (AVVideoComposition *)requestedComposition;
 - (AVPlayerItemVideoOutput *)sourceOutput;
 - (NSError *)error;
 - (BOOL)hasComposedFrameForItemTime:(CMTime)time;
