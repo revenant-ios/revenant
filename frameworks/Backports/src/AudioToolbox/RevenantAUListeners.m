@@ -16,7 +16,8 @@ static const OSStatus revenant_paramErr = -50;
 @end
 
 @implementation RevenantAUListener
-@synthesize proc = _proc, userData = _userData, block = _block, queue = _queue, runLoop = _runLoop, runLoopMode = _runLoopMode, registrations = _registrations;
+@synthesize proc = _proc, userData = _userData, block = _block, queue = _queue, runLoop = _runLoop, runLoopMode = _runLoopMode,
+    registrations = _registrations;
 @end
 
 static NSMutableArray<RevenantAUListener *> *revenant_au_listeners(void)
@@ -54,15 +55,20 @@ static BOOL revenant_au_same_parameter(NSData *stored, const AudioUnitParameter 
     return stored.length == sizeof(AudioUnitParameter) && memcmp(stored.bytes, parameter, sizeof(AudioUnitParameter)) == 0;
 }
 
+static void revenant_au_call(RevenantAUListener *listener, void *object, const AudioUnitParameter *parameter, AudioUnitParameterValue value)
+{
+    if (listener.block) {
+        listener.block(object, parameter, value);
+    } else if (listener.proc) {
+        listener.proc(listener.userData, object, parameter, value);
+    }
+}
+
 static void revenant_au_deliver(RevenantAUListener *listener, void *object, const AudioUnitParameter *parameter, AudioUnitParameterValue value)
 {
     AudioUnitParameter copy = *parameter;
     void (^call)(void) = ^{
-        if (listener.block) {
-            listener.block(object, &copy, value);
-        } else if (listener.proc) {
-            listener.proc(listener.userData, object, &copy, value);
-        }
+        revenant_au_call(listener, object, &copy, value);
     };
     if (listener.runLoop && CFRunLoopGetCurrent() != listener.runLoop) {
         CFStringRef mode = listener.runLoopMode ? (__bridge CFStringRef)listener.runLoopMode : kCFRunLoopCommonModes;
@@ -79,22 +85,31 @@ static void revenant_au_notify(AUParameterListenerRef sender, void *sendingObjec
 {
     AudioUnitParameterValue value = 0;
     AudioUnitGetParameter(parameter->mAudioUnit, parameter->mParameterID, parameter->mScope, parameter->mElement, &value);
-    NSArray<RevenantAUListener *> *listeners;
+    NSMutableArray<RevenantAUListener *> *listeners = [NSMutableArray array];
+    NSMutableArray<NSArray *> *deliveries = [NSMutableArray array];
     @synchronized (revenant_au_lock()) {
-        listeners = [revenant_au_listeners() copy];
-    }
-    for (RevenantAUListener *listener in listeners) {
-        BOOL sending = sender != NULL && revenant_au_reference(listener) == sender;
-        for (NSDictionary *registration in [listener.registrations copy]) {
-            if (!revenant_au_same_parameter(registration[@"parameter"], parameter)) {
-                continue;
+        for (RevenantAUListener *listener in revenant_au_listeners()) {
+            BOOL sending = sender != NULL && revenant_au_reference(listener) == sender;
+            NSMutableArray *objects = [NSMutableArray array];
+            for (NSDictionary *registration in listener.registrations) {
+                if (!revenant_au_same_parameter(registration[@"parameter"], parameter)) {
+                    continue;
+                }
+                void *object = [registration[@"object"] pointerValue];
+                if (sending && object == sendingObject) {
+                    continue;
+                }
+                [objects addObject:[NSValue valueWithPointer:object]];
             }
-            void *object = [registration[@"object"] pointerValue];
-            if (sending && object == sendingObject) {
-                continue;
+            for (NSValue *object in objects) {
+                [listeners addObject:listener];
+                [deliveries addObject:@[object]];
             }
-            revenant_au_deliver(listener, object, parameter, value);
         }
+    }
+    for (NSUInteger index = 0; index < listeners.count; index++) {
+        void *object = [deliveries[index][0] pointerValue];
+        revenant_au_deliver(listeners[index], object, parameter, value);
     }
 }
 
@@ -152,8 +167,10 @@ OSStatus AUListenerAddParameter(AUParameterListenerRef inListener, void *inObjec
     if (listener == nil || inParameter == NULL) {
         return revenant_paramErr;
     }
-    [listener.registrations addObject:@{@"object": [NSValue valueWithPointer:inObject],
-        @"parameter": [NSData dataWithBytes:inParameter length:sizeof(AudioUnitParameter)]}];
+    @synchronized (revenant_au_lock()) {
+        [listener.registrations addObject:@{@"object": [NSValue valueWithPointer:inObject],
+            @"parameter": [NSData dataWithBytes:inParameter length:sizeof(AudioUnitParameter)]}];
+    }
     return noErr;
 }
 
@@ -163,14 +180,16 @@ OSStatus AUListenerRemoveParameter(AUParameterListenerRef inListener, void *inOb
     if (listener == nil || inParameter == NULL) {
         return revenant_paramErr;
     }
-    NSMutableArray<NSDictionary *> *kept = [NSMutableArray array];
-    for (NSDictionary *registration in listener.registrations) {
-        BOOL same = [registration[@"object"] pointerValue] == inObject && revenant_au_same_parameter(registration[@"parameter"], inParameter);
-        if (!same) {
-            [kept addObject:registration];
+    @synchronized (revenant_au_lock()) {
+        NSMutableArray<NSDictionary *> *kept = [NSMutableArray array];
+        for (NSDictionary *registration in listener.registrations) {
+            BOOL same = [registration[@"object"] pointerValue] == inObject && revenant_au_same_parameter(registration[@"parameter"], inParameter);
+            if (!same) {
+                [kept addObject:registration];
+            }
         }
+        listener.registrations = kept;
     }
-    listener.registrations = kept;
     return noErr;
 }
 

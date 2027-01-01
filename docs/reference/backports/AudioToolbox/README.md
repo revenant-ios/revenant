@@ -17,7 +17,13 @@ runs the same calls on both.
   object of that registration, not the object of the sender.
 - The sending listener is skipped only for its own registration whose object equals the sending object. Measured: sender `s`
   with object `0x4444` skips `s`'s registration (object `0x4444`) and calls `l`; sender `s` with object `0x3333` calls both.
-- `AUListenerRemoveParameter` with the same object and parameter stops the calls; a disposed listener is never called.
+- `AUListenerRemoveParameter` with the same object and parameter stops later calls; a disposed listener gets no new calls.
+  A call already queued on a run loop or a queue is still delivered after removal or disposal, as macOS does (measured with
+  `listeners_main.m`'s sibling probe: a set from a background thread, then dispose or remove before the run loop runs, still
+  called the listener once on the main thread). The backport does the same, so the callback's `userData` must outlive the queued call.
+- The registrations of a listener are read and changed under one lock, so `AUParameterSet` on one thread and add, remove or dispose
+  on another do not race. `frameworks/Backports/tests/audiotoolbox_listeners_race_test.lua` runs that under ThreadSanitizer: with
+  the lock it reports no race; the version without the lock (commit b1657fc49) reports 4 data races on the same program.
 - A run-loop listener and a main-queue listener, set from the main thread, are called before `AUParameterSet` returns.
 
 ## Checked
