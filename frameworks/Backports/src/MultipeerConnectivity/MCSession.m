@@ -124,9 +124,11 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
 @property (nonatomic, strong) NSMutableDictionary *inboundStreams;
 @property (nonatomic, strong) NSMutableDictionary *inboundResources;
 @property (nonatomic, strong) NSMutableDictionary *outboundResources;
+@property (nonatomic, strong) NSMutableDictionary *outboundStreams;
 @end
 
 @implementation RevenantMCLink
+@synthesize outboundStreams = _outboundStreams;
 @synthesize peer = _peer;
 @synthesize connection = _connection;
 @synthesize state = _state;
@@ -144,6 +146,7 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         _inboundStreams = [NSMutableDictionary dictionary];
         _inboundResources = [NSMutableDictionary dictionary];
         _outboundResources = [NSMutableDictionary dictionary];
+        _outboundStreams = [NSMutableDictionary dictionary];
     }
     return self;
 }
@@ -171,22 +174,254 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
 @synthesize failed = _failed;
 @end
 
+static NSData *revenant_stream_ack(uint32_t identifier, uint32_t count)
+{
+    uint8_t bytes[8] = {identifier >> 24, identifier >> 16, identifier >> 8, identifier, count >> 24, count >> 16, count >> 8, count};
+    return [NSData dataWithBytes:bytes length:sizeof bytes];
+}
+
+@interface RevenantMCOutboundStream : NSObject
+@property (nonatomic, assign) uint32_t identifier;
+@property (nonatomic, copy) void (^finished)(void);
+- (instancetype)initWithIdentifier:(uint32_t)identifier;
+- (NSUInteger)roomFor:(NSUInteger)wanted;
+- (void)sent:(NSUInteger)count;
+- (void)acknowledge:(uint32_t)count;
+- (void)close;
+@end
+
+@implementation RevenantMCOutboundStream {
+    NSCondition *_credit;
+    NSUInteger _outstanding;
+    BOOL _closed;
+}
+
+- (instancetype)initWithIdentifier:(uint32_t)identifier
+{
+    if ((self = [super init])) {
+        _identifier = identifier;
+        _credit = [[NSCondition alloc] init];
+    }
+    return self;
+}
+
+- (NSUInteger)roomFor:(NSUInteger)wanted
+{
+    [_credit lock];
+    while (!_closed && _outstanding >= REVENANT_MC_STREAM_WINDOW) {
+        [_credit wait];
+    }
+    NSUInteger room = _closed ? 0 : MIN(wanted, REVENANT_MC_STREAM_WINDOW - _outstanding);
+    [_credit unlock];
+    return room;
+}
+
+- (void)sent:(NSUInteger)count
+{
+    [_credit lock];
+    _outstanding += count;
+    [_credit unlock];
+}
+
+- (void)acknowledge:(uint32_t)count
+{
+    [_credit lock];
+    if (count == REVENANT_MC_STREAM_GONE) {
+        _closed = YES;
+    } else {
+        _outstanding = count >= _outstanding ? 0 : _outstanding - count;
+    }
+    [_credit broadcast];
+    [_credit unlock];
+}
+
+- (void)close
+{
+    [_credit lock];
+    _closed = YES;
+    [_credit broadcast];
+    [_credit unlock];
+}
+
+@end
+
+@interface RevenantMCInboundStream : NSObject <NSStreamDelegate>
+- (instancetype)initWithWriter:(NSOutputStream *)writer connection:(RevenantMCConnection *)connection identifier:(uint32_t)identifier finished:(void (^)(void))finished;
+- (BOOL)appendBytes:(NSData *)bytes;
+- (void)requestClose;
+- (void)abandon;
+@end
+
+@implementation RevenantMCInboundStream {
+    NSOutputStream *_writer;
+    RevenantMCConnection *_connection;
+    uint32_t _identifier;
+    void (^_finished)(void);
+    NSLock *_lock;
+    NSMutableData *_pending;
+    BOOL _closing;
+    BOOL _polling;
+    BOOL _retired;
+    NSThread *_thread;
+}
+
+- (instancetype)initWithWriter:(NSOutputStream *)writer connection:(RevenantMCConnection *)connection identifier:(uint32_t)identifier finished:(void (^)(void))finished
+{
+    if ((self = [super init])) {
+        _writer = writer;
+        _connection = connection;
+        _identifier = identifier;
+        _finished = [finished copy];
+        _lock = [[NSLock alloc] init];
+        _pending = [NSMutableData data];
+        __weak RevenantMCInboundStream *weakSelf = self;
+        _thread = [[NSThread alloc] initWithBlock:^{
+            RevenantMCInboundStream *stream = weakSelf;
+            if (stream == nil) {
+                return;
+            }
+            [stream start];
+            CFRunLoopRun();
+        }];
+        [_thread start];
+    }
+    return self;
+}
+
+- (void)start
+{
+    _writer.delegate = self;
+    [_writer scheduleInRunLoop:[NSRunLoop currentRunLoop] forMode:NSDefaultRunLoopMode];
+    [_writer open];
+}
+
+- (BOOL)appendBytes:(NSData *)bytes
+{
+    [_lock lock];
+    BOOL fits = _retired || _pending.length + bytes.length <= REVENANT_MC_STREAM_WINDOW;
+    if (fits && !_retired) {
+        [_pending appendData:bytes];
+    }
+    BOOL wake = fits && !_retired;
+    [_lock unlock];
+    if (wake) {
+        [self performSelector:@selector(drain) onThread:_thread withObject:nil waitUntilDone:NO];
+    }
+    return fits;
+}
+
+- (void)requestClose
+{
+    [_lock lock];
+    _closing = YES;
+    [_lock unlock];
+    [self performSelector:@selector(drain) onThread:_thread withObject:nil waitUntilDone:NO];
+}
+
+- (void)abandon
+{
+    [self performSelector:@selector(retire) onThread:_thread withObject:nil waitUntilDone:NO];
+}
+
+- (void)drain
+{
+    [_lock lock];
+    if (_retired) {
+        [_lock unlock];
+        return;
+    }
+    NSUInteger taken = 0;
+    BOOL gone = _writer.streamStatus == NSStreamStatusError || _writer.streamStatus == NSStreamStatusClosed;
+    while (!gone && _pending.length > 0) {
+        if (!CFWriteStreamCanAcceptBytes((__bridge CFWriteStreamRef)_writer)) {
+            gone = _writer.streamStatus == NSStreamStatusError || _writer.streamStatus == NSStreamStatusClosed;
+            break;
+        }
+        NSInteger written = [_writer write:_pending.bytes maxLength:_pending.length];
+        if (written <= 0) {
+            gone = _writer.streamStatus == NSStreamStatusError || _writer.streamStatus == NSStreamStatusClosed;
+            break;
+        }
+        [_pending replaceBytesInRange:NSMakeRange(0, (NSUInteger)written) withBytes:NULL length:0];
+        taken += (NSUInteger)written;
+    }
+    BOOL finished = _closing && _pending.length == 0;
+    [_lock unlock];
+    if (gone) {
+        [_connection queueFrameType:RevenantMCFrameStreamAck payload:revenant_stream_ack(_identifier, REVENANT_MC_STREAM_GONE)];
+        [self retire];
+        return;
+    }
+    if (taken > 0) {
+        [_connection queueFrameType:RevenantMCFrameStreamAck payload:revenant_stream_ack(_identifier, (uint32_t)taken)];
+    }
+    if (finished) {
+        [self retire];
+        return;
+    }
+    [_lock lock];
+    BOOL waiting = _pending.length > 0 && !_polling;
+    if (waiting) {
+        _polling = YES;
+    }
+    [_lock unlock];
+    if (waiting) {
+        [self performSelector:@selector(pollDrain) withObject:nil afterDelay:REVENANT_MC_STREAM_POLL_SECONDS];
+    }
+}
+
+- (void)pollDrain
+{
+    [_lock lock];
+    _polling = NO;
+    [_lock unlock];
+    [self drain];
+}
+
+- (void)stream:(NSStream *)stream handleEvent:(NSStreamEvent)event
+{
+    if (event == NSStreamEventHasSpaceAvailable) {
+        [self drain];
+    } else if (event == NSStreamEventErrorOccurred || event == NSStreamEventEndEncountered) {
+        [self drain];
+    }
+}
+
+- (void)retire
+{
+    [_lock lock];
+    _retired = YES;
+    [_pending setLength:0];
+    [_lock unlock];
+    [_writer close];
+    void (^finished)(void) = _finished;
+    _finished = nil;
+    if (finished) {
+        finished();
+    }
+    CFRunLoopStop(CFRunLoopGetCurrent());
+}
+
+@end
+
 @interface RevenantMCStreamPump : NSObject <NSStreamDelegate>
-- (instancetype)initWithConnection:(RevenantMCConnection *)connection identifier:(uint32_t)identifier input:(NSInputStream *)input;
+- (instancetype)initWithConnection:(RevenantMCConnection *)connection identifier:(uint32_t)identifier input:(NSInputStream *)input outbound:(RevenantMCOutboundStream *)outbound;
 @end
 
 @implementation RevenantMCStreamPump {
     RevenantMCConnection *_connection;
     uint32_t _identifier;
     NSInputStream *_input;
+    RevenantMCOutboundStream *_outbound;
 }
 
-- (instancetype)initWithConnection:(RevenantMCConnection *)connection identifier:(uint32_t)identifier input:(NSInputStream *)input
+- (instancetype)initWithConnection:(RevenantMCConnection *)connection identifier:(uint32_t)identifier input:(NSInputStream *)input outbound:(RevenantMCOutboundStream *)outbound
 {
     if ((self = [super init])) {
         _connection = connection;
         _identifier = identifier;
         _input = input;
+        _outbound = outbound;
     }
     return self;
 }
@@ -194,16 +429,36 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
 - (void)stream:(NSStream *)stream handleEvent:(NSStreamEvent)event
 {
     if (event == NSStreamEventHasBytesAvailable) {
-        uint8_t buffer[16384];
-        NSInteger count = [_input read:buffer maxLength:sizeof buffer];
-        if (count > 0) {
+        while ([_input hasBytesAvailable]) {
+            NSUInteger room = [_outbound roomFor:REVENANT_MC_STREAM_CHUNK];
+            if (room == 0) {
+                [self finish];
+                return;
+            }
+            uint8_t buffer[REVENANT_MC_STREAM_CHUNK];
+            NSInteger count = [_input read:buffer maxLength:room];
+            if (count <= 0) {
+                break;
+            }
+            [_outbound sent:(NSUInteger)count];
             [_connection queueFrameType:RevenantMCFrameStreamData payload:revenant_identified(_identifier, [NSData dataWithBytes:buffer length:(NSUInteger)count])];
         }
     } else if (event == NSStreamEventEndEncountered || event == NSStreamEventErrorOccurred) {
         [_connection queueFrameType:RevenantMCFrameStreamClose payload:revenant_identified(_identifier, [NSData data])];
-        [_input close];
-        CFRunLoopStop(CFRunLoopGetCurrent());
+        [self finish];
     }
+}
+
+- (void)finish
+{
+    [_input close];
+    [_outbound close];
+    void (^finished)(void) = _outbound.finished;
+    _outbound.finished = nil;
+    if (finished) {
+        finished();
+    }
+    CFRunLoopStop(CFRunLoopGetCurrent());
 }
 
 @end
@@ -685,9 +940,18 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         [link.outboundResources removeAllObjects];
     }
     [link.connection close];
-    for (NSOutputStream *stream in link.inboundStreams.allValues) {
+    NSArray *outboundStreams;
+    @synchronized (link) {
+        outboundStreams = [link.outboundStreams allValues];
+        [link.outboundStreams removeAllObjects];
+    }
+    for (RevenantMCOutboundStream *stream in outboundStreams) {
         [stream close];
     }
+    for (RevenantMCInboundStream *stream in link.inboundStreams.allValues) {
+        [stream abandon];
+    }
+    [link.inboundStreams removeAllObjects];
     for (RevenantMCOutboundResource *resource in pending.allValues) {
         [resource closeWith:nil];
         resource.completion(revenant_error(MCErrorNotConnected, revenant_not_connected(link.peer)));
@@ -781,6 +1045,18 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         case RevenantMCFrameGoodbye:
             [link.connection close];
             return;
+        case RevenantMCFrameStreamAck: {
+            NSData *rest = nil;
+            uint32_t streamIdentifier = 0;
+            if (!RevenantMCSplitIdentified(payload, &streamIdentifier, &rest) || rest.length != 4) {
+                [link.connection close];
+                return;
+            }
+            const uint8_t *count = rest.bytes;
+            uint32_t acknowledged = ((uint32_t)count[0] << 24) | ((uint32_t)count[1] << 16) | ((uint32_t)count[2] << 8) | (uint32_t)count[3];
+            [self acknowledgeOutboundStream:streamIdentifier count:acknowledged fromLink:link];
+            return;
+        }
         default:
             valid = NO;
             break;
@@ -834,14 +1110,27 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
     }
     CFReadStreamRef readEnd = NULL;
     CFWriteStreamRef writeEnd = NULL;
-    CFStreamCreateBoundPair(NULL, &readEnd, &writeEnd, 65536);
+    CFStreamCreateBoundPair(NULL, &readEnd, &writeEnd, REVENANT_MC_STREAM_WINDOW);
     NSInputStream *source = (__bridge_transfer NSInputStream *)readEnd;
     NSOutputStream *sink = (__bridge_transfer NSOutputStream *)writeEnd;
     uint32_t identifier = [self nextIdentifier];
+    RevenantMCOutboundStream *outbound = [[RevenantMCOutboundStream alloc] initWithIdentifier:identifier];
+    __weak RevenantMCLink *weakLink = link;
+    outbound.finished = ^{
+        RevenantMCLink *owner = weakLink;
+        if (owner) {
+            @synchronized (owner) {
+                [owner.outboundStreams removeObjectForKey:@(identifier)];
+            }
+        }
+    };
+    @synchronized (link) {
+        link.outboundStreams[@(identifier)] = outbound;
+    }
     [link.connection queueFrameType:RevenantMCFrameStreamOpen payload:RevenantMCEncodePropertyList(@{@"id": @(identifier), @"name": streamName ?: @""})];
     RevenantMCConnection *connection = link.connection;
     NSThread *pump = [[NSThread alloc] initWithBlock:^{
-        RevenantMCStreamPump *handler = [[RevenantMCStreamPump alloc] initWithConnection:connection identifier:identifier input:source];
+        RevenantMCStreamPump *handler = [[RevenantMCStreamPump alloc] initWithConnection:connection identifier:identifier input:source outbound:outbound];
         source.delegate = handler;
         [source scheduleInRunLoop:[NSRunLoop currentRunLoop] forMode:NSDefaultRunLoopMode];
         [source open];
@@ -855,42 +1144,52 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
 - (void)openInboundStream:(NSDictionary *)fields fromLink:(RevenantMCLink *)link
 {
     uint32_t identifier = (uint32_t)[fields[@"id"] unsignedIntValue];
+    if (link.inboundStreams[@(identifier)] != nil || link.inboundStreams.count >= REVENANT_MC_INBOUND_STREAM_LIMIT) {
+        [link.connection close];
+        return;
+    }
     CFReadStreamRef readEnd = NULL;
     CFWriteStreamRef writeEnd = NULL;
-    CFStreamCreateBoundPair(NULL, &readEnd, &writeEnd, 65536);
+    CFStreamCreateBoundPair(NULL, &readEnd, &writeEnd, REVENANT_MC_STREAM_WINDOW);
     NSInputStream *reader = (__bridge_transfer NSInputStream *)readEnd;
     NSOutputStream *writer = (__bridge_transfer NSOutputStream *)writeEnd;
-    [writer open];
-    link.inboundStreams[@(identifier)] = writer;
+    NSNumber *key = @(identifier);
+    dispatch_queue_t queue = _queue;
+    __weak RevenantMCLink *weakLink = link;
+    RevenantMCInboundStream *stream = [[RevenantMCInboundStream alloc] initWithWriter:writer connection:link.connection identifier:identifier finished:^{
+        dispatch_async(queue, ^{
+            RevenantMCLink *owner = weakLink;
+            [owner.inboundStreams removeObjectForKey:key];
+        });
+    }];
+    link.inboundStreams[key] = stream;
     [self.delegate session:self didReceiveStream:reader withName:fields[@"name"] fromPeer:link.peer];
 }
 
 - (void)writeInboundStream:(NSData *)bytes identifier:(uint32_t)identifier fromLink:(RevenantMCLink *)link
 {
-    NSOutputStream *writer = link.inboundStreams[@(identifier)];
-    if (writer == nil) {
+    RevenantMCInboundStream *stream = link.inboundStreams[@(identifier)];
+    if (stream == nil) {
         return;
     }
-    const uint8_t *cursor = bytes.bytes;
-    NSUInteger remaining = bytes.length;
-    while (remaining > 0) {
-        NSInteger written = [writer write:cursor maxLength:remaining];
-        if (written > 0) {
-            cursor += written;
-            remaining -= (NSUInteger)written;
-        } else if (writer.streamStatus == NSStreamStatusError || writer.streamStatus == NSStreamStatusClosed) {
-            return;
-        } else {
-            usleep(1000);
-        }
+    if (![stream appendBytes:bytes]) {
+        [link.connection close];
     }
 }
 
 - (void)closeInboundStream:(uint32_t)identifier fromLink:(RevenantMCLink *)link
 {
-    NSOutputStream *writer = link.inboundStreams[@(identifier)];
-    [writer close];
-    [link.inboundStreams removeObjectForKey:@(identifier)];
+    RevenantMCInboundStream *stream = link.inboundStreams[@(identifier)];
+    [stream requestClose];
+}
+
+- (void)acknowledgeOutboundStream:(uint32_t)identifier count:(uint32_t)count fromLink:(RevenantMCLink *)link
+{
+    RevenantMCOutboundStream *outbound;
+    @synchronized (link) {
+        outbound = link.outboundStreams[@(identifier)];
+    }
+    [outbound acknowledge:count];
 }
 
 - (RevenantMCOutboundResource *)takeOutboundResource:(NSNumber *)identifier onLink:(RevenantMCLink *)link

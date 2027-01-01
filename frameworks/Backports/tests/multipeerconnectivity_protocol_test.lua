@@ -34,6 +34,7 @@ local MODES = {
     "resource-names",
     "resource-interrupted",
     "resource-progress",
+    "streams",
 }
 
 local function clang()

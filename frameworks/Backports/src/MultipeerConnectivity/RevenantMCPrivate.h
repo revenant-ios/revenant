@@ -27,6 +27,11 @@
 #define REVENANT_MC_INVITATION_SECONDS 60
 #define REVENANT_MC_SECRET_BYTES 16
 #define REVENANT_MC_RESOURCE_WINDOW (1024u * 1024u)
+#define REVENANT_MC_STREAM_WINDOW (64u * 1024u)
+#define REVENANT_MC_STREAM_CHUNK (16u * 1024u)
+#define REVENANT_MC_STREAM_POLL_SECONDS 0.01
+#define REVENANT_MC_STREAM_GONE 0xFFFFFFFFu
+#define REVENANT_MC_INBOUND_STREAM_LIMIT 16
 #define REVENANT_MC_INBOUND_RESOURCE_LIMIT 8
 #define REVENANT_MC_INTRODUCTION_SECONDS 120
 #define REVENANT_MC_INTRODUCTION_LIMIT 32
@@ -51,6 +56,7 @@ typedef NS_ENUM(uint8_t, RevenantMCFrameType) {
     RevenantMCFrameGoodbye = 13,
     RevenantMCFrameIntroduce = 14,
     RevenantMCFrameResourceAck = 15,
+    RevenantMCFrameStreamAck = 16,
 };
 
 typedef NS_ENUM(NSInteger, RevenantMCSecurity) {
