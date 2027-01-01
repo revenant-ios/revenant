@@ -59,6 +59,55 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
     [RevenantCKOPScheduler complete:self];
 }
 
+- (CKDatabase *)revenant_requestDatabase
+{
+    return nil;
+}
+
+- (void)revenant_send:(NSString *)method path:(NSString *)path body:(NSDictionary *)body
+           completion:(void (^)(id answer, NSError *error))completion
+{
+    CKContainer *container = self.container;
+    if (!container) {
+        completion(nil, RevenantCKBadContainer(nil));
+        return;
+    }
+    [[RevenantCKTransport shared] performContainer:container
+                                          database:[self revenant_requestDatabase]
+                                       environment:[[RevenantCKTransport shared] environmentForContainer:container]
+                                            method:method
+                                              path:path
+                                              body:body
+                                        completion:completion];
+}
+
+- (void)revenant_sendAll:(NSArray<NSDictionary *> *)requests
+              completion:(void (^)(NSArray *answers, NSArray *errors))completion
+{
+    NSMutableArray *answers = [NSMutableArray arrayWithCapacity:requests.count];
+    NSMutableArray *errors = [NSMutableArray arrayWithCapacity:requests.count];
+    for (NSUInteger index = 0; index < requests.count; index++) {
+        [answers addObject:NSNull.null];
+        [errors addObject:NSNull.null];
+    }
+    dispatch_group_t group = dispatch_group_create();
+    for (NSUInteger index = 0; index < requests.count; index++) {
+        NSDictionary *request = requests[index];
+        dispatch_group_enter(group);
+        [self revenant_send:request[@"method"] path:request[@"path"] body:request[@"body"]
+                 completion:^(id answer, NSError *error) {
+            @synchronized (answers) {
+                answers[index] = answer ?: NSNull.null;
+                errors[index] = error ?: NSNull.null;
+            }
+            dispatch_group_leave(group);
+        }];
+    }
+    dispatch_group_notify(group, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        completion(answers, errors);
+    });
+}
+
 - (void)runMethod:(NSString *)method path:(NSString *)path body:(NSDictionary *)body
       completion:(void (^)(id body, NSError *error))completion
 {
@@ -66,29 +115,13 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
         [self revenant_finish];
         return;
     }
-    CKContainer *container = self.container;
-    if (!container) {
-        [self revenant_finish];
-        return;
-    }
     __unsafe_unretained CKOperation *weakSelf = self;
-    [[RevenantCKTransport shared] performContainer:container
-                                        database:nil
-                                     environment:[[RevenantCKTransport shared] environmentForContainer:container]
-                                          method:method
-                                            path:path
-                                            body:body
-                                      completion:^(id answer, NSError *error) {
+    [self revenant_send:method path:path body:body completion:^(id answer, NSError *error) {
         CKOperation *strongSelf = weakSelf;
         if (!strongSelf) {
             return;
         }
-        if (error) {
-            completion(nil, error);
-            [strongSelf revenant_finish];
-            return;
-        }
-        completion(answer, nil);
+        completion(error ? nil : answer, error);
         [strongSelf revenant_finish];
     }];
 }
@@ -106,6 +139,11 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 #pragma mark - CKDatabaseOperation
 
 @implementation CKDatabaseOperation
+
+- (CKDatabase *)revenant_requestDatabase
+{
+    return self.database;
+}
 
 - (CKContainer *)container
 {
@@ -178,6 +216,11 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
         [self revenant_finish];
         return;
     }
+    CKRecordZoneID *zone = saves.firstObject ? saves.firstObject.recordID.zoneID : deletes.firstObject.zoneID;
+    NSMutableDictionary *savesByID = [NSMutableDictionary dictionary];
+    for (CKRecord *record in saves) {
+        savesByID[record.recordID] = record;
+    }
     __unsafe_unretained CKModifyRecordsOperation *weakSelf = self;
     [self runMethod:@"POST" path:@"records/modify" body:body completion:^(id answer, NSError *error) {
         CKModifyRecordsOperation *strongSelf = weakSelf;
@@ -194,37 +237,40 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
         NSMutableArray *saved = [NSMutableArray array];
         NSMutableArray *deleted = [NSMutableArray array];
         for (NSDictionary *document in answer[@"records"]) {
-            NSDictionary *fields = [document[@"fields"] isKindOfClass:[NSDictionary class]] ? document[@"fields"] : @{};
-            NSDictionary *serverError = [document[@"serverError"] isKindOfClass:[NSDictionary class]] ? document[@"serverError"] : nil;
-            CKRecord *record = RevenantCKRecordFromResult(document, nil);
-            CKRecordID *recordID = RevenantCKRecordIDFromDocument(document);
-            if (serverError) {
-                NSError *itemError = RevenantCKErrorFromPayload(serverError, nil);
+            NSDictionary *placed = RevenantCKAnswerInZone(document, zone);
+            CKRecordID *recordID = RevenantCKRecordIDFromDocument(placed);
+            NSError *itemError = RevenantCKItemError(document);
+            if (itemError) {
                 if (recordID) {
-                    failures[recordID.recordName] = itemError;
-                }
-                if (strongSelf.perRecordSaveBlock && recordID) {
-                    strongSelf.perRecordSaveBlock(recordID, nil, itemError);
-                }
-                if (strongSelf.perRecordCompletionBlock && record) {
-                    strongSelf.perRecordCompletionBlock(record, itemError);
+                    failures[recordID] = itemError;
+                    if (strongSelf.perRecordSaveBlock) {
+                        strongSelf.perRecordSaveBlock(recordID, nil, itemError);
+                    }
+                    if (strongSelf.perRecordCompletionBlock) {
+                        strongSelf.perRecordCompletionBlock(savesByID[recordID], itemError);
+                    }
                 }
                 continue;
             }
-            if (record) {
-                [saved addObject:record];
+            if ([document[@"deleted"] boolValue]) {
+                if (recordID) {
+                    [deleted addObject:recordID];
+                }
+                continue;
             }
-            if (recordID) {
-                [deleted addObject:recordID];
-                if (strongSelf.perRecordSaveBlock && recordID) {
-                    strongSelf.perRecordSaveBlock(recordID, record, nil);
-                }
-                if (strongSelf.perRecordCompletionBlock && record) {
-                    strongSelf.perRecordCompletionBlock(record, nil);
-                }
-                if (strongSelf.perRecordProgressBlock && record) {
-                    strongSelf.perRecordProgressBlock(record, 1.0);
-                }
+            CKRecord *record = RevenantCKRecordFromResult(placed, nil);
+            if (!record) {
+                continue;
+            }
+            [saved addObject:record];
+            if (strongSelf.perRecordSaveBlock) {
+                strongSelf.perRecordSaveBlock(record.recordID, record, nil);
+            }
+            if (strongSelf.perRecordCompletionBlock) {
+                strongSelf.perRecordCompletionBlock(record, nil);
+            }
+            if (strongSelf.perRecordProgressBlock) {
+                strongSelf.perRecordProgressBlock(record, 1.0);
             }
         }
         NSError *overall = [strongSelf partialFailureWithItems:failures];
@@ -268,24 +314,9 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 
 - (void)main
 {
-    NSMutableDictionary *body = [NSMutableDictionary dictionary];
-    if (self.recordZonesToSave.count) {
-        NSMutableArray *zones = [NSMutableArray array];
-        for (CKRecordZone *zone in self.recordZonesToSave) {
-            [zones addObject:@{@"zoneID": RevenantCKZoneIDDocument(zone.zoneID),
-                               @"atomic": @((int)((zone.capabilities & CKRecordZoneCapabilityAtomic) ? 1 : 0)),
-                               @"rbac": @[]}];
-        }
-        body[@"zones"] = zones;
-    }
-    if (self.recordZoneIDsToDelete.count) {
-        NSMutableArray *ids = [NSMutableArray array];
-        for (CKRecordZoneID *zoneID in self.recordZoneIDsToDelete) {
-            [ids addObject:RevenantCKZoneIDDocument(zoneID)];
-        }
-        body[@"zoneIDs"] = ids;
-    }
-    if (!body.count) {
+    NSArray *saves = self.recordZonesToSave ?: @[];
+    NSArray *deletes = self.recordZoneIDsToDelete ?: @[];
+    if (!saves.count && !deletes.count) {
         NSError *error = RevenantCKEmptyRequestError(self.database);
         if (self.modifyRecordZonesCompletionBlock) {
             self.modifyRecordZonesCompletionBlock(error ? nil : @[], error ? nil : @[], error);
@@ -293,6 +324,16 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
         [self revenant_finish];
         return;
     }
+    NSError *requestError = nil;
+    NSDictionary *body = RevenantCKModifyZonesDocument(saves, deletes, &requestError);
+    if (!body) {
+        if (self.modifyRecordZonesCompletionBlock) {
+            self.modifyRecordZonesCompletionBlock(nil, nil, requestError);
+        }
+        [self revenant_finish];
+        return;
+    }
+    NSSet *deleting = [NSSet setWithArray:deletes];
     __unsafe_unretained CKModifyRecordZonesOperation *weakSelf = self;
     [self runMethod:@"POST" path:@"zones/modify" body:body completion:^(id answer, NSError *error) {
         CKModifyRecordZonesOperation *strongSelf = weakSelf;
@@ -309,24 +350,27 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
         NSMutableArray *saved = [NSMutableArray array];
         NSMutableArray *deleted = [NSMutableArray array];
         for (NSDictionary *document in answer[@"zones"]) {
-            CKRecordZone *zone = RevenantCKZoneWithDocument(document);
-            NSDictionary *serverError = [document[@"serverError"] isKindOfClass:[NSDictionary class]]
-                ? document[@"serverError"] : nil;
-            if (serverError) {
-                failures[document[@"zoneID"][@"zoneName"] ?: @"?"] = RevenantCKErrorFromPayload(serverError, nil);
+            CKRecordZoneID *zoneID = RevenantCKZoneIDFromDocument(document[@"zoneID"]);
+            NSError *itemError = RevenantCKItemError(document);
+            if (itemError) {
+                if (zoneID) {
+                    failures[zoneID] = itemError;
+                }
                 continue;
             }
+            if (zoneID && [deleting containsObject:zoneID]) {
+                [deleted addObject:zoneID];
+                if (strongSelf.perRecordZoneDeleteBlock) {
+                    strongSelf.perRecordZoneDeleteBlock(zoneID, nil);
+                }
+                continue;
+            }
+            CKRecordZone *zone = RevenantCKZoneWithDocument(document);
             if (zone) {
                 [saved addObject:zone];
                 if (strongSelf.perRecordZoneSaveBlock) {
                     strongSelf.perRecordZoneSaveBlock(zone.zoneID, zone, nil);
                 }
-            }
-        }
-        for (CKRecordZoneID *zoneID in strongSelf.recordZoneIDsToDelete) {
-            [deleted addObject:zoneID];
-            if (strongSelf.perRecordZoneDeleteBlock) {
-                strongSelf.perRecordZoneDeleteBlock(zoneID, nil);
             }
         }
         if (strongSelf.modifyRecordZonesCompletionBlock) {
@@ -369,35 +413,21 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 
 - (void)main
 {
-    NSMutableDictionary *body = [NSMutableDictionary dictionary];
-    if (self.subscriptionsToSave.count) {
-        NSMutableArray *subscriptions = [NSMutableArray array];
-        for (CKSubscription *subscription in self.subscriptionsToSave) {
-            NSDictionary *document = RevenantCKSubscriptionDocument(subscription);
-            if (!document) {
-                if (self.modifySubscriptionsCompletionBlock) {
-                    self.modifySubscriptionsCompletionBlock(nil, nil,
-                        RevenantCKError(CKErrorInvalidArguments,
-                                      @"This predicate has no form in a CloudKit query", nil));
-                }
-                [self revenant_finish];
-                return;
+    NSError *requestError = nil;
+    NSDictionary *body = RevenantCKModifySubscriptionsDocument(self.subscriptionsToSave ?: @[], self.subscriptionIDsToDelete ?: @[], &requestError);
+    if (!body) {
+        if (self.subscriptionsToSave.count == 0 && self.subscriptionIDsToDelete.count == 0) {
+            NSError *error = RevenantCKEmptyRequestError(self.database);
+            if (self.modifySubscriptionsCompletionBlock) {
+                self.modifySubscriptionsCompletionBlock(error ? nil : @[], error ? nil : @[], error);
             }
-            [subscriptions addObject:document];
-        }
-        body[@"subscriptions"] = subscriptions;
-    }
-    if (self.subscriptionIDsToDelete.count) {
-        body[@"subscriptionIDs"] = self.subscriptionIDsToDelete;
-    }
-    if (!body.count) {
-        NSError *error = RevenantCKEmptyRequestError(self.database);
-        if (self.modifySubscriptionsCompletionBlock) {
-            self.modifySubscriptionsCompletionBlock(error ? nil : @[], error ? nil : @[], error);
+        } else if (self.modifySubscriptionsCompletionBlock) {
+            self.modifySubscriptionsCompletionBlock(nil, nil, requestError);
         }
         [self revenant_finish];
         return;
     }
+    NSSet *deleting = [NSSet setWithArray:self.subscriptionIDsToDelete ?: @[]];
     __unsafe_unretained CKModifySubscriptionsOperation *weakSelf = self;
     [self runMethod:@"POST" path:@"subscriptions/modify" body:body completion:^(id answer, NSError *error) {
         CKModifySubscriptionsOperation *strongSelf = weakSelf;
@@ -413,13 +443,18 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
         NSMutableDictionary *failures = [NSMutableDictionary dictionary];
         NSMutableArray *saved = [NSMutableArray array];
         for (NSDictionary *document in answer[@"subscriptions"]) {
-            NSDictionary *serverError = [document[@"serverError"] isKindOfClass:[NSDictionary class]]
-                ? document[@"serverError"] : nil;
-            CKSubscription *subscription = RevenantCKSubscriptionWithDocument(document);
-            if (serverError) {
-                failures[document[@"subscriptionID"] ?: @"?"] = RevenantCKErrorFromPayload(serverError, nil);
+            NSString *identifier = [document[@"subscriptionID"] isKindOfClass:[NSString class]] ? document[@"subscriptionID"] : nil;
+            NSError *itemError = RevenantCKItemError(document);
+            if (itemError) {
+                if (identifier) {
+                    failures[identifier] = itemError;
+                }
                 continue;
             }
+            if (identifier && [deleting containsObject:identifier]) {
+                continue;
+            }
+            CKSubscription *subscription = RevenantCKSubscriptionWithDocument(document);
             if (subscription) {
                 [saved addObject:subscription];
                 if (strongSelf.perSubscriptionSaveBlock) {
@@ -427,14 +462,18 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
                 }
             }
         }
+        NSMutableArray *deleted = [NSMutableArray array];
         for (CKSubscriptionID identifier in strongSelf.subscriptionIDsToDelete) {
+            NSError *itemError = failures[identifier];
+            if (!itemError) {
+                [deleted addObject:identifier];
+            }
             if (strongSelf.perSubscriptionDeleteBlock) {
-                strongSelf.perSubscriptionDeleteBlock(identifier, nil);
+                strongSelf.perSubscriptionDeleteBlock(identifier, itemError);
             }
         }
         if (strongSelf.modifySubscriptionsCompletionBlock) {
-            strongSelf.modifySubscriptionsCompletionBlock(saved, strongSelf.subscriptionIDsToDelete,
-                                                          [strongSelf partialFailureWithItems:failures]);
+            strongSelf.modifySubscriptionsCompletionBlock(saved, deleted, [strongSelf partialFailureWithItems:failures]);
         }
     }];
 }
@@ -489,52 +528,70 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
         }
         ids = @[current];
     }
-    NSMutableDictionary *body = [NSMutableDictionary dictionary];
-    body[@"recordIDs"] = [ids valueForKey:@"description"] ? ids : ids;
-    NSMutableArray *documents = [NSMutableArray array];
+    NSMutableArray<CKRecordZoneID *> *zones = [NSMutableArray array];
+    NSMutableDictionary *groups = [NSMutableDictionary dictionary];
     for (CKRecordID *recordID in ids) {
-        [documents addObject:RevenantCKRecordIDDocument(recordID)];
+        NSMutableArray *group = groups[recordID.zoneID];
+        if (!group) {
+            group = [NSMutableArray array];
+            groups[recordID.zoneID] = group;
+            [zones addObject:recordID.zoneID];
+        }
+        [group addObject:recordID];
     }
-    body[@"recordIDs"] = documents;
-    if (self.desiredKeys) {
-        body[@"desiredKeys"] = self.desiredKeys;
+    NSMutableArray *requests = [NSMutableArray array];
+    for (CKRecordZoneID *zoneID in zones) {
+        NSError *requestError = nil;
+        NSDictionary *body = RevenantCKLookupRecordsDocument(groups[zoneID], self.desiredKeys, &requestError);
+        [requests addObject:@{@"method": @"POST", @"path": @"records/lookup", @"body": body ?: @{}}];
     }
+    NSSet *desired = self.desiredKeys ? [NSSet setWithArray:self.desiredKeys] : nil;
     __unsafe_unretained CKFetchRecordsOperation *weakSelf = self;
-    [self runMethod:@"POST" path:@"records/lookup" body:body completion:^(id answer, NSError *error) {
+    [self revenant_sendAll:requests completion:^(NSArray *answers, NSArray *errors) {
         CKFetchRecordsOperation *strongSelf = weakSelf;
         if (!strongSelf) {
             return;
         }
-        if (error) {
-            if (strongSelf.fetchRecordsCompletionBlock) {
-                strongSelf.fetchRecordsCompletionBlock(nil, error);
-            }
-            return;
-        }
-        NSSet *desired = strongSelf.desiredKeys ? [NSSet setWithArray:strongSelf.desiredKeys] : nil;
         NSMutableDictionary *found = [NSMutableDictionary dictionary];
-        for (NSDictionary *document in answer[@"records"]) {
-            CKRecord *record = RevenantCKRecordFromResult(document, desired);
-            if (record) {
-                found[record.recordID] = record;
-            }
-        }
         NSMutableDictionary *failures = [NSMutableDictionary dictionary];
-        for (CKRecordID *recordID in ids) {
-            CKRecord *record = found[recordID];
-            if (record) {
-                if (strongSelf.perRecordProgressBlock) {
-                    strongSelf.perRecordProgressBlock(recordID, 1.0);
+        for (NSUInteger index = 0; index < zones.count; index++) {
+            CKRecordZoneID *zoneID = zones[index];
+            NSError *groupError = [errors[index] isKindOfClass:[NSError class]] ? errors[index] : nil;
+            NSMutableDictionary *itemErrors = [NSMutableDictionary dictionary];
+            if (!groupError) {
+                for (NSDictionary *document in [answers[index] isKindOfClass:[NSDictionary class]] ? answers[index][@"records"] : nil) {
+                    NSDictionary *placed = RevenantCKAnswerInZone(document, zoneID);
+                    CKRecordID *recordID = RevenantCKRecordIDFromDocument(placed);
+                    NSError *itemError = RevenantCKItemError(document);
+                    if (itemError) {
+                        if (recordID) {
+                            itemErrors[recordID] = itemError;
+                        }
+                        continue;
+                    }
+                    CKRecord *record = RevenantCKRecordFromResult(placed, desired);
+                    if (record) {
+                        found[record.recordID] = record;
+                    }
                 }
-                if (strongSelf.perRecordCompletionBlock) {
-                    strongSelf.perRecordCompletionBlock(record, record.recordID, nil);
-                }
-                continue;
             }
-            NSError *missing = RevenantCKError(CKErrorUnknownItem, @"The record does not exist", nil);
-            failures[recordID.recordName] = missing;
-            if (strongSelf.perRecordCompletionBlock) {
-                strongSelf.perRecordCompletionBlock(nil, recordID, missing);
+            for (CKRecordID *recordID in groups[zoneID]) {
+                CKRecord *record = found[recordID];
+                if (record) {
+                    if (strongSelf.perRecordProgressBlock) {
+                        strongSelf.perRecordProgressBlock(recordID, 1.0);
+                    }
+                    if (strongSelf.perRecordCompletionBlock) {
+                        strongSelf.perRecordCompletionBlock(record, recordID, nil);
+                    }
+                    continue;
+                }
+                NSError *missing = groupError ?: itemErrors[recordID]
+                    ?: RevenantCKError(CKErrorUnknownItem, @"The record does not exist", nil);
+                failures[recordID] = missing;
+                if (strongSelf.perRecordCompletionBlock) {
+                    strongSelf.perRecordCompletionBlock(nil, recordID, missing);
+                }
             }
         }
         if (strongSelf.fetchRecordsCompletionBlock) {
@@ -580,16 +637,16 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 - (void)main
 {
     BOOL all = self.recordZoneIDs.count == 0;
-    NSMutableDictionary *body = [NSMutableDictionary dictionary];
+    NSDictionary *body = nil;
     if (!all) {
         NSMutableArray *documents = [NSMutableArray array];
         for (CKRecordZoneID *zoneID in self.recordZoneIDs) {
             [documents addObject:RevenantCKZoneIDDocument(zoneID)];
         }
-        body[@"zoneIDs"] = documents;
+        body = @{@"zoneIDs": documents};
     }
     __unsafe_unretained CKFetchRecordZonesOperation *weakSelf = self;
-    [self runMethod:@"POST" path:all ? @"zones/list" : @"zones/lookup" body:body
+    [self runMethod:all ? @"GET" : @"POST" path:all ? @"zones/list" : @"zones/lookup" body:body
         completion:^(id answer, NSError *error) {
         CKFetchRecordZonesOperation *strongSelf = weakSelf;
         if (!strongSelf) {
@@ -602,7 +659,16 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
             return;
         }
         NSMutableDictionary *zones = [NSMutableDictionary dictionary];
+        NSMutableDictionary *failures = [NSMutableDictionary dictionary];
         for (NSDictionary *document in answer[@"zones"]) {
+            NSError *itemError = RevenantCKItemError(document);
+            if (itemError) {
+                CKRecordZoneID *zoneID = RevenantCKZoneIDFromDocument(document[@"zoneID"]);
+                if (zoneID) {
+                    failures[zoneID] = itemError;
+                }
+                continue;
+            }
             CKRecordZone *zone = RevenantCKZoneWithDocument(document);
             if (zone) {
                 zones[zone.zoneID] = zone;
@@ -612,7 +678,7 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
             }
         }
         if (strongSelf.fetchRecordZonesCompletionBlock) {
-            strongSelf.fetchRecordZonesCompletionBlock(zones, nil);
+            strongSelf.fetchRecordZonesCompletionBlock(zones, [strongSelf partialFailureWithItems:failures]);
         }
     }];
 }
@@ -654,12 +720,16 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 - (void)main
 {
     BOOL all = self.subscriptionIDs.count == 0;
-    NSMutableDictionary *body = [NSMutableDictionary dictionary];
+    NSDictionary *body = nil;
     if (!all) {
-        body[@"subscriptionIDs"] = self.subscriptionIDs;
+        NSMutableArray *documents = [NSMutableArray array];
+        for (CKSubscriptionID identifier in self.subscriptionIDs) {
+            [documents addObject:@{@"subscriptionID": identifier}];
+        }
+        body = @{@"subscriptions": documents};
     }
     __unsafe_unretained CKFetchSubscriptionsOperation *weakSelf = self;
-    [self runMethod:@"POST" path:all ? @"subscriptions/list" : @"subscriptions/lookup" body:body
+    [self runMethod:all ? @"GET" : @"POST" path:all ? @"subscriptions/list" : @"subscriptions/lookup" body:body
         completion:^(id answer, NSError *error) {
         CKFetchSubscriptionsOperation *strongSelf = weakSelf;
         if (!strongSelf) {
@@ -672,7 +742,16 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
             return;
         }
         NSMutableDictionary *subscriptions = [NSMutableDictionary dictionary];
+        NSMutableDictionary *failures = [NSMutableDictionary dictionary];
         for (NSDictionary *document in answer[@"subscriptions"]) {
+            NSError *itemError = RevenantCKItemError(document);
+            if (itemError) {
+                NSString *identifier = [document[@"subscriptionID"] isKindOfClass:[NSString class]] ? document[@"subscriptionID"] : nil;
+                if (identifier) {
+                    failures[identifier] = itemError;
+                }
+                continue;
+            }
             CKSubscription *subscription = RevenantCKSubscriptionWithDocument(document);
             if (subscription) {
                 subscriptions[subscription.subscriptionID] = subscription;
@@ -682,7 +761,7 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
             }
         }
         if (strongSelf.fetchSubscriptionCompletionBlock) {
-            strongSelf.fetchSubscriptionCompletionBlock(subscriptions, nil);
+            strongSelf.fetchSubscriptionCompletionBlock(subscriptions, [strongSelf partialFailureWithItems:failures]);
         }
     }];
 }
@@ -736,11 +815,12 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
         [self revenant_finish];
         return;
     }
-    NSError *refused = nil;
-    NSDictionary *document = nil;
+    NSDictionary *body = nil;
+    NSString *continuationMarker = nil;
     if (query) {
-        document = RevenantCKQueryDocument(query, self.zoneID.zoneName, self.desiredKeys, self.resultsLimit, &refused);
-        if (!document) {
+        NSError *refused = nil;
+        body = RevenantCKQueryDocument(query, self.zoneID.zoneName, self.desiredKeys, self.resultsLimit, &refused);
+        if (!body) {
             if (self.queryCompletionBlock) {
                 self.queryCompletionBlock(nil, refused);
             }
@@ -748,22 +828,23 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
             return;
         }
     } else {
-        NSMutableDictionary *continuing = [NSMutableDictionary dictionary];
-        continuing[@"zoneID"] = RevenantCKZoneIDDocument(self.zoneID);
-        if (self.desiredKeys) {
-            continuing[@"desiredKeys"] = self.desiredKeys;
+        body = RevenantCKQueryCursorBody(cursor, &continuationMarker);
+        if (!body) {
+            if (self.queryCompletionBlock) {
+                self.queryCompletionBlock(nil, RevenantCKError(CKErrorInvalidArguments, @"The cursor is not one this backport made", nil));
+            }
+            [self revenant_finish];
+            return;
         }
-        if (self.resultsLimit) {
-            continuing[@"resultsLimit"] = @(self.resultsLimit);
-        }
-        document = continuing;
     }
-    if (cursor && [document isKindOfClass:[NSMutableDictionary class]]) {
-        [(NSMutableDictionary *)document setObject:[RevenantCKTokenFromCursor(cursor) base64EncodedStringWithOptions:0]
-                                          forKey:@"continuationMarker"];
+    NSMutableDictionary *request = [body mutableCopy];
+    if (continuationMarker.length) {
+        request[@"continuationMarker"] = continuationMarker;
     }
+    CKRecordZoneID *zone = RevenantCKZoneIDFromDocument(body[@"zoneID"]);
+    NSSet *desired = self.desiredKeys ? [NSSet setWithArray:self.desiredKeys] : nil;
     __unsafe_unretained CKQueryOperation *weakSelf = self;
-    [self runMethod:@"POST" path:@"records/query" body:document completion:^(id answer, NSError *error) {
+    [self runMethod:@"POST" path:@"records/query" body:request completion:^(id answer, NSError *error) {
         CKQueryOperation *strongSelf = weakSelf;
         if (!strongSelf) {
             return;
@@ -774,43 +855,35 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
             }
             return;
         }
-        NSSet *desired = strongSelf.desiredKeys ? [NSSet setWithArray:strongSelf.desiredKeys] : nil;
         NSMutableDictionary *failures = [NSMutableDictionary dictionary];
         for (NSDictionary *document in answer[@"records"]) {
-            NSDictionary *serverError = [document[@"serverError"] isKindOfClass:[NSDictionary class]]
-                ? document[@"serverError"] : nil;
-            CKRecord *record = RevenantCKRecordFromResult(document, desired);
-            CKRecordID *recordID = RevenantCKRecordIDFromDocument(document);
-            if (serverError) {
-                NSError *itemError = RevenantCKErrorFromPayload(serverError, nil);
+            NSDictionary *placed = RevenantCKAnswerInZone(document, zone);
+            CKRecordID *recordID = RevenantCKRecordIDFromDocument(placed);
+            NSError *itemError = RevenantCKItemError(document);
+            if (itemError) {
                 if (recordID) {
-                    failures[recordID.recordName] = itemError;
-                }
-                if (strongSelf.recordMatchedBlock && recordID) {
-                    strongSelf.recordMatchedBlock(recordID, record, itemError);
-                }
-                if (strongSelf.recordFetchedBlock && record) {
-                    strongSelf.recordFetchedBlock(record);
+                    failures[recordID] = itemError;
+                    if (strongSelf.recordMatchedBlock) {
+                        strongSelf.recordMatchedBlock(recordID, nil, itemError);
+                    }
                 }
                 continue;
             }
+            CKRecord *record = RevenantCKRecordFromResult(placed, desired);
             if (!record) {
                 continue;
             }
-            if (strongSelf.recordMatchedBlock && recordID) {
-                strongSelf.recordMatchedBlock(recordID, record, nil);
+            if (strongSelf.recordMatchedBlock) {
+                strongSelf.recordMatchedBlock(record.recordID, record, nil);
             }
             if (strongSelf.recordFetchedBlock) {
                 strongSelf.recordFetchedBlock(record);
             }
         }
-        NSString *marker = [answer[@"continuationMarker"] isKindOfClass:[NSString class]]
-            ? answer[@"continuationMarker"] : nil;
-        NSData *token = marker.length ? [[NSData alloc] initWithBase64EncodedString:marker
-                                                                              options:NSDataBase64DecodingIgnoreUnknownCharacters] : nil;
-        CKQueryCursor *next = RevenantCKCursorFromToken(token);
+        NSString *next = [answer[@"continuationMarker"] isKindOfClass:[NSString class]] ? answer[@"continuationMarker"] : nil;
+        CKQueryCursor *nextCursor = next.length ? [[CKQueryCursor alloc] initWithToken:RevenantCKQueryCursorToken(body, next)] : nil;
         if (strongSelf.queryCompletionBlock) {
-            strongSelf.queryCompletionBlock(next, [strongSelf partialFailureWithItems:failures]);
+            strongSelf.queryCompletionBlock(nextCursor, [strongSelf partialFailureWithItems:failures]);
         }
     }];
 }
@@ -868,56 +941,46 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
         [self revenant_finish];
         return;
     }
-    NSMutableDictionary *body = [NSMutableDictionary dictionary];
-    if (self.previousServerChangeToken) {
-        body[@"resultsLimit"] = @(self.resultsLimit ?: 0);
-        NSData *previous = RevenantCKSystemFieldsSnapshotToken(self.previousServerChangeToken);
-        if (previous.length) {
-            body[@"continuationMarker"] = [previous base64EncodedStringWithOptions:0];
-        }
+    NSString *syncToken = nil;
+    if (self.previousServerChangeToken.data.length) {
+        syncToken = [[NSString alloc] initWithData:self.previousServerChangeToken.data encoding:NSUTF8StringEncoding];
     }
-    if (self.desiredKeys) {
-        body[@"desiredKeys"] = self.desiredKeys;
-    }
+    NSDictionary *body = RevenantCKFetchChangesDocument(self.recordZoneID, syncToken, self.resultsLimit, self.desiredKeys);
+    NSSet *desired = self.desiredKeys ? [NSSet setWithArray:self.desiredKeys] : nil;
     __unsafe_unretained CKFetchRecordChangesOperation *weakSelf = self;
-    [self runMethod:@"POST"
-               path:[NSString stringWithFormat:@"%@/changes", RevenantCKZonePath(self.recordZoneID)]
-               body:body
-        completion:^(id answer, NSError *error) {
+    [self runMethod:@"POST" path:@"changes/zone" body:body completion:^(id answer, NSError *error) {
         CKFetchRecordChangesOperation *strongSelf = weakSelf;
         if (!strongSelf) {
             return;
         }
-        if (error) {
+        NSDictionary *zone = [answer[@"zones"] isKindOfClass:[NSArray class]] ? [answer[@"zones"] firstObject] : nil;
+        NSError *zoneError = error ?: RevenantCKItemError(zone) ?: (zone ? nil : RevenantCKError(CKErrorInternalError, @"The changes answered no zone", nil));
+        if (zoneError) {
             if (strongSelf.fetchRecordChangesCompletionBlock) {
-                strongSelf.fetchRecordChangesCompletionBlock(nil, nil, error);
+                strongSelf.fetchRecordChangesCompletionBlock(nil, nil, zoneError);
             }
             return;
         }
-        NSSet *desired = strongSelf.desiredKeys ? [NSSet setWithArray:strongSelf.desiredKeys] : nil;
-        for (NSDictionary *document in answer[@"records"]) {
-            CKRecord *record = RevenantCKRecordFromResult(document, desired);
+        for (NSDictionary *document in zone[@"records"]) {
+            NSDictionary *placed = RevenantCKAnswerInZone(document, strongSelf.recordZoneID);
+            CKRecordID *recordID = RevenantCKRecordIDFromDocument(placed);
+            if ([document[@"deleted"] boolValue]) {
+                if (recordID && strongSelf.recordWithIDWasDeletedBlock) {
+                    strongSelf.recordWithIDWasDeletedBlock(recordID);
+                }
+                continue;
+            }
+            CKRecord *record = RevenantCKRecordFromResult(placed, desired);
             if (record && strongSelf.recordChangedBlock) {
                 strongSelf.recordChangedBlock(record);
             }
         }
-        for (NSDictionary *document in answer[@"deletedRecordIDs"]) {
-            CKRecordID *recordID = RevenantCKRecordIDFromDocument(document);
-            if (recordID && strongSelf.recordWithIDWasDeletedBlock) {
-                strongSelf.recordWithIDWasDeletedBlock(recordID);
-            }
-        }
-        NSString *marker = [answer[@"continuationMarker"] isKindOfClass:[NSString class]]
-            ? answer[@"continuationMarker"] : nil;
-        NSData *token = marker.length ? [[NSData alloc] initWithBase64EncodedString:marker
-                                                                              options:NSDataBase64DecodingIgnoreUnknownCharacters] : nil;
-        [strongSelf takeMoreComing:[answer[@"moreComing"] boolValue]];
+        NSString *next = [zone[@"syncToken"] isKindOfClass:[NSString class]] ? zone[@"syncToken"] : nil;
+        CKServerChangeToken *token = next.length ? RevenantCKServerTokenFromData([next dataUsingEncoding:NSUTF8StringEncoding]) : nil;
+        [strongSelf takeMoreComing:[zone[@"moreComing"] boolValue]];
         if (strongSelf.fetchRecordChangesCompletionBlock) {
-            strongSelf.fetchRecordChangesCompletionBlock(token ? RevenantCKServerTokenFromData(token) : nil,
-                                                          answer[@"clientChangeToken"],
-                                                          nil);
+            strongSelf.fetchRecordChangesCompletionBlock(token, nil, nil);
         }
-        
     }];
 }
 

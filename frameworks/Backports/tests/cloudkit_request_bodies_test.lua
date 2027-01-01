@@ -29,7 +29,7 @@ function main()
     end
     local checks, failures = text:match("REQUEST%-BODIES checks=(%d+) failures=(%d+)")
     assert(checks, "the request-body run printed no summary")
-    assert(tonumber(checks) >= 37, string.format("the request-body run made %s checks, fewer than declared", checks))
+    assert(tonumber(checks) >= 80, string.format("the request-body run made %s checks, fewer than declared", checks))
     assert(tonumber(failures) == 0 and #failed == 0, string.format("%d request-body checks fail:\n%s", #failed, table.concat(failed, "\n")))
     print(string.format("CloudKit request bodies: %s checks pass", checks))
 end

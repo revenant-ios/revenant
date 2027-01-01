@@ -94,9 +94,14 @@
         });
         return;
     }
-    NSString *root = database ? [self databaseRootForContainer:identifier database:database environment:environment]
-                              : [NSString stringWithFormat:@"%@/%@", containerEnvironmentRoot(identifier, environment), path];
-    NSURL *url = [NSURL URLWithString:[RevenantCKHost stringByAppendingFormat:@"/%@", root]];
+    if (!database) {
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            completion(nil, RevenantCKError(CKErrorInvalidArguments, @"The request names no database", nil));
+        });
+        return;
+    }
+    NSString *requestPath = RevenantCKRequestPath(identifier, environment, RevenantCKDatabaseScopeName(database), path);
+    NSURL *url = [NSURL URLWithString:[RevenantCKHost stringByAppendingFormat:@"/%@", requestPath]];
     if (!url) {
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             completion(nil, RevenantCKError(CKErrorInvalidArguments, @"The path is not a URL", nil));
@@ -122,17 +127,16 @@
     [self send:request completion:completion];
 }
 
-static NSString *containerEnvironmentRoot(NSString *identifier, NSString *environment)
-{
-    return [NSString stringWithFormat:@"database/1/%@/%@", identifier, environment];
-}
-
-- (NSString *)databaseRootForContainer:(NSString *)identifier database:(CKDatabase *)database environment:(NSString *)environment
+NSString *RevenantCKDatabaseScopeName(CKDatabase *database)
 {
     CKDatabaseScope scope = database.databaseScope;
-    NSString *root = (scope == CKDatabaseScopePublic) ? @"public"
-                     : (scope == CKDatabaseScopeShared) ? @"shared" : @"private";
-    return [NSString stringWithFormat:@"%@/%@", containerEnvironmentRoot(identifier, environment), root];
+    return (scope == CKDatabaseScopePublic) ? @"public"
+           : (scope == CKDatabaseScopeShared) ? @"shared" : @"private";
+}
+
+NSString *RevenantCKRequestPath(NSString *containerIdentifier, NSString *environment, NSString *scope, NSString *path)
+{
+    return [NSString stringWithFormat:@"database/1/%@/%@/%@/%@", containerIdentifier, environment, scope, path];
 }
 
 - (void)send:(NSURLRequest *)request completion:(RevenantCKCompletion)completion

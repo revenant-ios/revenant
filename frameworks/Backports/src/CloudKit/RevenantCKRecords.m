@@ -2,16 +2,22 @@
 #import "RevenantCKConstants.h"
 #import "RevenantCKRecordPrivate.h"
 
+static CKRecordID *RevenantCKUserRecordIDFromName(id name)
+{
+    if (![name isKindOfClass:[NSString class]]) {
+        return nil;
+    }
+    CKRecordZoneID *zoneID = [[CKRecordZoneID alloc] initWithZoneName:CKRecordZoneDefaultName ownerName:CKOwnerDefaultName];
+    return [[CKRecordID alloc] initWithRecordName:name zoneID:zoneID];
+}
+
 CKRecord *RevenantCKRecordFromResult(NSDictionary *result, NSSet *desiredKeys)
 {
     if (![result isKindOfClass:[NSDictionary class]]) {
         return nil;
     }
     NSString *recordType = [result[@"recordType"] isKindOfClass:[NSString class]] ? result[@"recordType"] : nil;
-    CKRecordID *recordID = RevenantCKRecordIDFromDocument(result[@"recordID"]);
-    if (!recordID) {
-        recordID = RevenantCKRecordIDFromDocument(result);
-    }
+    CKRecordID *recordID = RevenantCKRecordIDFromDocument(result);
     if (!recordType && !recordID) {
         return nil;
     }
@@ -28,10 +34,12 @@ CKRecord *RevenantCKRecordFromResult(NSDictionary *result, NSSet *desiredKeys)
 
     if ([record respondsToSelector:@selector(setRecordChangeTag:)]) {
         record.recordChangeTag = [result[@"recordChangeTag"] isKindOfClass:[NSString class]] ? result[@"recordChangeTag"] : nil;
-        record.creatorUserRecordID = RevenantCKRecordIDFromDocument(result[@"creatorUserRecordID"]);
-        record.creationDate = RevenantCKDateFromJSON(result[@"creationDate"]);
-        record.lastModifiedUserRecordID = RevenantCKRecordIDFromDocument(result[@"lastModifiedUserRecordID"]);
-        record.modificationDate = RevenantCKDateFromJSON(result[@"modificationDate"]);
+        NSDictionary *created = [result[@"created"] isKindOfClass:[NSDictionary class]] ? result[@"created"] : nil;
+        NSDictionary *modified = [result[@"modified"] isKindOfClass:[NSDictionary class]] ? result[@"modified"] : nil;
+        record.creationDate = RevenantCKDateFromJSON(created[@"timestamp"]);
+        record.creatorUserRecordID = RevenantCKUserRecordIDFromName(created[@"userRecordName"]);
+        record.modificationDate = RevenantCKDateFromJSON(modified[@"timestamp"]);
+        record.lastModifiedUserRecordID = RevenantCKUserRecordIDFromName(modified[@"userRecordName"]);
     }
     return record;
 }

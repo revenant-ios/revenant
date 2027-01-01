@@ -42,9 +42,6 @@ typedef void (^RevenantCKCompletion)(id _Nullable body, NSError *_Nullable error
                     body:(nullable NSDictionary *)body
               completion:(RevenantCKCompletion)completion;
 - (NSString *)environmentForContainer:(CKContainer *)container;
-- (NSString *)databaseRootForContainer:(NSString *)containerIdentifier
-                              database:(CKDatabase *)database
-                           environment:(NSString *)environment;
 - (void)setContainer:(CKContainer *)container forDatabase:(CKDatabase *)database environment:(NSString *)environment;
 - (NSMapTable *)containerForDatabase;
 - (NSMapTable *)environmentForDatabase;
@@ -52,9 +49,15 @@ typedef void (^RevenantCKCompletion)(id _Nullable body, NSError *_Nullable error
 @property (nonatomic, strong, nullable) NSMapTable *environments;
 @end
 
-extern NSDictionary *RevenantCKSubscriptionDocument(CKSubscription *subscription);
+extern NSDictionary *_Nullable RevenantCKSubscriptionDocument(CKSubscription *subscription, NSError **error);
 extern CKRecordZone *_Nullable RevenantCKZoneWithDocument(NSDictionary *document);
 extern CKSubscription *_Nullable RevenantCKSubscriptionWithDocument(NSDictionary *document);
+extern NSDictionary *_Nullable RevenantCKModifyZonesDocument(NSArray<CKRecordZone *> *saves, NSArray<CKRecordZoneID *> *deletes, NSError **error);
+extern NSDictionary *_Nullable RevenantCKModifySubscriptionsDocument(NSArray<CKSubscription *> *saves, NSArray<CKSubscriptionID> *deletes, NSError **error);
+extern NSDictionary *_Nullable RevenantCKLookupRecordsDocument(NSArray<CKRecordID *> *recordIDs, NSArray *_Nullable desiredKeys, NSError **error);
+extern NSDictionary *RevenantCKFetchChangesDocument(CKRecordZoneID *zoneID, NSString *_Nullable syncToken, NSUInteger resultsLimit, NSArray *_Nullable desiredKeys);
+extern NSError *_Nullable RevenantCKItemError(NSDictionary *_Nullable document);
+extern NSDictionary *RevenantCKAnswerInZone(NSDictionary *document, CKRecordZoneID *_Nullable zoneID);
 extern NSDictionary *RevenantCKFieldsSnapshot(CKRecord *record);
 extern NSDictionary *_Nullable RevenantCKModifyRecordsDocument(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
                                                                CKRecordSavePolicy policy, BOOL atomic, NSError **error);
@@ -87,6 +90,11 @@ extern CKShareMetadata *_Nullable RevenantCKShareMetadataWithDocument(NSDictiona
 - (nullable NSError *)partialFailureWithItems:(NSDictionary *)items;
 - (void)runMethod:(NSString *)method path:(NSString *)path body:(nullable NSDictionary *)body
       completion:(void (^)(id _Nullable body, NSError *_Nullable error))completion;
+- (nullable CKDatabase *)revenant_requestDatabase;
+- (void)revenant_send:(NSString *)method path:(NSString *)path body:(nullable NSDictionary *)body
+           completion:(void (^)(id _Nullable answer, NSError *_Nullable error))completion;
+- (void)revenant_sendAll:(NSArray<NSDictionary *> *)requests
+              completion:(void (^)(NSArray *answers, NSArray *errors))completion;
 @end
 
 extern CKUserIdentity *_Nullable RevenantCKUserIdentityWithDocument(NSDictionary *document);
@@ -95,7 +103,8 @@ extern CKShareParticipant *_Nullable RevenantCKShareParticipantWithDocument(NSDi
 extern CKShareMetadata *_Nullable RevenantCKShareMetadataWithDocument(NSDictionary *document, CKContainer *_Nullable container);
 
 extern NSString *RevenantCKDatabaseRoot(CKDatabase *database);
-extern NSString *RevenantCKZonePath(CKRecordZoneID *zoneID);
+extern NSString *RevenantCKDatabaseScopeName(CKDatabase *database);
+extern NSString *RevenantCKRequestPath(NSString *containerIdentifier, NSString *environment, NSString *scope, NSString *path);
 extern NSDictionary *RevenantCKRecordIDDocument(CKRecordID *recordID);
 extern CKRecordZoneID *_Nullable RevenantCKZoneIDFromDocument(NSDictionary *_Nullable json);
 extern NSDictionary *RevenantCKZoneIDDocument(CKRecordZoneID *zoneID);
@@ -104,8 +113,8 @@ extern CKRecordID *_Nullable RevenantCKRecordIDFromDocument(NSDictionary *_Nulla
 extern NSDictionary *_Nullable RevenantCKQueryDocument(CKQuery *query, NSString *_Nullable zoneID,
                                                       NSArray *_Nullable desiredKeys, NSUInteger resultsLimit,
                                                       NSError **error);
-extern CKQueryCursor *_Nullable RevenantCKCursorFromToken(NSData *token);
-extern NSData *_Nullable RevenantCKTokenFromCursor(CKQueryCursor *_Nullable cursor);
+extern NSData *RevenantCKQueryCursorToken(NSDictionary *body, NSString *_Nullable continuationMarker);
+extern NSDictionary *_Nullable RevenantCKQueryCursorBody(CKQueryCursor *cursor, NSString *_Nullable *_Nullable continuationMarker);
 extern NSArray<CKRecord *> *RevenantCKRecordsFromResults(NSArray *results, NSSet *_Nullable desiredKeys);
 extern CKRecord *_Nullable RevenantCKRecordFromResult(NSDictionary *result, NSSet *_Nullable desiredKeys);
 

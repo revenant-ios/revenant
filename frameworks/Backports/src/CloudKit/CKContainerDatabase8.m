@@ -186,29 +186,38 @@
      completion:(void (^)(id body, NSError *error))completion
 {
     RevenantCKTransport *transport = [RevenantCKTransport shared];
-    NSString *root = [transport databaseRootForContainer:self.ck_container.containerIdentifier
-                                                database:self
-                                             environment:[transport environmentForContainer:self.ck_container]];
-    [[RevenantCKTransport shared] performContainer:self.ck_container
-                                        database:self
-                                     environment:[transport environmentForContainer:self.ck_container]
-                                          method:method
-                                            path:[NSString stringWithFormat:@"%@/%@", root, path]
-                                            body:body
-                                      completion:completion];
+    [transport performContainer:self.ck_container
+                       database:self
+                    environment:[transport environmentForContainer:self.ck_container]
+                         method:method
+                           path:path
+                           body:body
+                     completion:completion];
 }
 
 - (void)fetchRecordWithID:(CKRecordID *)recordID
        completionHandler:(void (^)(CKRecord *record, NSError *error))completionHandler
 {
-    [self perform:@"POST" path:@"records/lookup" body:@{@"recordIDs": @[RevenantCKRecordIDDocument(recordID)]}
+    NSError *requestError = nil;
+    NSDictionary *request = RevenantCKLookupRecordsDocument(@[recordID], nil, &requestError);
+    if (!request) {
+        completionHandler(nil, requestError);
+        return;
+    }
+    [self perform:@"POST" path:@"records/lookup" body:request
        completion:^(id body, NSError *error) {
         if (error) {
             completionHandler(nil, error);
             return;
         }
         NSArray *records = [body[@"records"] isKindOfClass:[NSArray class]] ? body[@"records"] : nil;
-        CKRecord *record = records.count ? RevenantCKRecordFromResult(records[0], nil) : nil;
+        NSDictionary *document = RevenantCKAnswerInZone(records.firstObject, recordID.zoneID);
+        NSError *itemError = RevenantCKItemError(document);
+        if (itemError) {
+            completionHandler(nil, itemError);
+            return;
+        }
+        CKRecord *record = RevenantCKRecordFromResult(document, nil);
         completionHandler(record, record ? nil : RevenantCKError(CKErrorUnknownItem, @"The record does not exist", nil));
     }];
 }
@@ -230,7 +239,13 @@
             return;
         }
         NSArray *records = [body[@"records"] isKindOfClass:[NSArray class]] ? body[@"records"] : nil;
-        CKRecord *saved = records.count ? RevenantCKRecordFromResult(records[0], nil) : nil;
+        NSDictionary *document = RevenantCKAnswerInZone(records.firstObject, record.recordID.zoneID);
+        NSError *itemError = RevenantCKItemError(document);
+        if (itemError) {
+            completionHandler(nil, itemError);
+            return;
+        }
+        CKRecord *saved = RevenantCKRecordFromResult(document, nil);
         completionHandler(saved, saved ? nil : RevenantCKError(CKErrorInternalError, @"The save answered nothing", nil));
     }];
 }
@@ -252,21 +267,21 @@
             return;
         }
         NSArray *records = [body[@"records"] isKindOfClass:[NSArray class]] ? body[@"records"] : nil;
-        completionHandler(recordID, nil);
-        (void)records;
+        NSError *itemError = RevenantCKItemError(records.firstObject);
+        completionHandler(itemError ? nil : recordID, itemError);
     }];
 }
 
 - (void)fetchAllRecordZonesWithCompletionHandler:(void (^)(NSArray<CKRecordZone *> *zones, NSError *error))completionHandler
 {
-    [self perform:@"POST" path:@"zones/list" body:nil completion:^(id body, NSError *error) {
+    [self perform:@"GET" path:@"zones/list" body:nil completion:^(id body, NSError *error) {
         if (error) {
             completionHandler(nil, error);
             return;
         }
         NSMutableArray *zones = [NSMutableArray array];
         for (NSDictionary *document in body[@"zones"]) {
-            CKRecordZone *zone = RevenantCKZoneWithDocument(document);
+            CKRecordZone *zone = RevenantCKItemError(document) ? nil : RevenantCKZoneWithDocument(document);
             if (zone) {
                 [zones addObject:zone];
             }
@@ -293,14 +308,24 @@
 - (void)saveRecordZone:(CKRecordZone *)zone
      completionHandler:(void (^)(CKRecordZone *zone, NSError *error))completionHandler
 {
-    [self perform:@"POST" path:@"zones/modify"
-            body:@{@"zones": @[@{@"zoneID": RevenantCKZoneIDDocument(zone.zoneID), @"atomic": @((int)1)}]}
+    NSError *requestError = nil;
+    NSDictionary *request = RevenantCKModifyZonesDocument(@[zone], @[], &requestError);
+    if (!request) {
+        completionHandler(nil, requestError);
+        return;
+    }
+    [self perform:@"POST" path:@"zones/modify" body:request
        completion:^(id body, NSError *error) {
         if (error) {
             completionHandler(nil, error);
             return;
         }
         NSArray *zones = [body[@"zones"] isKindOfClass:[NSArray class]] ? body[@"zones"] : nil;
+        NSError *itemError = RevenantCKItemError(zones.firstObject);
+        if (itemError) {
+            completionHandler(nil, itemError);
+            return;
+        }
         completionHandler(zones.count ? RevenantCKZoneWithDocument(zones[0]) : zone, nil);
     }];
 }
@@ -308,7 +333,13 @@
 - (void)deleteRecordZoneWithID:(CKRecordZoneID *)zoneID
              completionHandler:(void (^)(CKRecordZoneID *zoneID, NSError *error))completionHandler
 {
-    [self perform:@"POST" path:@"zones/modify" body:@{@"zoneIDs": @[RevenantCKZoneIDDocument(zoneID)]}
+    NSError *requestError = nil;
+    NSDictionary *request = RevenantCKModifyZonesDocument(@[], @[zoneID], &requestError);
+    if (!request) {
+        completionHandler(nil, requestError);
+        return;
+    }
+    [self perform:@"POST" path:@"zones/modify" body:request
        completion:^(id body, NSError *error) {
         completionHandler(error ? nil : zoneID, error);
     }];
@@ -330,20 +361,35 @@
             completionHandler(nil, error);
             return;
         }
-        completionHandler(RevenantCKRecordsFromResults(body[@"records"], nil), nil);
+        NSMutableArray *results = [NSMutableArray array];
+        for (NSDictionary *answer in [body[@"records"] isKindOfClass:[NSArray class]] ? body[@"records"] : @[]) {
+            if (RevenantCKItemError(answer)) {
+                continue;
+            }
+            CKRecord *record = RevenantCKRecordFromResult(RevenantCKAnswerInZone(answer, zoneID), nil);
+            if (record) {
+                [results addObject:record];
+            }
+        }
+        completionHandler(results, nil);
     }];
 }
 
 - (void)fetchSubscriptionWithID:(CKSubscriptionID)subscriptionID
              completionHandler:(void (^)(CKSubscription *subscription, NSError *error))completionHandler
 {
-    [self perform:@"POST" path:@"subscriptions/lookup" body:@{@"subscriptionIDs": @[subscriptionID]}
+    [self perform:@"POST" path:@"subscriptions/lookup" body:@{@"subscriptions": @[@{@"subscriptionID": subscriptionID}]}
        completion:^(id body, NSError *error) {
         if (error) {
             completionHandler(nil, error);
             return;
         }
         NSArray *found = [body[@"subscriptions"] isKindOfClass:[NSArray class]] ? body[@"subscriptions"] : nil;
+        NSError *itemError = RevenantCKItemError(found.firstObject);
+        if (itemError) {
+            completionHandler(nil, itemError);
+            return;
+        }
         completionHandler(found.count ? RevenantCKSubscriptionWithDocument(found[0]) : nil,
                           found.count ? nil : RevenantCKError(CKErrorUnknownItem, @"The subscription does not exist", nil));
     }];
@@ -351,14 +397,14 @@
 
 - (void)fetchAllSubscriptionsWithCompletionHandler:(void (^)(NSArray<CKSubscription *> *subscriptions, NSError *error))completionHandler
 {
-    [self perform:@"POST" path:@"subscriptions/list" body:nil completion:^(id body, NSError *error) {
+    [self perform:@"GET" path:@"subscriptions/list" body:nil completion:^(id body, NSError *error) {
         if (error) {
             completionHandler(nil, error);
             return;
         }
         NSMutableArray *found = [NSMutableArray array];
         for (NSDictionary *document in body[@"subscriptions"]) {
-            CKSubscription *subscription = RevenantCKSubscriptionWithDocument(document);
+            CKSubscription *subscription = RevenantCKItemError(document) ? nil : RevenantCKSubscriptionWithDocument(document);
             if (subscription) {
                 [found addObject:subscription];
             }
@@ -370,21 +416,26 @@
 - (void)saveSubscription:(CKSubscription *)subscription
        completionHandler:(void (^)(CKSubscription *subscription, NSError *error))completionHandler
 {
-    NSDictionary *document = RevenantCKSubscriptionDocument(subscription);
-    if (!document) {
+    NSError *requestError = nil;
+    NSDictionary *request = RevenantCKModifySubscriptionsDocument(@[subscription], @[], &requestError);
+    if (!request) {
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            completionHandler(nil, RevenantCKError(CKErrorInvalidArguments,
-                                                  @"This predicate has no form in a CloudKit query", nil));
+            completionHandler(nil, requestError);
         });
         return;
     }
-    [self perform:@"POST" path:@"subscriptions/modify" body:@{@"subscriptions": @[document]}
+    [self perform:@"POST" path:@"subscriptions/modify" body:request
        completion:^(id body, NSError *error) {
         if (error) {
             completionHandler(nil, error);
             return;
         }
         NSArray *found = [body[@"subscriptions"] isKindOfClass:[NSArray class]] ? body[@"subscriptions"] : nil;
+        NSError *itemError = RevenantCKItemError(found.firstObject);
+        if (itemError) {
+            completionHandler(nil, itemError);
+            return;
+        }
         completionHandler(found.count ? RevenantCKSubscriptionWithDocument(found[0]) : subscription, nil);
     }];
 }
@@ -392,7 +443,13 @@
 - (void)deleteSubscriptionWithID:(CKSubscriptionID)subscriptionID
                completionHandler:(void (^)(CKSubscriptionID subscriptionID, NSError *error))completionHandler
 {
-    [self perform:@"POST" path:@"subscriptions/modify" body:@{@"subscriptionIDs": @[subscriptionID]}
+    NSError *requestError = nil;
+    NSDictionary *request = RevenantCKModifySubscriptionsDocument(@[], @[subscriptionID], &requestError);
+    if (!request) {
+        completionHandler(nil, requestError);
+        return;
+    }
+    [self perform:@"POST" path:@"subscriptions/modify" body:request
        completion:^(id body, NSError *error) {
         completionHandler(error ? nil : subscriptionID, error);
     }];

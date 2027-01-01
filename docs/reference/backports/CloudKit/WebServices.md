@@ -1,0 +1,115 @@
+# CloudKit Web Services requests
+
+The CloudKit backport sends the requests of the CloudKit Web Services Reference of Apple, at
+`https://api.apple-cloudkit.com/database/1/{container}/{environment}/{database}/{operation}`, and reads their answers. The
+document builders and the answer readers are in `frameworks/Backports/src/CloudKit/RevenantCKDocuments.m`,
+`RevenantCloudKitPaths.m` and `RevenantCKRecords.m`; the operations that send them are in `CKOperations8.m`,
+`CKOperations1210.m` and `CKContainerDatabase8.m`.
+
+## What was checked, and against what
+
+The reference is Apple's CloudKit Web Services Reference, archived at
+`developer.apple.com/library/archive/documentation/DataManagement/Conceptual/CloudKitWebServicesReference/`. Its pages were
+read through a summarising fetch, so the field names below are those of the page as summarised; where a page does not
+state a field, this document says so and the backport does not send the field.
+
+No request has been sent to Apple's service. A request needs the container's own key, and none is in this repository. Every
+check below is a host test that compares the body that would be sent with the reference, or a host test of an answer. The
+network path is not run against Apple's service, and nothing here claims it was.
+
+## Requests
+
+| Operation | Path | Body sent | Answer read | Host test |
+| --- | --- | --- | --- | --- |
+| `zones/modify` | `zones/modify` | `operations`: one `create` or `delete` per zone, each with `zone.zoneID` | `zones`: a Zone Dictionary, or an entry with `serverErrorCode` | `checkZoneModify` |
+| `subscriptions/modify` | `subscriptions/modify` | `operations`: `create` or `delete`, each with `subscription` | `subscriptions`: a Subscription Dictionary, or an entry with `serverErrorCode` | `checkSubscriptionModify` |
+| `subscriptions/lookup` | `subscriptions/lookup` | `subscriptions`: `[{subscriptionID}]` | `subscriptions` | `checkAnswers` |
+| `records/lookup` | `records/lookup` | `records`: `[{recordName}]`, one request per zone, `zoneID` and `desiredKeys` at the top | `records`: a Record Dictionary, or an entry with `serverErrorCode` | `checkLookupAndChanges` |
+| `records/query` | `records/query` | `query` (`recordType`, `filterBy`, `sortBy`), `zoneID`, `desiredKeys`, `resultsLimit`, `continuationMarker` | `records`, `continuationMarker` | `checkQueryDocument` |
+| `changes/zone` | `changes/zone` | `zones`: `[{zoneID, syncToken, resultsLimit, desiredKeys}]` | `zones`: `syncToken`, `moreComing`, `records` (a record with `deleted` is a deletion), or `serverErrorCode` | `checkLookupAndChanges` |
+| `changes/database` | `changes/database` | `syncToken`, `resultsLimit` | `zones`, `syncToken`, `moreComing` | not tested on the host |
+| `zones/list`, `subscriptions/list` | the same path | none, sent as `GET` | as above | not tested on the host |
+| `records/modify` | `records/modify` | see `records/modify` below | `records` | `checkShape` and the other `cloudkit_request_bodies` checks |
+
+The path of every request names the database scope: `database/1/{container}/{environment}/{public|private|shared}/...`.
+An operation that names no database is refused with `CKErrorInvalidArguments`, because the path without the scope is not one
+the reference documents. Before, the operations sent their requests without the scope.
+
+### Zone IDs and dates
+
+A Zone ID Dictionary has `zoneName` and `ownerRecordName`. The backport sent `ownerName`, which the reference does not
+document, and now sends `ownerRecordName`. A missing `ownerRecordName` in an answer means the current user's zone, which the
+backport names `CKOwnerDefaultName`.
+
+A record answer gives its creation and modification times in `created.timestamp` and `modified.timestamp`, as milliseconds
+since 1970, and its users in `created.userRecordName` and `modified.userRecordName`. These fill `creationDate`,
+`modificationDate`, `creatorUserRecordID` and `lastModifiedUserRecordID`. Before, the backport read `creationDate` and
+`modificationDate` keys that the reference does not have.
+
+### Dates in field values
+
+A date is sent as a number of milliseconds since 1970, as the reference's Date/Time type says. The reference does not say how
+a field value in an answer marks its type: a Record Field Dictionary is `{value, type}` with `type` optional, and the page
+gives no list of type names for an answer. The backport therefore reads every number of a field as an `NSNumber`, and a date
+stored in a field comes back as its number of milliseconds. This is a limit of the reference, not a choice of the backport;
+the backport does not guess a date from a number or from a string.
+
+## Errors in answers
+
+An entry of an answer is an error when it has `serverErrorCode`, as the Record, Zone and Subscription Fetch Error Dictionaries
+have it. The reference states no other discriminator. The code of the error is the one `serverErrorCode` maps to, and
+`reason`, `retryAfter` and `redirectURL` are kept with it. Before, the backport looked for a `serverError` key, which the
+reference does not have, so a failed entry was stored as a saved record.
+
+## Queries
+
+A query sends `query.recordType`, `query.filterBy` and `query.sortBy`. The reference lists these comparators: `EQUALS`,
+`NOT_EQUALS`, `LESS_THAN`, `LESS_THAN_OR_EQUALS`, `GREATER_THAN`, `GREATER_THAN_OR_EQUALS`, `BEGINS_WITH`, `IN`, and more the
+backport does not use. A predicate of several terms joined by AND is sent as several `filterBy` entries. The reference does not
+state how the entries combine; the backport reads them as AND, as CloudKit queries combine their filters. An OR, a NOT, a
+comparison that is case-insensitive or modified with ANY, ALL or SOME, a `LIKE` or a `CONTAINS` has no form in the reference,
+and is refused with `CKErrorInvalidArguments`.
+
+The system fields of the reference are `recordName`, `createdTimestamp`, `modifiedTimestamp`, `createdUserRecordName`,
+`modifiedUserRecordName`, `parent` and `share`, and a filter or a sort descriptor names one of them with `systemFieldName`.
+The backport maps `recordID`, `creationDate`, `modificationDate`, `creatorUserRecordID`, `lastModifiedUserRecordID`, `parent`
+and `share` to them.
+
+A continuation keeps the body of the first request, with its query, inside the cursor; the reference's `continuationMarker`
+is carried with it. The reference does not say whether a continuation request must repeat the query, so the backport repeats
+it.
+
+The reference does not say whether `zoneWide` has a default when `zoneID` is nil, so the backport sends neither.
+
+## Subscriptions
+
+A Subscription Dictionary has `subscriptionID`, `subscriptionType` (`zone` or `query`), `zoneID`, `query`, `firesOn`,
+`firesOnce`, `zoneWide` and `notificationInfo`. `firesOn` is `create`, `update` or `delete`; `firesOnce` is a Boolean.
+
+- A zone subscription omits `zoneID`, `query` and `firesOn`, as the reference says. The reference does not say which zone a zone
+  subscription then watches, so the backport does not send the zone of a `CKRecordZoneSubscription`, and this is not proved.
+- A database subscription has no form in the reference, which lists zone and query subscriptions. It is refused.
+- The notification keys the reference documents are `alertBody`, `alertLocalizationKey`, `alertLocalizationArgs`,
+  `alertActionLocalizationKey`, `alertLaunchImage`, `soundName`, `shouldBadge` and `shouldSendContentAvailable`. A notification
+  title, subtitle, category, desired keys or mutable content has no form in the reference and is refused.
+- A save sends `operationType: create`. The reference has an `update` as well, but it does not say whether a `create` of an
+  existing subscription replaces it, and the backport has no change tag to choose between them. This is not proved.
+- A subscription that is read back keeps its predicate only for the comparators above and for field names; a filter on a system
+  field comes back without its predicate term.
+
+## Records modify
+
+The body of `records/modify` is `operations`, `zoneID` and `atomic`, and each operation carries `operationType` and `record`.
+`create`, `update`, `forceUpdate` and `forceDelete` are used, as before. The reference documents `zoneID` at the top and
+`atomic` for custom zones. A record with encrypted values, a parent or a share is refused, as the reference documents no way to
+send them.
+
+## Not compared or not done
+
+- `zones/lookup` and `users/*`, `shares/*`, `tokens/*` are not compared with the reference.
+- `changes/database` and `changes/zone` are compared with their pages, and `changes/zone` is only for private and shared
+  databases. A deletion in `changes/zone` is a record with `deleted`, and the reference gives no type for it; the backport
+  passes the record's `recordType` when it has one, and an empty string otherwise.
+- `fetchAllChanges` has no form in the reference and is refused.
+- The backport does not download assets: the reference's `downloadURL` is not read.
+- Swift names: see `api-gaps.txt`.
