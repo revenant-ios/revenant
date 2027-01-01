@@ -8,7 +8,6 @@ add_requires("revenant@boringssl", {alias = "boringssl"})
 local SRC = path.directory(os.scriptdir())
 local add_flags = overlay_flags()
 
-add_requires("revenant@micro-ecc", {alias = "micro-ecc"})
 add_requires("revenant@swift-crypto", {alias = "swift-crypto"})
 
 local APPINTENTS_PROBES = {
@@ -116,18 +115,9 @@ createml("CreateMLComponents", "CreateMLComponents", {"TabularData", "CoreML"}, 
 createml("CreateML", "CreateML", {"CreateMLComponents", "TabularData", "CoreML"}, {})
 
 swift_target("MusicKit", "static")
-    add_packages("micro-ecc")
-    add_frameworks("Foundation", "CoreGraphics")
+    add_frameworks("Foundation", "CoreGraphics", "MediaPlayer")
     on_load(function (target)
         target:add("files", path.join(SRC, "MusicKit", "*.swift"))
-        target:add("files", path.join(SRC, "MusicKit", "RevenantC.c"))
-        target:add("files", path.join(SRC, "CloudKit", "webauth", "RevenantCKWebAuth.c"))
-        target:add("includedirs", path.join(SRC, "CloudKit", "webauth"))
-        target:add("includedirs", path.join(SRC, "MusicKit", "include"), {public = true})
-        target:add("cflags", "-Os", "-fvisibility=hidden")
-    end)
-    on_config(function (target)
-        add_flags(target, {"-import-objc-header", path.join(SRC, "MusicKit", "include", "MusicKitC.h"), "-I", path.join(SRC, "MusicKit", "include")})
     end)
     target_end()
 

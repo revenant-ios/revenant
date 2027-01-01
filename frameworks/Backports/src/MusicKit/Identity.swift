@@ -1,45 +1,33 @@
 import Foundation
 
-@frozen public struct MusicItemID: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral {
+public struct MusicItemID: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible, Codable {
+
     public let rawValue: String
 
     public init(_ rawValue: String) { self.rawValue = rawValue }
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(stringLiteral value: String) { self.rawValue = value }
-}
 
-extension MusicItemID: CustomStringConvertible {
     public var description: String { rawValue }
+
+    public init(from decoder: any Decoder) throws {
+        rawValue = try decoder.singleValueContainer().decode(String.self)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 public protocol MusicItem: Sendable {
     var id: MusicItemID { get }
 }
 
-public struct MusicAuthorization {
-
-    public enum Status: String, Sendable {
-        case notDetermined
-        case denied
-        case restricted
-        case authorized
-
-        public init?(rawValue: String) {
-            switch rawValue {
-            case "notDetermined": self = .notDetermined
-            case "denied": self = .denied
-            case "restricted": self = .restricted
-            case "authorized": self = .authorized
-            default: return nil
-            }
-        }
-    }
-
-    public static var currentStatus: Status { .notDetermined }
-
-    public static func request() async -> Status { .denied }
+public protocol FilterableMusicItem: MusicItem {
+    associatedtype FilterType
 }
 
-extension MusicAuthorization.Status: CustomStringConvertible {
-    public var description: String { rawValue }
+public protocol PlayableMusicItem: MusicItem {
+    var playParameters: PlayParameters? { get }
 }
