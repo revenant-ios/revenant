@@ -641,10 +641,13 @@ static void mode_admission(void)
     acceptor.session = host;
 
     NSMutableArray *idle = [NSMutableArray array];
-    for (int index = 0; index < 64; index++) {
+    NSDate *connecting = [NSDate dateWithTimeIntervalSinceNow:30];
+    while (idle.count < 64 && [connecting timeIntervalSinceNow] > 0) {
         int descriptor = RevenantMCConnectAny(loopback(port), [NSDate dateWithTimeIntervalSinceNow:5]);
         if (descriptor >= 0) {
             [idle addObject:@(descriptor)];
+        } else {
+            spin(0.01);
         }
     }
     check(idle.count == 64, @"admission: 64 strangers connect and send nothing");
@@ -775,19 +778,29 @@ static void mode_resources(int part)
     }), @"resources: the sender connects to a receiver that stops reading");
     NSURL *big = [NSURL fileURLWithPath:[directory stringByAppendingPathComponent:@"big.bin"]];
     [[NSMutableData dataWithLength:64 * 1024 * 1024] writeToURL:big atomically:NO];
+    NSObject *gate = [[NSObject alloc] init];
     __block BOOL completed = NO;
     __block NSError *completionError = nil;
     NSProgress *progress = [guest sendResourceAtURL:big withName:@"big.bin" toPeer:stalledPeer withCompletionHandler:^(NSError *error) {
-        completionError = error;
-        completed = YES;
+        @synchronized (gate) {
+            completionError = error;
+            completed = YES;
+        }
     }];
     spin(2);
     check(progress != nil && progress.completedUnitCount < 16 * 1024 * 1024,
           [NSString stringWithFormat:@"resources: progress counts what is sent, not what is read (%lld bytes counted after 2 s)", (long long)progress.completedUnitCount]);
     [progress cancel];
-    check(until(3, ^BOOL {
-        return completed;
-    }) && completionError.code == MCErrorCancelled, @"resources: cancelling the progress cancels the transfer with MCErrorCancelled");
+    BOOL finished = until(3, ^BOOL {
+        @synchronized (gate) {
+            return completed;
+        }
+    });
+    NSInteger completedCode = 0;
+    @synchronized (gate) {
+        completedCode = completionError.code;
+    }
+    check(finished && completedCode == MCErrorCancelled, @"resources: cancelling the progress cancels the transfer with MCErrorCancelled");
     [[NSFileManager defaultManager] removeItemAtPath:directory error:NULL];
     [receiverListener stop];
     }
