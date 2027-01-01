@@ -13,7 +13,8 @@ static const char *const RevenantSKVertexSource =
     "varying vec2 vTexCoord;\n"
     "varying vec4 vColor;\n"
     "void main() {\n"
-    "    gl_Position = vec4(aPosition.x / uViewSize.x * 2.0 - 1.0, aPosition.y / uViewSize.y * 2.0 - 1.0, 0.0, 1.0);\n"
+    "    vec2 shifted = aPosition + vec2(0.000244, 0.000122);\n"
+    "    gl_Position = vec4(shifted.x / uViewSize.x * 2.0 - 1.0, shifted.y / uViewSize.y * 2.0 - 1.0, 0.0, 1.0);\n"
     "    vTexCoord = aTexCoord;\n"
     "    vColor = aColor;\n"
     "}\n";
@@ -88,6 +89,10 @@ static void RevenantSKSetBlend(SKBlendMode mode)
 @end
 
 @implementation RevenantSKGLTexture
+
+@synthesize name = _name;
+@synthesize lastUse = _lastUse;
+
 @end
 
 static const NSUInteger RevenantSKTextureIdleFrames = 300;
@@ -246,7 +251,7 @@ static const NSUInteger RevenantSKTextureSweepFrames = 60;
     glUniform1i(_textureLocation, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindBuffer(GL_ARRAY_BUFFER, _buffer);
-    glBufferData(GL_ARRAY_BUFFER, _list.vertexCount * sizeof(RevenantSKVertex), _list.vertices, GL_STREAM_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, _list.vertexCount * sizeof(RevenantSKVertex), _list.vertices, GL_DYNAMIC_DRAW);
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
     glEnableVertexAttribArray(2);

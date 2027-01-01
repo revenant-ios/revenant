@@ -141,10 +141,15 @@ static RevenantSKImageToken *RevenantSKPlaceholderToken(void);
 
 @end
 
+static void RevenantSKReleasePixels(void *info, const void *data, size_t size)
+{
+    free((void *)data);
+}
+
 static RevenantSKImageToken *RevenantSKPlaceholderToken(void)
 {
     const size_t side = 128;
-    unsigned char *bytes = calloc(side * side * 4, 1);
+    unsigned char *bytes = malloc(side * side * 4);
     for (size_t i = 0; i < side * side; i++) {
         bytes[i * 4] = 255;
         bytes[i * 4 + 1] = 255;
@@ -160,13 +165,12 @@ static RevenantSKImageToken *RevenantSKPlaceholderToken(void)
         }
     }
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(bytes, side, side, 8, side * 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrderDefault);
-    CGImageRef image = CGBitmapContextCreateImage(context);
+    CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, bytes, side * side * 4, RevenantSKReleasePixels);
+    CGImageRef image = CGImageCreate(side, side, 8, 32, side * 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrderDefault, provider, NULL, false, kCGRenderingIntentDefault);
     RevenantSKImageToken *token = [[RevenantSKImageToken alloc] initWithImage:image];
     CGImageRelease(image);
-    CGContextRelease(context);
+    CGDataProviderRelease(provider);
     CGColorSpaceRelease(space);
-    free(bytes);
     return token;
 }
 

@@ -367,6 +367,16 @@ if is_plat("iphoneos") and not SELECTED then
         set_values("app.plist-file", "tests/SpriteKit/actions-benchmark-Info.plist")
     target_end()
 
+    target("SpriteKitSpriteBenchmark")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/sprite_benchmark.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/SpriteKit/sprite-benchmark-Info.plist")
+    target_end()
+
     target("SpriteKitPhysicsBenchmark")
         add_rules("revenant::app")
         set_default(false)
@@ -529,6 +539,7 @@ local RUNTIME_DIRECT = {
     "OpenGLESBackports",
     "PhotosBackports",
     "SceneKitBackports",
+    "SpriteKitBackports",
     "SecurityBackports",
     "SocialBackports",
     "UIKitBackports",
@@ -560,7 +571,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenGLES", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData")
         add_syslinks("objc", "sqlite3")
     target_end()
 
@@ -648,6 +659,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("interpose_launch", {should_fail = true})
         add_tests("scenekit_render")
         add_tests("scenekit_members")
+        add_tests("spritekit_batches")
+        add_tests("spritekit_placeholder")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
         add_tests("cf_mutable_cast")
