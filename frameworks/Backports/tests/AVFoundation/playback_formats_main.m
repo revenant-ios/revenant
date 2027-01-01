@@ -2,6 +2,7 @@
 #import <CoreVideo/CoreVideo.h>
 #include <signal.h>
 #include <unistd.h>
+#include <stdlib.h>
 
 static void RevenantCheck(const char *name, BOOL value)
 {
@@ -28,6 +29,84 @@ static BOOL RevenantWait(BOOL (^condition)(void), NSTimeInterval seconds)
         RevenantPump(0.01);
     return condition();
 }
+
+@interface RevenantPassCompositor : NSObject <AVVideoCompositing>
+- (OSType)passFormat;
+@end
+
+@implementation RevenantPassCompositor
+
+- (OSType)passFormat
+{
+    return kCVPixelFormatType_32BGRA;
+}
+
+- (NSDictionary *)sourcePixelBufferAttributes
+{
+    return @{(id)kCVPixelBufferPixelFormatTypeKey: @([self passFormat])};
+}
+
+- (NSDictionary *)requiredPixelBufferAttributesForRenderContext
+{
+    return @{(id)kCVPixelBufferPixelFormatTypeKey: @([self passFormat])};
+}
+
+- (void)renderContextChanged:(AVVideoCompositionRenderContext *)newRenderContext
+{
+}
+
+- (void)cancelAllPendingVideoCompositionRequests
+{
+}
+
+- (void)startVideoCompositionRequest:(AVAsynchronousVideoCompositionRequest *)request
+{
+    CVPixelBufferRef source = [request sourceFrameByTrackID:[[request.sourceTrackIDs firstObject] intValue]];
+    CVPixelBufferRef output = [request.renderContext newPixelBuffer];
+    CVPixelBufferLockBaseAddress(source, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferLockBaseAddress(output, 0);
+    size_t planes = CVPixelBufferIsPlanar(source) ? CVPixelBufferGetPlaneCount(source) : 1;
+    for (size_t plane = 0; plane < planes; plane++) {
+        BOOL planar = CVPixelBufferIsPlanar(source);
+        uint8_t *from = planar ? CVPixelBufferGetBaseAddressOfPlane(source, plane) : CVPixelBufferGetBaseAddress(source);
+        uint8_t *to = planar ? CVPixelBufferGetBaseAddressOfPlane(output, plane) : CVPixelBufferGetBaseAddress(output);
+        size_t fromStride = planar ? CVPixelBufferGetBytesPerRowOfPlane(source, plane) : CVPixelBufferGetBytesPerRow(source);
+        size_t toStride = planar ? CVPixelBufferGetBytesPerRowOfPlane(output, plane) : CVPixelBufferGetBytesPerRow(output);
+        size_t rows = planar ? CVPixelBufferGetHeightOfPlane(source, plane) : CVPixelBufferGetHeight(source);
+        for (size_t y = 0; y < rows; y++)
+            memcpy(to + y * toStride, from + y * fromStride, fromStride < toStride ? fromStride : toStride);
+    }
+    CVPixelBufferUnlockBaseAddress(output, 0);
+    CVPixelBufferUnlockBaseAddress(source, kCVPixelBufferLock_ReadOnly);
+    [request finishWithComposedVideoFrame:output];
+    CFRelease(output);
+}
+
+@end
+
+@interface RevenantPass420 : RevenantPassCompositor
+@end
+
+@implementation RevenantPass420
+
+- (OSType)passFormat
+{
+    return kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+}
+
+@end
+
+@interface RevenantPassBGRAtoYUV : RevenantPassCompositor
+@end
+
+@implementation RevenantPassBGRAtoYUV
+
+- (OSType)passFormat
+{
+    return kCVPixelFormatType_32BGRA;
+}
+
+@end
 
 @interface RevenantLumaInvert : NSObject <AVVideoCompositing>
 @end
@@ -252,6 +331,35 @@ static double RevenantMeanLuma(CVPixelBufferRef buffer)
     return sum / count;
 }
 
+static double RevenantMeanDifference(CVPixelBufferRef a, CVPixelBufferRef b)
+{
+    if (!a || !b || CVPixelBufferGetPixelFormatType(a) != CVPixelBufferGetPixelFormatType(b)
+        || CVPixelBufferGetWidth(a) != CVPixelBufferGetWidth(b) || CVPixelBufferGetHeight(a) != CVPixelBufferGetHeight(b))
+        return 255;
+    CVPixelBufferLockBaseAddress(a, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferLockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+    BOOL planar = CVPixelBufferIsPlanar(a);
+    size_t planes = planar ? CVPixelBufferGetPlaneCount(a) : 1;
+    double sum = 0;
+    size_t count = 0;
+    for (size_t plane = 0; plane < planes; plane++) {
+        uint8_t *p = planar ? CVPixelBufferGetBaseAddressOfPlane(a, plane) : CVPixelBufferGetBaseAddress(a);
+        uint8_t *q = planar ? CVPixelBufferGetBaseAddressOfPlane(b, plane) : CVPixelBufferGetBaseAddress(b);
+        size_t pStride = planar ? CVPixelBufferGetBytesPerRowOfPlane(a, plane) : CVPixelBufferGetBytesPerRow(a);
+        size_t qStride = planar ? CVPixelBufferGetBytesPerRowOfPlane(b, plane) : CVPixelBufferGetBytesPerRow(b);
+        size_t rows = planar ? CVPixelBufferGetHeightOfPlane(a, plane) : CVPixelBufferGetHeight(a);
+        size_t bytes = planar ? CVPixelBufferGetWidthOfPlane(a, plane) * (plane == 0 ? 1 : 2) : CVPixelBufferGetWidth(a) * 4;
+        for (size_t y = 0; y < rows; y++)
+            for (size_t x = 0; x < bytes; x++) {
+                sum += abs((int)p[y * pStride + x] - (int)q[y * qStride + x]);
+                count++;
+            }
+    }
+    CVPixelBufferUnlockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferUnlockBaseAddress(a, kCVPixelBufferLock_ReadOnly);
+    return sum / count;
+}
+
 int main(int argc, char **argv)
 {
     setlinebuf(stdout);
@@ -317,6 +425,42 @@ int main(int argc, char **argv)
         double sum = RevenantMeanBGR(composed) + RevenantMeanBGR(plain);
         RevenantCheck("bgra_output_of_420v_render_is_inverted_luma", composed && CVPixelBufferGetPixelFormatType(composed) == kCVPixelFormatType_32BGRA
                       && sum > 215 && sum < 295);
+        if (composed) CVBufferRelease(composed);
+        if (plain) CVBufferRelease(plain);
+
+        AVPlayerItem *decodeItem = [AVPlayerItem playerItemWithAsset:asset];
+        AVPlayerItemVideoOutput *decodeOutput = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{
+            (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
+        [decodeItem addOutput:decodeOutput];
+        AVPlayer *decodePlayer = [AVPlayer playerWithPlayerItem:decodeItem];
+        decodeItem.videoComposition = RevenantComposition(asset, [RevenantPass420 class]);
+        AVPlayerItem *decodeReference = [AVPlayerItem playerItemWithAsset:asset];
+        AVPlayerItemVideoOutput *decodeReferenceOutput = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{
+            (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
+        [decodeReference addOutput:decodeReferenceOutput];
+        AVPlayer *decodeReferencePlayer = [AVPlayer playerWithPlayerItem:decodeReference];
+        RevenantWait(^BOOL{ return decodeItem.status == AVPlayerItemStatusReadyToPlay; }, 10);
+        composed = RevenantFrameAt(decodePlayer, decodeOutput, 0.5);
+        plain = RevenantFrameAt(decodeReferencePlayer, decodeReferenceOutput, 0.5);
+        RevenantCheck("bgra_from_420v_matches_apple_mean_within_3", RevenantMeanDifference(composed, plain) <= 3);
+        if (composed) CVBufferRelease(composed);
+        if (plain) CVBufferRelease(plain);
+
+        AVPlayerItem *encodeItem = [AVPlayerItem playerItemWithAsset:asset];
+        AVPlayerItemVideoOutput *encodeOutput = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{
+            (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)}];
+        [encodeItem addOutput:encodeOutput];
+        AVPlayer *encodePlayer = [AVPlayer playerWithPlayerItem:encodeItem];
+        encodeItem.videoComposition = RevenantComposition(asset, [RevenantPassBGRAtoYUV class]);
+        AVPlayerItem *encodeReference = [AVPlayerItem playerItemWithAsset:asset];
+        AVPlayerItemVideoOutput *encodeReferenceOutput = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{
+            (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)}];
+        [encodeReference addOutput:encodeReferenceOutput];
+        AVPlayer *encodeReferencePlayer = [AVPlayer playerWithPlayerItem:encodeReference];
+        RevenantWait(^BOOL{ return encodeItem.status == AVPlayerItemStatusReadyToPlay; }, 10);
+        composed = RevenantFrameAt(encodePlayer, encodeOutput, 0.5);
+        plain = RevenantFrameAt(encodeReferencePlayer, encodeReferenceOutput, 0.5);
+        RevenantCheck("backport_420v_from_bgra_matches_plain_mean_within_2", RevenantMeanDifference(composed, plain) <= 2);
         if (composed) CVBufferRelease(composed);
         if (plain) CVBufferRelease(plain);
     }

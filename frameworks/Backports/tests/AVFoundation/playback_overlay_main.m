@@ -120,6 +120,37 @@ static NSMutableArray *RevenantFlightStarts;
 
 @end
 
+@interface RevenantPass420Compositor : NSObject <AVVideoCompositing>
+@end
+
+@implementation RevenantPass420Compositor
+
+- (NSDictionary *)sourcePixelBufferAttributes
+{
+    return @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)};
+}
+
+- (NSDictionary *)requiredPixelBufferAttributesForRenderContext
+{
+    return @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)};
+}
+
+- (void)renderContextChanged:(AVVideoCompositionRenderContext *)newRenderContext
+{
+}
+
+- (void)cancelAllPendingVideoCompositionRequests
+{
+}
+
+- (void)startVideoCompositionRequest:(AVAsynchronousVideoCompositionRequest *)request
+{
+    CVPixelBufferRef source = [request sourceFrameByTrackID:[[request.sourceTrackIDs firstObject] intValue]];
+    [request finishWithComposedVideoFrame:source];
+}
+
+@end
+
 @interface RevenantRefusingCompositor : NSObject <AVVideoCompositing>
 @end
 
@@ -390,6 +421,20 @@ static void RevenantCheckInFlight(AVURLAsset *asset)
     item.videoComposition = nil;
 }
 
+static void RevenantCheckYUVOverlay(AVURLAsset *asset)
+{
+    AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
+    AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
+    AVPlayerLayer *layer = [AVPlayerLayer playerLayerWithPlayer:player];
+    item.videoComposition = RevenantComposition(asset, [RevenantPass420Compositor class]);
+    [player play];
+    BOOL shown = RevenantWait(^BOOL{ return RevenantHasContents(layer); }, 5);
+    [player pause];
+    CGImageRef image = (__bridge CGImageRef)RevenantOverlay(layer).contents;
+    RevenantCheck("yuv_render_is_shown_as_bgra", shown && image != NULL && CGImageGetBitsPerPixel(image) == 32);
+    item.videoComposition = nil;
+}
+
 static void RevenantCheckLateFrames(AVURLAsset *asset)
 {
     AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
@@ -443,6 +488,7 @@ int main(int argc, char **argv)
         RevenantCheckBackgroundSet(asset);
         RevenantCheckInFlight(asset);
         RevenantCheckLateFrames(asset);
+        RevenantCheckYUVOverlay(asset);
     }
     return 0;
 }

@@ -23,11 +23,11 @@ local TRACKS = path.join(TESTS, "AVFoundation", "playback_tracks_main.m")
 local LAYER = path.join(TESTS, "AVFoundation", "playback_layer_main.m")
 local LAYER_CHECKS = 6
 local OVERLAY = path.join(TESTS, "AVFoundation", "playback_overlay_main.m")
-local OVERLAY_CHECKS = 13
+local OVERLAY_CHECKS = 14
 local ASYNC = path.join(TESTS, "AVFoundation", "playback_async_main.m")
 local ASYNC_CHECKS = 9
 local FORMATS = path.join(TESTS, "AVFoundation", "playback_formats_main.m")
-local FORMAT_CHECKS = 5
+local FORMAT_CHECKS = 6
 
 local function clang()
     return os.iorunv("xcrun", {"--sdk", "macosx", "--find", "clang"}):trim()
@@ -63,9 +63,30 @@ local function checks(program, movie)
     return found
 end
 
+local function shared(found)
+    local kept = {}
+    for _, line in ipairs(found) do
+        if not string.match(line, "^CHECK backport_") then
+            table.insert(kept, line)
+        end
+    end
+    return kept
+end
+
+local function only_backport(found)
+    local kept = {}
+    for _, line in ipairs(found) do
+        if string.match(line, "^CHECK backport_") then
+            table.insert(kept, line)
+        end
+    end
+    return kept
+end
+
 local function agree(work, name, main, movie, expected)
-    local reference = checks(build(work, name .. "_reference", {main}), movie)
-    local backport = checks(build(work, name .. "_backport", table.join({main}, PLAYBACK)), movie)
+    local reference = shared(checks(build(work, name .. "_reference", {main}), movie))
+    local found = checks(build(work, name .. "_backport", table.join({main}, PLAYBACK)), movie)
+    local backport = shared(found)
     assert(#reference == expected, name .. ": the macOS reference printed " .. #reference .. " checks, expected " .. expected)
     for _, line in ipairs(reference) do
         assert(string.match(line, " yes$"), name .. ": the macOS reference does not hold: " .. line)
@@ -73,6 +94,9 @@ local function agree(work, name, main, movie, expected)
     assert(#backport == #reference, name .. ": the backport printed " .. #backport .. " checks, the reference " .. #reference)
     for index, line in ipairs(reference) do
         assert(backport[index] == line, name .. ": the backport differs from macOS: expected '" .. line .. "', got '" .. tostring(backport[index]) .. "'")
+    end
+    for _, line in ipairs(only_backport(found)) do
+        assert(string.match(line, " yes$"), name .. ": the backport check does not hold: " .. line)
     end
 end
 

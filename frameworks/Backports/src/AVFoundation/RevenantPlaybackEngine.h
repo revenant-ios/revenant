@@ -12,7 +12,7 @@
 - (AVPlayerItemVideoOutput *)sourceOutput;
 - (NSError *)error;
 - (BOOL)hasComposedFrameForItemTime:(CMTime)time;
-- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time displayTime:(CMTime *)displayTime CF_RETURNS_RETAINED;
+- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time displayTime:(CMTime *)displayTime pixelFormat:(OSType)format CF_RETURNS_RETAINED;
 - (void)attachLayer:(AVPlayerLayer *)layer;
 - (void)detachLayer:(AVPlayerLayer *)layer;
 - (void)noteRead;
@@ -37,6 +37,7 @@ void RevenantDetachOverlay(AVPlayerLayer *layer);
 @end
 
 @interface AVPlayerItemVideoOutput (RevenantPlaybackCompositor9)
+- (instancetype)revenant_initWithPixelBufferAttributes:(NSDictionary *)attributes;
 - (CVPixelBufferRef)revenant_copyPixelBufferForItemTime:(CMTime)itemTime itemTimeForDisplay:(CMTime *)itemTimeForDisplay;
 - (BOOL)revenant_hasNewPixelBufferForItemTime:(CMTime)itemTime;
 @end

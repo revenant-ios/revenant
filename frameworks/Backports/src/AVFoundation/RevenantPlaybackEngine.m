@@ -26,13 +26,13 @@ static NSError *RevenantPlaybackFormatError(id compositor)
 {
     if ([compositor respondsToSelector:@selector(sourcePixelBufferAttributes)]) {
         NSNumber *format = [compositor sourcePixelBufferAttributes][(id)kCVPixelBufferPixelFormatTypeKey];
-        if (format && format.unsignedIntValue != kCVPixelFormatType_32BGRA)
-            return RevenantCompositionError([NSString stringWithFormat:@"the compositor asks for source pixel format %@; playback supplies 32BGRA", format]);
+        if (format && !RevenantSupportedPixelFormat(format))
+            return RevenantCompositionError([NSString stringWithFormat:@"the compositor asks for source pixel format %@; playback supplies 32BGRA, 420v and 420f", format]);
     }
     if ([compositor respondsToSelector:@selector(requiredPixelBufferAttributesForRenderContext)]) {
         NSNumber *format = [compositor requiredPixelBufferAttributesForRenderContext][(id)kCVPixelBufferPixelFormatTypeKey];
-        if (format && format.unsignedIntValue != kCVPixelFormatType_32BGRA)
-            return RevenantCompositionError([NSString stringWithFormat:@"the compositor asks for render pixel format %@; playback supplies 32BGRA", format]);
+        if (format && !RevenantSupportedPixelFormat(format))
+            return RevenantCompositionError([NSString stringWithFormat:@"the compositor asks for render pixel format %@; playback supplies 32BGRA, 420v and 420f", format]);
     }
     return nil;
 }
@@ -125,6 +125,8 @@ static CGColorRef RevenantBlackColor(void)
 
 @interface RevenantPlaybackPlan : NSObject
 @property (nonatomic, strong) AVVideoComposition *composition;
+@property (nonatomic, assign) OSType sourceFormat;
+@property (nonatomic, assign) OSType renderFormat;
 @property (nonatomic, strong) AVAssetTrack *track;
 @property (nonatomic, assign) CMTimeRange range;
 @property (nonatomic, strong) id compositor;
@@ -160,6 +162,18 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
     }
     id candidate = [[compositorClass alloc] init];
     plan.error = RevenantPlaybackFormatError(candidate);
+    plan.sourceFormat = kCVPixelFormatType_32BGRA;
+    plan.renderFormat = kCVPixelFormatType_32BGRA;
+    if ([candidate respondsToSelector:@selector(sourcePixelBufferAttributes)]) {
+        NSNumber *format = [candidate sourcePixelBufferAttributes][(id)kCVPixelBufferPixelFormatTypeKey];
+        if (format)
+            plan.sourceFormat = format.unsignedIntValue;
+    }
+    if ([candidate respondsToSelector:@selector(requiredPixelBufferAttributesForRenderContext)]) {
+        NSNumber *format = [candidate requiredPixelBufferAttributesForRenderContext][(id)kCVPixelBufferPixelFormatTypeKey];
+        if (format)
+            plan.renderFormat = format.unsignedIntValue;
+    }
     plan.track = track;
     plan.range = CMTimeRangeMake(kCMTimeZero, asset.duration);
     plan.compositor = candidate;
@@ -262,6 +276,9 @@ static dispatch_queue_t RevenantRenderQueue(void)
     id _link;
     CFAbsoluteTime _lastRead;
     NSUInteger _inFlight;
+    OSType _sourceFormat;
+    OSType _renderFormat;
+    OSType _poolFormat;
     CMTime _requestedTime;
     CMTime _delivered;
     CMTime _presented;
@@ -278,7 +295,6 @@ static dispatch_queue_t RevenantRenderQueue(void)
         _presented = kCMTimeInvalid;
         _ready = [NSMutableArray array];
         _layers = [NSHashTable weakObjectsHashTable];
-        _source = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
     }
     return self;
 }
@@ -357,6 +373,14 @@ static dispatch_queue_t RevenantRenderQueue(void)
     AVVideoComposition *composition = plan.composition;
     CGSize size = composition.renderSize;
     AVAssetTrack *track = plan.track;
+    if (!_source || _sourceFormat != plan.sourceFormat) {
+        if (_sourceAttached) {
+            [item removeOutput:_source];
+            _sourceAttached = NO;
+        }
+        _source = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(plan.sourceFormat)}];
+        _sourceFormat = plan.sourceFormat;
+    }
 
     [_lock lock];
     [self cancelPendingLocked];
@@ -365,13 +389,15 @@ static dispatch_queue_t RevenantRenderQueue(void)
     _error = nil;
     [_ready removeAllObjects];
     _delivered = kCMTimeInvalid;
-    if (!_pool || _poolSize.width != size.width || _poolSize.height != size.height) {
+    _renderFormat = plan.renderFormat;
+    if (!_pool || _poolSize.width != size.width || _poolSize.height != size.height || _poolFormat != plan.renderFormat) {
         if (_pool)
             CVPixelBufferPoolRelease(_pool);
-        NSDictionary *attributes = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+        NSDictionary *attributes = @{(id)kCVPixelBufferPixelFormatTypeKey: @(plan.renderFormat),
                                      (id)kCVPixelBufferWidthKey: @((int)size.width), (id)kCVPixelBufferHeightKey: @((int)size.height)};
         CVPixelBufferPoolCreate(kCFAllocatorDefault, NULL, (__bridge CFDictionaryRef)attributes, &_pool);
         _poolSize = size;
+        _poolFormat = plan.renderFormat;
     }
     _compositor = plan.compositor;
     _context = [[AVVideoCompositionRenderContext alloc] initWithRevenantComposition:composition size:size renderScale:1.0f pool:_pool];
@@ -542,15 +568,20 @@ static dispatch_queue_t RevenantRenderQueue(void)
     BOOL fresh = ready && (!CMTIME_IS_VALID(_presented) || CMTimeCompare(ready.time, _presented) != 0);
     CVPixelBufferRef frame = fresh ? (CVPixelBufferRef)CFRetain(ready.buffer) : NULL;
     CMTime frameTime = fresh ? ready.time : kCMTimeInvalid;
+    OSType renderFormat = _renderFormat;
     [_lock unlock];
     if (!frame)
         return;
     _presented = frameTime;
     if (layers.count) {
-        CGImageRef image = RevenantImageFromBuffer(frame);
+        CVPixelBufferRef displayed = renderFormat == kCVPixelFormatType_32BGRA ? (CVPixelBufferRef)CFRetain(frame) : RevenantConvertPixelBuffer(frame, kCVPixelFormatType_32BGRA);
+        CGImageRef image = displayed ? RevenantImageFromBuffer(displayed) : NULL;
+        if (displayed)
+            CVPixelBufferRelease(displayed);
         for (AVPlayerLayer *layer in layers)
             RevenantOverlayOf(layer).contents = (__bridge id)image;
-        CGImageRelease(image);
+        if (image)
+            CGImageRelease(image);
     }
     CVPixelBufferRelease(frame);
 }
@@ -692,12 +723,13 @@ static dispatch_queue_t RevenantRenderQueue(void)
     [self requestFrameForItemTime:time];
     [_lock lock];
     RevenantReadyFrame *frame = _error ? nil : [self readyFrameAtTimeLocked:time];
-    BOOL fresh = frame && CMTimeCompare(frame.time, time) <= 0 && (!CMTIME_IS_VALID(_delivered) || CMTimeCompare(frame.time, _delivered) != 0);
+    BOOL covers = frame && _composition && RevenantCovers(frame.time, time, RevenantFrameStep(_composition));
+    BOOL fresh = covers && (!CMTIME_IS_VALID(_delivered) || CMTimeCompare(frame.time, _delivered) != 0);
     [_lock unlock];
     return fresh;
 }
 
-- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time displayTime:(CMTime *)displayTime
+- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time displayTime:(CMTime *)displayTime pixelFormat:(OSType)format
 {
     [self requestFrameForItemTime:time];
     [_lock lock];
@@ -708,7 +740,15 @@ static dispatch_queue_t RevenantRenderQueue(void)
             *displayTime = frame.time;
         _delivered = frame.time;
     }
+    OSType renderFormat = _renderFormat;
     [_lock unlock];
+    if (buffer && format && format != renderFormat) {
+        CVPixelBufferRef converted = RevenantConvertPixelBuffer(buffer, format);
+        if (converted) {
+            CVPixelBufferRelease(buffer);
+            buffer = converted;
+        }
+    }
     return buffer;
 }
 

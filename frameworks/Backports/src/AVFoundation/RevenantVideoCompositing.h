@@ -25,5 +25,6 @@ extern NSString *const RevenantCompositionErrorDomain;
 NSError *RevenantCompositionError(NSString *reason);
 Class RevenantCompositorClassOf(AVVideoComposition *composition);
 BOOL RevenantSupportedPixelFormat(id format);
+CVPixelBufferRef RevenantConvertPixelBuffer(CVPixelBufferRef source, OSType format);
 CMPersistentTrackID RevenantTrackIDOf(id value);
 NSSet *RevenantRequiredTrackIDs(AVVideoComposition *composition, AVAsset *asset);
