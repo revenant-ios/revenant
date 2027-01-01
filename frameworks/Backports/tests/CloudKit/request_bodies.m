@@ -83,6 +83,29 @@ int main(void)
     expect([removal[@"record"][@"recordName"] isEqualToString:@"gone"], "a deletion names its record in record");
     expect(removal[@"recordID"] == nil, "a deletion has no recordID key");
 
+    NSDictionary *server = @{@"recordName": @"edited", @"recordType": @"Note",
+                             @"zoneID": @{@"zoneName": @"Notes", @"ownerName": CKOwnerDefaultName},
+                             @"fields": @{@"title": @{@"value": @"Milk"}, @"count": @{@"value": @4}, @"note": @{@"value": @"old"}},
+                             @"recordChangeTag": @"t1"};
+    CKRecord *edited = RevenantCKRecordFromResult(server, nil);
+    edited[@"title"] = @"Bread";
+    edited[@"note"] = nil;
+    NSDictionary *partial = operationOf(RevenantCKModifyRecordsDocument(@[edited], @[], CKRecordSaveIfServerRecordUnchanged, YES, NULL), 0);
+    NSDictionary *sent = partial[@"record"][@"fields"];
+    expect([partial[@"operationType"] isEqualToString:@"update"] && [partial[@"record"][@"recordChangeTag"] isEqualToString:@"t1"],
+           "an unchanged-server save is an update with the change tag");
+    expect([sent[@"title"][@"value"] isEqualToString:@"Bread"], "an update sends the changed field");
+    expect(sent[@"count"] == nil, "an update does not send a field that was not changed");
+    expect(sent[@"note"][@"value"] == [NSNull null], "a removed field is sent as null");
+    NSDictionary *keys = operationOf(RevenantCKModifyRecordsDocument(@[edited], @[], CKRecordSaveChangedKeys, YES, NULL), 0);
+    expect([keys[@"operationType"] isEqualToString:@"forceUpdate"] && [keys[@"record"][@"fields"] count] == 2,
+           "a changed-keys save is forced and sends the changed fields");
+    NSDictionary *every = operationOf(RevenantCKModifyRecordsDocument(@[edited], @[], CKRecordSaveAllKeys, YES, NULL), 0);
+    expect([every[@"operationType"] isEqualToString:@"forceUpdate"] && [every[@"record"][@"fields"] count] == 3,
+           "an all-keys save is forced and sends every field and the removal");
+    NSDictionary *forced = operationOf(RevenantCKModifyRecordsDocument(@[created], @[], CKRecordSaveAllKeys, YES, NULL), 0);
+    expect([forced[@"operationType"] isEqualToString:@"forceUpdate"], "an all-keys save of a new record overwrites the server's record");
+
     CKRecord *encrypted = recordNamed(@"secret", @"Notes");
     encrypted.encryptedValues[@"pin"] = @"1234";
     NSError *encryptedError = nil;

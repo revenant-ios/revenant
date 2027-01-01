@@ -70,8 +70,9 @@ and the value types follow its Types and Dictionaries page
 
 - The body has `operations`, one `zoneID` at the top level, and `atomic` (default true). A request takes one zone; records in
   several zones fail with `CKErrorInvalidArguments`.
-- An operation is `{operationType, record}`. A create names the record type; an update sends the change tag; a forced update
-  names the type and sends no tag. A deletion is `forceDelete` with `record: {recordName}`.
+- An operation is `{operationType, record}`. `CKRecordSaveIfServerRecordUnchanged` sends `create` for a record without a change
+  tag and `update` with the tag otherwise; `CKRecordSaveChangedKeys` and `CKRecordSaveAllKeys` send `forceUpdate`, also for a new
+  record. An update carries the changed fields, `CKRecordSaveAllKeys` carries all of them, and a removed field is sent as null. A deletion is `forceDelete` with `record: {recordName}`.
 - A field is `{value: …}`. A date is a number of milliseconds since 1970; a location, a reference and a list are the dictionaries
   and arrays of the Types page. A fetched record reads the `value` of each field.
 - The answer has `records`, one result per operation; each result is read as a record dictionary.

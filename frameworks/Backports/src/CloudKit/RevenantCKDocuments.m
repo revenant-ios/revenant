@@ -293,6 +293,16 @@ CKShareMetadata *RevenantCKShareMetadataWithDocument(NSDictionary *document, CKC
     return metadata;
 }
 
+static NSDictionary *RevenantCKSentFields(CKRecord *record, CKRecordSavePolicy policy)
+{
+    NSDictionary *all = RevenantCKFieldsToJSON(RevenantCKFieldsSnapshot(record));
+    NSMutableDictionary *sent = policy == CKRecordSaveAllKeys || !record.recordChangeTag ? [all mutableCopy] : [NSMutableDictionary dictionary];
+    for (NSString *key in record.changedKeys) {
+        sent[key] = all[key] ?: @{@"value": [NSNull null]};
+    }
+    return sent;
+}
+
 static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecordSavePolicy policy, NSError **error)
 {
     NSString *name = record.recordID.recordName;
@@ -310,17 +320,17 @@ static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecor
     }
     NSMutableDictionary *document = [NSMutableDictionary dictionary];
     document[@"recordName"] = name;
-    document[@"fields"] = RevenantCKFieldsToJSON(RevenantCKFieldsSnapshot(record));
+    document[@"fields"] = RevenantCKSentFields(record, policy);
     NSString *operationType;
-    if (!record.recordChangeTag) {
-        operationType = @"create";
-        document[@"recordType"] = record.recordType;
-    } else if (policy == CKRecordSaveIfServerRecordUnchanged) {
-        operationType = @"update";
-        document[@"recordChangeTag"] = record.recordChangeTag;
-    } else {
+    if (policy != CKRecordSaveIfServerRecordUnchanged) {
         operationType = @"forceUpdate";
         document[@"recordType"] = record.recordType;
+    } else if (!record.recordChangeTag) {
+        operationType = @"create";
+        document[@"recordType"] = record.recordType;
+    } else {
+        operationType = @"update";
+        document[@"recordChangeTag"] = record.recordChangeTag;
     }
     return @{@"operationType": operationType, @"record": document};
 }
