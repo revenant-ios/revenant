@@ -46,6 +46,13 @@ since 1970, and its users in `created.userRecordName` and `modified.userRecordNa
 `modificationDate`, `creatorUserRecordID` and `lastModifiedUserRecordID`. Before, the backport read `creationDate` and
 `modificationDate` keys that the reference does not have.
 
+### How a value is recognised as a date
+
+A value is a date only where the reference names it as one. Those places are `created.timestamp` and `modified.timestamp` of a
+record answer, which fill `creationDate` and `modificationDate`; a timestamp that is a number of milliseconds is read as a
+date, and one that is text is not. The backport read text as an ISO 8601 date before; the reference gives no text form for a
+timestamp, so that reading is removed.
+
 ### Dates in field values
 
 A date is sent as a number of milliseconds since 1970, as the reference's Date/Time type says. The reference does not say how

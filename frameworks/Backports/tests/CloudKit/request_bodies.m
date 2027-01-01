@@ -199,6 +199,12 @@ static void checkAnswers(void)
            "the creator and the last editor come from created.userRecordName and modified.userRecordName");
     expect([record[@"when"] isKindOfClass:[NSNumber class]] && [record[@"when"] doubleValue] == 5000.0,
            "a number field is read as a number: the answer gives no type that would mark a date");
+    NSDictionary *textual = @{@"recordName": @"textual", @"recordType": @"Note",
+                              @"created": @{@"timestamp": @"2020-01-01T00:00:00.000Z"},
+                              @"modified": @{@"timestamp": @"2020-01-01T00:00:00.000Z"}};
+    CKRecord *textualRecord = RevenantCKRecordFromResult(textual, nil);
+    expect(textualRecord.creationDate == nil && textualRecord.modificationDate == nil,
+           "a timestamp that is text is not read as a date: the reference gives timestamps as numbers only");
     NSError *itemError = RevenantCKItemError(@{@"recordName": @"gone", @"serverErrorCode": @"NOT_FOUND", @"reason": @"missing"});
     expect(itemError != nil && itemError.code == CKErrorUnknownItem, "an answer entry with serverErrorCode is an error");
     expect(RevenantCKItemError(dated) == nil, "an answer entry without serverErrorCode is not an error");
