@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import MediaPlayer
+import Observation
 
 public class MusicPlayer {
 
@@ -71,6 +72,7 @@ public class MusicPlayer {
 
 extension MusicPlayer {
 
+    @Observable
     public class Queue: ExpressibleByArrayLiteral, ObservableObject {
 
         public typealias ArrayLiteralElement = any PlayableMusicItem
@@ -327,11 +329,12 @@ extension MusicPlayer {
 
 extension MusicPlayer {
 
-    public class State: ObservableObject {
+    public class State: ObservableObject, Observable {
 
         public typealias ObjectWillChangePublisher = AnyPublisher<Void, Never>
 
         private let changes = PassthroughSubject<Void, Never>()
+        private let registrar = ObservationRegistrar()
         private let controller: MPMusicPlayerController
         private var observer: NSObjectProtocol?
 
@@ -340,8 +343,16 @@ extension MusicPlayer {
             controller.beginGeneratingPlaybackNotifications()
             observer = NotificationCenter.default.addObserver(forName: NSNotification.Name.MPMusicPlayerControllerPlaybackStateDidChange,
                                                               object: controller, queue: nil) { [weak self] _ in
-                self?.changes.send()
+                self?.notifyChange()
             }
+        }
+
+        private func notifyChange() {
+            changes.send()
+            registrar.withMutation(of: self, keyPath: \.playbackStatus) {}
+            registrar.withMutation(of: self, keyPath: \.playbackRate) {}
+            registrar.withMutation(of: self, keyPath: \.repeatMode) {}
+            registrar.withMutation(of: self, keyPath: \.shuffleMode) {}
         }
 
         deinit {
@@ -356,15 +367,20 @@ extension MusicPlayer {
         }
 
         public var playbackStatus: PlaybackStatus {
-            PlaybackStatus(controller.playbackState)
+            registrar.access(self, keyPath: \.playbackStatus)
+            return PlaybackStatus(controller.playbackState)
         }
 
         public var playbackRate: Float {
-            controller.playbackState == .playing ? 1 : 0
+            registrar.access(self, keyPath: \.playbackRate)
+            return controller.playbackState == .playing ? 1 : 0
         }
 
         public var repeatMode: RepeatMode? {
-            get { RepeatMode(controller.repeatMode) }
+            get {
+                registrar.access(self, keyPath: \.repeatMode)
+                return RepeatMode(controller.repeatMode)
+            }
             set {
                 switch newValue {
                 case .some(.none): controller.repeatMode = .none
@@ -376,7 +392,10 @@ extension MusicPlayer {
         }
 
         public var shuffleMode: ShuffleMode? {
-            get { ShuffleMode(controller.shuffleMode) }
+            get {
+                registrar.access(self, keyPath: \.shuffleMode)
+                return ShuffleMode(controller.shuffleMode)
+            }
             set {
                 switch newValue {
                 case .some(.off): controller.shuffleMode = .off

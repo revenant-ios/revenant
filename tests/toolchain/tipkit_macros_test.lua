@@ -18,7 +18,7 @@ function failures(opt)
     local scratch = path.join(root, ".cache", "scratch", "swift-macros", "tipkit-host-test")
     os.rm(scratch)
     os.mkdir(scratch)
-    local plugin = path.join(package:installdir("bin"), "TipKitMacros")
+    local plugin = path.join(package:installdir(), "bin", "TipKitMacros")
     if not os.isfile(plugin) then
         return {"tipkit-macros installs no host plugin at " .. plugin}
     end

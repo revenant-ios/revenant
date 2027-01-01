@@ -12,52 +12,13 @@ local function xcrun_sdk(arguments)
     return programs.attempt("xcrun", table.join({"--sdk", "iphoneos"}, arguments))
 end
 
-local function api_check(root, scratch, found)
+local digester = import("api_digester", {rootdir = path.join(os.projectdir(), "tests", "toolchain"), anonymous = true})
+
+local function api_check(root, scratch, found, opt)
     local sources = path.join(root, "frameworks", "Backports", "src", "MusicKit")
     local tests = path.join(root, "frameworks", "Backports", "tests", "MusicKit")
-    local work = path.join(scratch, "api")
-    local ours = path.join(work, "ours")
-    os.mkdir(ours)
-    local sdk = os.iorunv("xcrun", {"--sdk", "iphoneos", "--show-sdk-path"}):trim()
-    local target = "arm64-apple-ios16.0"
-    local built, errors = xcrun_sdk(table.join({"swiftc", "-parse-as-library", "-emit-module", "-emit-module-path",
-        path.join(ours, "MusicKit.swiftmodule"), "-module-name", "MusicKit", "-target", target},
-        os.files(path.join(sources, "*.swift"))))
-    if not built then
-        table.insert(found, "the iOS module does not compile for the API check: " .. errors)
-        return
-    end
-    local apple = path.join(work, "apple.json")
-    local dumped, dump_errors = xcrun("swift-api-digester", {"-dump-sdk", "-module", "MusicKit", "-sdk", sdk, "-target", target, "-o", apple})
-    local diag = path.join(work, "diag.txt")
-    local diagnosed, diag_errors = xcrun("swift-api-digester", {"-diagnose-sdk", "-baseline-path", apple, "-I", ours, "-sdk", sdk,
-        "-target", target, "-module", "MusicKit", "-o", diag, "-disable-fail-on-error"})
-    if not dumped or not diagnosed then
-        table.insert(found, "swift-api-digester does not run: " .. tostring(dump_errors) .. tostring(diag_errors))
-        return
-    end
-    local reported = {}
-    for line in io.readfile(diag):gmatch("[^\n]+") do
-        local text = line:match("^%s*(.-)%s*$")
-        if text ~= "" and text:sub(1, 2) ~= "/*" then
-            reported[text] = true
-        end
-    end
-    local gaps = {}
-    for line in io.readfile(path.join(tests, "api-gaps.txt")):gmatch("[^\n]+") do
-        local key = line:match("^(.-)\t")
-        gaps[key or line] = true
-    end
-    for text in pairs(reported) do
-        if not gaps[text] then
-            table.insert(found, "the interface differs from Apple's and the difference has no reason in api-gaps.txt: " .. text)
-        end
-    end
-    for text in pairs(gaps) do
-        if not reported[text] then
-            table.insert(found, "api-gaps.txt names a difference the check no longer reports: " .. text)
-        end
-    end
+    digester.check(found, scratch, "MusicKit", sources, path.join(tests, "api-gaps.txt"),
+        {compile = {"-disable-availability-checking"}, sdk = digester.baseline_sdk(opt)})
 end
 
 function failures(opt)
@@ -138,7 +99,7 @@ function failures(opt)
             table.insert(found, "the library check prints a different result from expected.txt:\n" .. tostring(out))
         end
     end
-    api_check(root, scratch, found)
+    api_check(root, scratch, found, opt)
     os.rm(scratch)
     return found
 end

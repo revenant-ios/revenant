@@ -17,7 +17,7 @@ API and from the device's media library; the players stand on `MPMusicPlayerCont
 | Library | `MusicLibraryRequest`, `MusicLibraryResponse`, `MusicLibrarySectionedRequest` (titled sections), `MusicLibrarySearchRequest`, the filter and sort protocols of each type, and the library-only attributes that the device has |
 | Requests | `MusicDataRequest` and `MusicDataResponse`, with the error document mapped to `MusicDataRequest.Error` |
 | Authorization | `MusicAuthorization`, `MusicSubscription` (and `subscriptionUpdates`), `MusicTokenRequestError`, `MusicTokenRequestOptions`, the token provider types |
-| Players | `ApplicationMusicPlayer`, `SystemMusicPlayer`, `MusicPlayer` with `state` (an `ObservableObject`), `MusicPlayer.Queue` (an `ObservableObject`) and `MusicPlayer.Transition` |
+| Players | `ApplicationMusicPlayer`, `SystemMusicPlayer`, `MusicPlayer` with `state` (an `ObservableObject` and `Observable`), `MusicPlayer.Queue` (an `ObservableObject` and `Observable`) and `MusicPlayer.Transition`; the Observation module of the runtime tracks the state's playback, repeat and shuffle reads and the queue's entries |
 | Library writes | `MusicLibrary.shared` with `add`, `createPlaylist` and `edit` |
 
 ## How the requests work
@@ -108,9 +108,6 @@ the check no longer reports. These are the differences that remain:
 | `Struct MusicCatalogResourceRequestOption has been removed` | iOS 26.4 catalogue option: the API option this value names is not documented in the sources used here, so no option is sent. |
 | `Var MusicCatalogResourceRequest.options has been removed` | iOS 26.4 catalogue option: the API option this value names is not documented in the sources used here, so no option is sent. |
 | `Var MusicPlayer.Queue.affectsListeningHistory has been removed` | iOS 26.4 playback property: iOS 6 keeps no listening history the flag could affect. |
-| `Class ApplicationMusicPlayer.Queue has removed conformance to Observable` | iOS 26.4 Observation: the Observation module is not on iOS 6, so the types conform to ObservableObject only. |
-| `Class MusicPlayer.Queue has removed conformance to Observable` | iOS 26.4 Observation: the Observation module is not on iOS 6, so the types conform to ObservableObject only. |
-| `Class MusicPlayer.State has removed conformance to Observable` | iOS 26.4 Observation: the Observation module is not on iOS 6, so the types conform to ObservableObject only. |
 
 ## Checks
 

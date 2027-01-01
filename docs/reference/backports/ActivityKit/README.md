@@ -39,6 +39,32 @@ sound, the dismissal policy, and the errors' domain, codes and sentences. The av
 `AlertConfiguration`'s `title` and `body` are `Foundation.LocalizedStringResource`, which
 the Foundation of `revenant@swift-runtime` carries.
 
+## What works, and what answers how
+
+- Works on iOS 6: the attributes and the content (`ActivityContent` with its clipped relevance score, its stale date and its
+  `description`), `AlertConfiguration` (with `==`), `ActivityStyle` (with `==`), `PushType`, `ActivityUIDismissalPolicy`, `ActivityState`
+  and its stale computation, and the registry's own bookkeeping. These values are the app's and are kept as given.
+- Answers on iOS 6, as the framework's answer for a device without Live Activities: `ActivityAuthorizationInfo().areActivitiesEnabled`
+  and `frequentPushesEnabled` are `false`; `Activity.request` throws `ActivityAuthorizationError.unsupported`; `Activity.activities` is
+  empty; `activityUpdates` and the state, content and token streams carry nothing; `pushToken` and `pushToStartToken` are `nil`;
+  `ActivityAuthorizationInfo.activityEnablementUpdates` yields `false` once.
+- The answers are checked on the Mac by `frameworks/Backports/tests/ActivityKit/Answers/main.swift`, which prints them and is compared with its
+  `Answers/expected.txt`. The same check, and the digester check against Apple's iOS 26.2 interface, run in `tests/toolchain/activitykit_test.lua`.
+- The client `frameworks/Backports/tests/ActivityKit/Client/main.swift` is the code an app would write (request, update, end, the streams, the errors). The
+  suite typechecks it for iOS against Apple's module and against this module. ActivityKit is not on macOS, so the client is not run.
+
+The iterators' `next()` is non-mutating, as Apple's is: their one-shot and last-state bookkeeping lives in a small reference cell.
+
+The error texts (`failureReason`, `recoverySuggestion`) and the numeric `errorCode`s are this module's own. Apple's texts and codes
+are not in its interface, so they are not compared; no test prints them.
+
+## Gaps
+
+The digester check lists one difference from Apple's iOS 26.2 module: the compiler's own vector and builtin typedefs (`__Float16x4_t` and
+the like), which the SDK's clang import of the Objective-C `ActivityKit` module declares in every importing module. They are listed with
+that reason as the prefix group `TypeAlias __*` in `frameworks/Backports/tests/ActivityKit/api-gaps.txt`. The module does not import that clang module: on
+iOS 6 there is no `ActivityKit.framework` to link, so the clang import is not carried.
+
 ## Licence
 
 MIT, the repository's.

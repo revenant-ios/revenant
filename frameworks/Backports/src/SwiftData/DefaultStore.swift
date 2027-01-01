@@ -12,6 +12,8 @@ public final class DefaultStore: DataStore, DataStoreBatching, @unchecked Sendab
     public let configuration: ModelConfiguration
     public let coordinator: NSPersistentStoreCoordinator
     public let container: NSPersistentContainer
+    private let cacheLock = NSLock()
+    private var editingCaches = [EditingState.ID: [PersistentIdentifier: DefaultSnapshot]]()
 
     public var identifier: String { name }
 
@@ -219,14 +221,48 @@ public final class DefaultStore: DataStore, DataStoreBatching, @unchecked Sendab
     public func fetch<T>(_ request: DataStoreFetchRequest<T>) throws -> DataStoreFetchResult<T, DefaultSnapshot>
     where T: PersistentModel {
         let snapshots = try context(request.editingState).fetch(request.descriptor).map { model in
-            var related = [PersistentIdentifier: any BackingData<T>]()
+            var related = [PersistentIdentifier: any BackingData]()
             return DefaultSnapshot(from: model.persistentBackingData, relatedBackingDatas: &related)
         }
+        cache(snapshots, for: request.editingState)
         return DataStoreFetchResult(descriptor: request.descriptor, fetchedSnapshots: snapshots)
     }
 
     public func fetchCount<T>(_ request: DataStoreFetchRequest<T>) throws -> Int where T: PersistentModel {
         try context(request.editingState).fetchCount(request.descriptor)
+    }
+
+    public func initializeState(for editingState: EditingState) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        editingCaches[editingState.id] = [:]
+    }
+
+    public func invalidateState(for editingState: EditingState) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        editingCaches[editingState.id] = nil
+    }
+
+    public func cachedSnapshots(for persistentIdentifiers: [PersistentIdentifier],
+                                editingState: EditingState) throws -> [PersistentIdentifier: DefaultSnapshot] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        let cache = editingCaches[editingState.id] ?? [:]
+        var found = [PersistentIdentifier: DefaultSnapshot]()
+        for identifier in persistentIdentifiers {
+            if let snapshot = cache[identifier] { found[identifier] = snapshot }
+        }
+        return found
+    }
+
+    private func cache(_ snapshots: [DefaultSnapshot], removing identifiers: [PersistentIdentifier] = [],
+                        for editingState: EditingState) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        guard editingCaches[editingState.id] != nil else { return }
+        for snapshot in snapshots { editingCaches[editingState.id]?[snapshot.persistentIdentifier] = snapshot }
+        for identifier in identifiers { editingCaches[editingState.id]?[identifier] = nil }
     }
 
     public func fetchIdentifiers<T>(_ request: DataStoreFetchRequest<T>) throws -> [PersistentIdentifier]
@@ -264,6 +300,10 @@ public final class DefaultStore: DataStore, DataStoreBatching, @unchecked Sendab
         if let author = request.editingState.author { context.transactionAuthor = author }
         if context.hasChanges { try context.save() }
         let remapped = made.mapValues { PersistentIdentifier($0.objectID, entityName: $0.entity.name ?? "") }
+        cache((request.inserted + request.updated).map { snapshot in
+            snapshot.copy(persistentIdentifier: remapped[snapshot.persistentIdentifier] ?? snapshot.persistentIdentifier,
+                          remappedIdentifiers: remapped)
+        }, removing: request.deleted.map { $0.persistentIdentifier }, for: request.editingState)
         return DataStoreSaveChangesResult(for: identifier, remappedIdentifiers: remapped)
     }
 

@@ -28,16 +28,6 @@ public final class CoreDataBacking<Model: PersistentModel>: BackingData, Storage
         self.storage = storage
     }
 
-    public func _generateCurrentClassBackingData<CurrentClass>() -> any BackingData<CurrentClass>
-    where CurrentClass: PersistentModel {
-        CoreDataBacking<CurrentClass>(storage)
-    }
-
-    public func _superClassBackingData<SuperClass>(of givenType: any PersistentModel.Type) -> any BackingData<SuperClass>
-    where SuperClass: PersistentModel {
-        CoreDataBacking<SuperClass>(storage)
-    }
-
     private func name(_ keyPath: AnyKeyPath) -> String { storage.table.persistedName(of: keyPath) }
 
     @_disfavoredOverload

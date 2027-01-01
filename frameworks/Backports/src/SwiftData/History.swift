@@ -109,6 +109,10 @@ public struct HistoryDescriptor<TransactionType> where TransactionType: HistoryT
     public var predicate: Predicate<TransactionType>?
     public var sortBy: [SortDescriptor<TransactionType>]
 
+    public init(predicate: Predicate<TransactionType>? = nil) {
+        self.init(predicate: predicate, sortBy: [])
+    }
+
     public init(predicate: Predicate<TransactionType>? = nil, sortBy: [SortDescriptor<TransactionType>] = []) {
         self.fetchLimit = 0
         self.predicate = predicate

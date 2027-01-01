@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 import RealityKit
 import WidgetKit
@@ -52,6 +53,20 @@ func reality() {
     report("removed", String(root.children.count) + " " + String(arm.parent == nil))
 }
 
+struct Doubled: AppIntent {
+    static var title: LocalizedStringResource { "Double" }
+    @Parameter(title: "Number") var number: Int
+    func perform() async throws -> some IntentResult & ReturnsValue<Int> {
+        return .result(value: number * 2)
+    }
+}
+
+func intents() async throws {
+    let intent = Doubled()
+    intent.number = 21
+    report("intent", String(try await intent.perform().value ?? -1))
+}
+
 struct Moment: TimelineEntry {
     let date: Date
 }
@@ -64,5 +79,6 @@ func widgets() {
 }
 
 await reality()
+try await intents()
 widgets()
 print("module end")

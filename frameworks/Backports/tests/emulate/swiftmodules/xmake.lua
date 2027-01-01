@@ -7,13 +7,14 @@ includes(path.join(root, "pin.lua"))
 if is_plat("iphoneos") then
     includes(path.join(root, "packages", "apple_sdk.lua"))
 end
-local MODULES = {"realityfoundation", "realitykit", "widgetkit"}
+local MODULES = {"realityfoundation", "realitykit", "appintents", "widgetkit"}
 add_requires("revenant@backports", {alias = "backports", configs = {libraries = "SceneKitBackports,CoreSpotlightBackports,FoundationBackports"}})
 add_requires("revenant@swift-runtime", {alias = "swift-runtime"})
 add_requires("revenant@libcxx", {alias = "libcxx"})
-for _, name in ipairs(MODULES) do
-    add_requires("revenant@" .. name, {alias = name})
-end
+add_requires("revenant@realityfoundation", {alias = "realityfoundation"})
+add_requires("revenant@realitykit", {alias = "realitykit"})
+add_requires("revenant@appintents", {alias = "appintents"})
+add_requires("revenant@widgetkit", {alias = "widgetkit"})
 set_allowedplats("iphoneos")
 set_allowedarchs("iphoneos|armv7")
 set_defaultplat("iphoneos")

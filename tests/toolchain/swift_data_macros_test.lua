@@ -31,7 +31,7 @@ function failures(opt)
     local scratch = path.join(root, ".cache", "scratch", "swift-macros", "host-test")
     os.rm(scratch)
     os.mkdir(scratch)
-    local plugin = path.join(package:installdir("bin"), "SwiftDataMacros")
+    local plugin = path.join(package:installdir(), "bin", "SwiftDataMacros")
     if not os.isfile(plugin) then
         return {"swift-data-macros installs no host plugin at " .. plugin}
     end

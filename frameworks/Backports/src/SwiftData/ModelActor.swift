@@ -48,5 +48,9 @@ public class DefaultSerialModelExecutor: @unchecked Sendable, SerialModelExecuto
         }
     }
 
+    public func asUnownedSerialExecutor() -> UnownedSerialExecutor {
+        UnownedSerialExecutor(self)
+    }
+
     @objc deinit {}
 }
