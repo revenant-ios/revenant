@@ -12,7 +12,7 @@ function failures(opt)
     if not package then
         return {"the project does not require revenant@swift-data-macros"}
     end
-    local plugin = path.join(package:installdir("bin"), "SwiftDataMacros")
+    local plugin = path.join(package:installdir(), "bin", "SwiftDataMacros")
     if not os.isfile(plugin) then
         return {"swift-data-macros installs no host plugin at " .. plugin}
     end

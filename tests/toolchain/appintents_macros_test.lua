@@ -19,7 +19,7 @@ function failures(opt)
     local scratch = path.join(root, ".cache", "scratch", "swift-macros", "appintents-host-test")
     os.rm(scratch)
     os.mkdir(scratch)
-    local plugin = path.join(package:installdir("bin"), "AppIntentsMacros")
+    local plugin = path.join(package:installdir(), "bin", "AppIntentsMacros")
     if not os.isfile(plugin) then
         return {"appintents-macros installs no host plugin at " .. plugin}
     end
