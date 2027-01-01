@@ -401,6 +401,10 @@ else
         assetimage = "asset_image_backport_test.lua",
         ast_names = "ast_names_test.lua",
         attachment = "attachment_bounds_test.lua",
+        audiotoolbox_listeners = "audiotoolbox_listeners_test.lua",
+        audiotoolbox_listeners_interval = "audiotoolbox_listeners_interval_test.lua",
+        audiotoolbox_listeners_race = "audiotoolbox_listeners_race_test.lua",
+        audiotoolbox_event_listeners = "audiotoolbox_event_listeners_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
         compression = "compression_roundtrip_test.lua",
@@ -426,6 +430,8 @@ else
         lowered_import = "lowered_import_test.lua",
         lowering = "lowering_test.lua",
         markdownparser = "markdown_parser_oracle_test.lua",
+        mediaaccessibility_captions = "mediaaccessibility_captions_test.lua",
+        mediatoolbox_names = "mediatoolbox_names_test.lua",
         missing_report = "missing_report_test.lua",
         multipeer_api = "multipeerconnectivity_api_test.lua",
         multipeer_session = "multipeerconnectivity_session_test.lua",
@@ -445,6 +451,8 @@ else
         photos_adjustment = "photos_adjustment_test.lua",
         photos_content_editing_output = "photos_content_editing_output_test.lua",
         photos_picker_citations = "photos_picker_citations_test.lua",
+        quartzcore_constants = "quartzcore_constants_test.lua",
+        realityfoundation = "realityfoundation_oracle_test.lua",
         sec_access_control = "security_access_control_test.lua",
         sec_shared_web = "security_shared_web_test.lua",
         secure_collections = "secure_collections_test.lua",
@@ -475,7 +483,7 @@ if not is_plat("iphoneos") and has_config("air2es") then
 end
 
 if path.absolute(os.projectdir()) == ROOT then
-    emulate_cases("backports", path.join(os.scriptdir(), "tests", "emulate"), {"baseline", "tlsprobe", "networktls"})
+    emulate_cases("backports", path.join(os.scriptdir(), "tests", "emulate"), {"baseline", "tlsprobe", "networktls", "swiftmodules", "swiftdata"})
 end
 
 option("backports_libs", {type = "string", default = "", showmenu = true,
@@ -485,11 +493,16 @@ local RUNTIME = path.absolute(path.join(os.scriptdir(), "tests", "runtime"))
 local RUNTIME_LIBS = get_config("backports_libs")
 local RUNTIME_DIRECT = {
     "AVFAudioBackports",
+    "AudioToolboxBackports",
+    "MediaAccessibilityBackports",
+    "MediaToolboxBackports",
+    "IntentsBackports",
     "AVFoundationBackports",
     "CloudKitBackports",
     "ContactsBackports",
     "ContactsUIBackports",
     "CoreAudioKitBackports",
+    "CoreDataBackports",
     "CoreMLBackports",
     "CoreMediaBackports",
     "CoreTextBackports",
@@ -533,8 +546,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI")
-        add_syslinks("objc")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData")
+        add_syslinks("objc", "sqlite3")
     target_end()
 
     target("RevenantWeakProbe")
@@ -656,8 +669,15 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("watch_connectivity")
         add_tests("imagecapture_constants")
         add_tests("cryptotokenkit_tlv_atr")
+        add_tests("audiotoolbox_listeners")
+        add_tests("audiotoolbox_event_listeners")
+        add_tests("mediaaccessibility_captions")
+        add_tests("mediatoolbox_names")
+        add_tests("addressbook_composite")
+        add_tests("intents_value_classes")
         add_tests("protocol_ck_key_value_setting")
         add_tests("secure_collections")
+        add_tests("coredata_model_cache")
         add_tests("contacts_ui")
         add_tests("social_compose")
         add_tests("photos_live_photo_view")
@@ -906,5 +926,5 @@ if not is_plat("iphoneos") then
     host_tests("UIKit", {tightening = {"RevenantTightening.m"}, corner_path = {"RevenantCornerPath.c"}, label_background = {"RevenantLabelBackground.m"}, popover_arrow = {"RevenantPopoverArrow.c"}}, nil, {"Foundation", "CoreGraphics"})
     host_tests("UIKit", {asset_catalog = {"RevenantAssetCatalog.m"}}, nil, {"Foundation"}, {arguments = function (target, tests) return {path.join(target:autogendir(), "asset_catalog"), path.join(tests, "asset_catalog")} end})
     host_tests("UIKit", {asset_color = {"RevenantAssetColor.m", "RevenantAssetCatalog.m", "RevenantColorSpace.c"}}, nil, {"Foundation", "CoreGraphics"}, {arguments = function (target, tests) return {path.join(target:autogendir(), "asset_color"), path.join(tests, "asset_catalog")} end})
-    host_tests("AuthenticationServices", {authorization = {"ASAuthorizationController.m", "ASAuthorizationPlatformPublicKeyCredentialProvider.m", "ASAuthorizationPlatformPublicKeyCredentialRequests.m", "ASAuthorizationRequest.m", "ASConstants13_0.m", "RevenantASAppleIDButtonMetrics.m"}}, nil, {"Foundation", "AuthenticationServices", "AppKit"}, {defines = {"REVENANT_HOST_BUILD"}})
+    host_tests("AuthenticationServices", {authorization = {"ASAuthorizationController.m", "ASAuthorizationPlatformPublicKeyCredentialProvider.m", "ASAuthorizationPlatformPublicKeyCredentialRequests.m", "ASAuthorizationRequest.m", "ASAuthorizationSecurityKeyPublicKeyCredentialProvider.m", "ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest.m", "ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest.m", "ASConstants13_0.m", "RevenantASBridge.m", "RevenantASAppleIDButtonMetrics.m"}}, nil, {"Foundation", "AuthenticationServices", "AppKit"}, {defines = {"REVENANT_HOST_BUILD"}})
 end

@@ -8,7 +8,6 @@ package("activitykit")
 
     on_load("iphoneos", function (package)
         package:add("deps", "revenant@swift-runtime", {alias = "swift-runtime"})
-        package:add("deps", "revenant@appintents", {alias = "appintents"})
         package:add("links", "ActivityKit")
         package:add("frameworks", "Foundation", "CoreFoundation")
     end)

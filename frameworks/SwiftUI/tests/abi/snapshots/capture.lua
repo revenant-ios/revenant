@@ -1,4 +1,5 @@
 local BUNDLE = "dev.revenant.snapshot.screens"
+local NAME = "revenant screens of process "
 local DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation"
 local RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 local SCREENS = {"buttonStyle", "primitiveButtonStyle", "toggleStyle", "textFieldStyle", "labelStyle",
@@ -8,6 +9,25 @@ local json = import("core.base.json")
 
 local function simctl(args, options)
     return os.iorunv("xcrun", table.join({"simctl"}, args), options)
+end
+
+local function running_process(pid)
+    return os.execv("/bin/ps", {"-p", pid}, {try = true, stdout = os.nuldev(), stderr = os.nuldev()}) == 0
+end
+
+local function delete(udid)
+    simctl({"delete", udid})
+end
+
+local function delete_left_behind()
+    for _, devices in pairs(json.decode(simctl({"list", "devices", "--json"})).devices) do
+        for _, device in ipairs(devices) do
+            local pid = device.name:match("^" .. NAME .. "(%d+)$")
+            if pid and not running_process(pid) then
+                delete(device.udid)
+            end
+        end
+    end
 end
 
 local function wait_until(predicate, seconds, message)
@@ -36,7 +56,8 @@ function main(out)
                        "--output-partial-info-plist", path.join(out, "partial.plist")})
     os.vrunv("codesign", {"-s", "-", "--force", app})
 
-    local udid = simctl({"create", "revenant-screens", DEVICE_TYPE, RUNTIME}):trim()
+    delete_left_behind()
+    local udid = simctl({"create", NAME .. os.getpid(), DEVICE_TYPE, RUNTIME}):trim()
     local ok, failure = true, nil
     try { function ()
         simctl({"boot", udid})
@@ -48,13 +69,21 @@ function main(out)
         for _, name in ipairs(SCREENS) do
             simctl({"launch", "--terminate-running-process", udid, BUNDLE}, {envs = {SIMCTL_CHILD_SCREEN = name}})
             wait_until(running, 300, "the snapshot app did not start for " .. name)
-            os.sleep(4000)
             local container = simctl({"get_app_container", udid, BUNDLE, "data"}):trim()
-            local frame = json.decode(io.readfile(path.join(container, "Documents", name .. "-frame.json")))
+            local written = path.join(container, "Documents", name .. "-frame.json")
+            wait_until(function () return os.isfile(written) end, 300, "the snapshot app laid out no " .. name)
+            local frame = json.decode(io.readfile(written))
             local crop = {x = math.floor(frame.x * frame.scale + 0.5), y = math.floor(frame.y * frame.scale + 0.5),
                           width = math.floor(frame.width * frame.scale + 0.5), height = math.floor(frame.height * frame.scale + 0.5)}
             local full = path.join(out, name .. "-full.png")
-            simctl({"io", udid, "screenshot", full})
+            local previous
+            wait_until(function ()
+                simctl({"io", udid, "screenshot", full})
+                local current = hash.sha256(full)
+                local settled = current == previous
+                previous = current
+                return settled
+            end, 300, "the picture of " .. name .. " kept changing")
             local cropped = path.join(out, name .. ".png")
             os.vrunv("sips", {"-c", tostring(crop.height), tostring(crop.width), "--cropOffset", tostring(crop.y), tostring(crop.x), full, "--out", cropped})
             table.insert(manifest, string.format("%-22s %dx%d px at scale %g, container %gx%g pt at x=%g y=%g, %s",
@@ -65,8 +94,7 @@ function main(out)
     end, catch { function (errors)
         ok, failure = false, errors
     end } }
-    simctl({"shutdown", udid}, {try = true})
-    simctl({"delete", udid}, {try = true})
+    delete(udid)
     if not ok then
         raise(failure)
     end

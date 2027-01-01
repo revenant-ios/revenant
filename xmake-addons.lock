@@ -5,10 +5,10 @@
     toolchain = {
         repo = {
             branch = "main",
-            commit = "784bc77e62dc253a316bcf4e9b894d6b1ff1562d",
+            commit = "4045ece1f87b7dabdfc3a6611419f5e8c96b160e",
             url = "https://github.com/revenant-ios/toolchain.git"
         },
-        version = "035ced74"
+        version = "4045ece1"
     },
     ["xmake-luals"] = {
         repo = {

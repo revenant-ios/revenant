@@ -97,7 +97,10 @@
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest *copy = [[[self class] allocWithZone:zone] revenant_initWithProvider:self.provider challenge:_challenge name:_name userID:_userID];
+    ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest *copy = [super copyWithZone:zone];
+    copy->_challenge = _challenge;
+    copy->_name = _name;
+    copy->_userID = _userID;
     copy->_displayName = [_displayName copy];
     copy->_userVerificationPreference = _userVerificationPreference;
     copy->_attestationPreference = _attestationPreference;
@@ -164,7 +167,8 @@
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    ASAuthorizationPlatformPublicKeyCredentialAssertionRequest *copy = [[[self class] allocWithZone:zone] revenant_initWithProvider:self.provider challenge:_challenge];
+    ASAuthorizationPlatformPublicKeyCredentialAssertionRequest *copy = [super copyWithZone:zone];
+    copy->_challenge = _challenge;
     copy->_allowedCredentials = [_allowedCredentials copy];
     copy->_userVerificationPreference = _userVerificationPreference;
     return copy;

@@ -48,7 +48,7 @@ package("swift-foundation")
         local triple = package:arch() .. "-apple-ios" .. minimum
         local sdk = toolchain:config("sdkdir")
         local resources = path.join(runtime:installdir(), "lib", "swift")
-        local flags = table.join({"-target", triple, "-sdk", sdk},
+        local flags = table.join({"-target", triple, "-sdk", sdk, "-Xfrontend", "-disable-availability-checking"},
                                  swift.toolchain_flags({architecture = package:arch(), deployment = minimum, resources = resources,
                                                         availability = toolchain:config("availability")}))
         local device = path.absolute("build_revenant-iphoneos")

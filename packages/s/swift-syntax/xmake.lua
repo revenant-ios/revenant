@@ -13,13 +13,19 @@ package("swift-syntax")
         local ninja = import("lib.detect.find_tool")("ninja")
         local sdk = os.iorunv("xcrun", {"--sdk", "macosx", "--show-sdk-path"}):trim()
         local swiftc = os.iorunv("xcrun", {"--find", "swiftc"}):trim()
+        local source = package:installdir("src")
+        os.cp("CMakeLists.txt", source)
+        for _, folder in ipairs({"Sources", "cmake"}) do
+            os.cp(folder, source)
+        end
         local build = package:installdir("build")
         os.mkdir(build)
-        os.vrunv(cmake.program, {"-G", "Ninja", "-S", path.absolute("."), "-B", build,
+        os.vrunv(cmake.program, {"-G", "Ninja", "-S", source, "-B", build,
                                  "-DCMAKE_MAKE_PROGRAM=" .. ninja.program,
                                  "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_OSX_SYSROOT=" .. sdk,
                                  "-DCMAKE_Swift_COMPILER=" .. swiftc})
         os.vrunv(cmake.program, {"--build", build})
-        os.cp(path.join(path.absolute("."), "LICENSE.txt"), package:installdir("share"))
+        os.vrunv(cmake.program, {"--build", build, "--target", "SwiftCompilerPlugin"})
+        os.cp("LICENSE.txt", package:installdir("share"))
         print("%s: %s is built in %s; its CMake config is in %s", package:name(), package:version_str(), build, path.join(build, "cmake", "modules"))
     end)

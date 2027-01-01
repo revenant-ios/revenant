@@ -135,11 +135,11 @@ public final class Activity<Attributes>: Identifiable, RevenantRegisteredActivit
         public typealias Element = Activity<Attributes>
 
         public struct Iterator: AsyncIteratorProtocol {
-            private var sent = false
+            private let cursor = RevenantIteratorCursor()
 
-            public mutating func next() async -> Activity<Attributes>? {
-                guard !sent else { return nil }
-                sent = true
+            public func next() async -> Activity<Attributes>? {
+                guard !cursor.sent else { return nil }
+                cursor.sent = true
                 return Activity<Attributes>.activities.first
             }
         }
@@ -150,18 +150,18 @@ public final class Activity<Attributes>: Identifiable, RevenantRegisteredActivit
     public struct ActivityStateUpdates: AsyncSequence {
         public typealias Element = ActivityState
 
-        public struct Iterator: AsyncIteratorProtocol {
+        public struct Iterator: AsyncIteratorProtocol, @unchecked Sendable {
             private let activity: Activity<Attributes>
-            private var last: ActivityState?
+            private let cursor = RevenantIteratorCursor()
 
             init(activity: Activity<Attributes>) {
                 self.activity = activity
             }
 
-            public mutating func next() async -> ActivityState? {
+            public func next() async -> ActivityState? {
                 let state = activity.activityState
-                guard state != last else { return nil }
-                last = state
+                guard state != cursor.last else { return nil }
+                cursor.last = state
                 return state
             }
         }
@@ -176,15 +176,15 @@ public final class Activity<Attributes>: Identifiable, RevenantRegisteredActivit
 
         public struct Iterator: AsyncIteratorProtocol {
             private let activity: Activity<Attributes>
-            private var sent = false
+            private let cursor = RevenantIteratorCursor()
 
             init(activity: Activity<Attributes>) {
                 self.activity = activity
             }
 
-            public mutating func next() async -> ContentState? {
-                guard !sent else { return nil }
-                sent = true
+            public func next() async -> ContentState? {
+                guard !cursor.sent else { return nil }
+                cursor.sent = true
                 return activity.contentState
             }
         }
@@ -199,15 +199,15 @@ public final class Activity<Attributes>: Identifiable, RevenantRegisteredActivit
 
         public struct Iterator: AsyncIteratorProtocol {
             private let activity: Activity<Attributes>
-            private var sent = false
+            private let cursor = RevenantIteratorCursor()
 
             init(activity: Activity<Attributes>) {
                 self.activity = activity
             }
 
-            public mutating func next() async -> ActivityContent<ContentState>? {
-                guard !sent else { return nil }
-                sent = true
+            public func next() async -> ActivityContent<ContentState>? {
+                guard !cursor.sent else { return nil }
+                cursor.sent = true
                 return activity.content
             }
         }
@@ -223,16 +223,16 @@ public final class Activity<Attributes>: Identifiable, RevenantRegisteredActivit
         public struct Iterator: AsyncIteratorProtocol {
             private let activity: Activity<Attributes>?
             private let startToken: Bool
-            private var sent = false
+            private let cursor = RevenantIteratorCursor()
 
             init(activity: Activity<Attributes>?, startToken: Bool) {
                 self.activity = activity
                 self.startToken = startToken
             }
 
-            public mutating func next() async -> Data? {
-                guard !sent else { return nil }
-                sent = true
+            public func next() async -> Data? {
+                guard !cursor.sent else { return nil }
+                cursor.sent = true
                 return startToken ? RevenantActivityRegistry.shared.pushToStartToken(of: Attributes.self) : activity?.pushToken
             }
         }

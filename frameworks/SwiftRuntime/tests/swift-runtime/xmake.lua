@@ -6,6 +6,7 @@ local HERE = os.scriptdir()
 
 local SCRIPTS = {
     date_format_style = "date_format_style_test.lua",
+    localized_string = "localized_string_test.lua",
     locale_language = "locale_language_test.lua",
     url_percent_encoded = "url_percent_encoded_test.lua",
     file_handle_swift = "file_handle_swift_test.lua",
@@ -18,7 +19,7 @@ target("swift_runtime")
     set_kind("phony")
     set_default(false)
     add_tests("date_format_style", "locale_language", "url_percent_encoded", "file_handle_swift", "presentation_intent",
-              "attributed_string_markdown", "symbol_effects")
+              "attributed_string_markdown", "symbol_effects", "localized_string")
     on_test(function (target, opt)
         local name = path.filename(opt.name)
         local ok = import("revenant.workspace", {anonymous = true}).task(target:name() .. "-" .. name, function ()

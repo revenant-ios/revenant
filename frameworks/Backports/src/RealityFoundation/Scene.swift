@@ -3,38 +3,100 @@ import CoreMedia
 import SceneKit
 import Foundation
 
-@frozen public struct BoundingBox: Equatable {
-    public var min: SIMD3<Float>
-    public var max: SIMD3<Float>
+@frozen public struct BoundingBox: Hashable, Sendable {
+    public static let empty = BoundingBox()
+
+    public var min: SIMD3<Float> = SIMD3<Float>(repeating: .infinity)
+    public var max: SIMD3<Float> = SIMD3<Float>(repeating: -.infinity)
+
+    public init() {}
 
     public init(min: SIMD3<Float>, max: SIMD3<Float>) {
         self.min = min
         self.max = max
     }
 
-    public init() {
-        min = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
-        max = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
+    public var isEmpty: Bool {
+        min.x > max.x || min.y > max.y || min.z > max.z
     }
 
-    public var center: SIMD3<Float> { (min + max) / 2 }
+    public var center: SIMD3<Float> { isEmpty ? .zero : (min + max) / 2 }
 
-    public var extents: SIMD3<Float> { max - min }
+    public var extents: SIMD3<Float> { isEmpty ? .zero : max - min }
 
-    public var corners: [SIMD3<Float>] {
-        [SIMD3<Float>(min.x, min.y, min.z), SIMD3<Float>(max.x, min.y, min.z),
-         SIMD3<Float>(min.x, max.y, min.z), SIMD3<Float>(max.x, max.y, min.z),
-         SIMD3<Float>(min.x, min.y, max.z), SIMD3<Float>(max.x, min.y, max.z),
-         SIMD3<Float>(min.x, max.y, max.z), SIMD3<Float>(max.x, max.y, max.z)]
+    public var boundingRadius: Float { isEmpty ? 0 : simd_length(extents) / 2 }
+
+    public func union(_ point: SIMD3<Float>) -> BoundingBox {
+        BoundingBox(min: simd_min(min, point), max: simd_max(max, point))
     }
 
-    public mutating func extend(with corner: SIMD3<Float>) {
-        min = simd_min(min, corner)
-        max = simd_max(max, corner)
+    public mutating func formUnion(_ point: SIMD3<Float>) {
+        self = union(point)
+    }
+
+    public func union(_ other: BoundingBox) -> BoundingBox {
+        BoundingBox(min: simd_min(min, other.min), max: simd_max(max, other.max))
+    }
+
+    public mutating func formUnion(_ other: BoundingBox) {
+        self = union(other)
+    }
+
+    public func contains(_ point: SIMD3<Float>) -> Bool {
+        point.x >= min.x && point.y >= min.y && point.z >= min.z && point.x <= max.x && point.y <= max.y && point.z <= max.z
+    }
+
+    public func contains(_ boundingBox: BoundingBox) -> Bool {
+        boundingBox.min.x >= min.x && boundingBox.min.y >= min.y && boundingBox.min.z >= min.z
+            && boundingBox.max.x <= max.x && boundingBox.max.y <= max.y && boundingBox.max.z <= max.z
+    }
+
+    public func intersects(_ boundingBox: BoundingBox) -> Bool {
+        min.x <= boundingBox.max.x && min.y <= boundingBox.max.y && min.z <= boundingBox.max.z
+            && max.x >= boundingBox.min.x && max.y >= boundingBox.min.y && max.z >= boundingBox.min.z
+    }
+
+    public func transformed(by transform: float4x4) -> BoundingBox {
+        guard !isEmpty else { return self }
+        var box = BoundingBox()
+        for corner in [SIMD3<Float>(min.x, min.y, min.z), SIMD3<Float>(max.x, min.y, min.z),
+                       SIMD3<Float>(min.x, max.y, min.z), SIMD3<Float>(max.x, max.y, min.z),
+                       SIMD3<Float>(min.x, min.y, max.z), SIMD3<Float>(max.x, min.y, max.z),
+                       SIMD3<Float>(min.x, max.y, max.z), SIMD3<Float>(max.x, max.y, max.z)] {
+            let placed = transform * SIMD4<Float>(corner, 1)
+            box.formUnion(SIMD3<Float>(placed.x, placed.y, placed.z))
+        }
+        return box
+    }
+
+    public mutating func transform(by transform: float4x4) {
+        self = transformed(by: transform)
+    }
+
+    public func distanceSquared(toPoint point: SIMD3<Float>) -> Float {
+        simd_length_squared(point - simd_clamp(point, min, max))
     }
 
     public static func == (a: BoundingBox, b: BoundingBox) -> Bool {
         a.min == b.min && a.max == b.max
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(min)
+        hasher.combine(max)
+    }
+}
+
+extension BoundingBox {
+    mutating func extend(with point: SIMD3<Float>) {
+        formUnion(point)
+    }
+
+    var corners: [SIMD3<Float>] {
+        [SIMD3<Float>(min.x, min.y, min.z), SIMD3<Float>(max.x, min.y, min.z),
+         SIMD3<Float>(min.x, max.y, min.z), SIMD3<Float>(max.x, max.y, min.z),
+         SIMD3<Float>(min.x, min.y, max.z), SIMD3<Float>(max.x, min.y, max.z),
+         SIMD3<Float>(min.x, max.y, max.z), SIMD3<Float>(max.x, max.y, max.z)]
     }
 }
 

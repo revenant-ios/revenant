@@ -246,6 +246,29 @@ local function class_text(classes, name)
     return table.concat(lines, "\n")
 end
 
+function category_only(lines, scoped)
+    local classes, categories = {}, {}
+    for _, line in ipairs(lines) do
+        local name = string.match(line, "^@implementation ([%w_]+)%s*{?%s*$")
+        if name then
+            classes[name] = true
+        end
+    end
+    for _, line in ipairs(scoped) do
+        local name = string.match(line, "^@implementation ([%w_]+)%s*%(")
+        if name then
+            categories[name] = true
+        end
+    end
+    local only = {}
+    for name in pairs(categories) do
+        if not classes[name] then
+            only[name] = true
+        end
+    end
+    return only
+end
+
 function model(text, prefix, known)
     local classes = classes_of(text, prefix)
     local names = {}

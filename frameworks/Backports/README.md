@@ -443,18 +443,3 @@ These demand-map references are SDK declarations whose availability lowering bel
 - `Foundation.PresentationIntent` is the Swift overlay type used by a consumer's `BrowserMarkdown.swift`; the Objective-C
   `NSPresentationIntent` implementation is `frameworks/Backports/src/Foundation/NSPresentationIntent15.m`.
 
-The Swift overlays below are built as targets of this component, and each builds only for an iOS its backport reaches.
-Below that release the build refuses, and the wrapper package refuses on load, with "not yet backported". None of these is
-a supported minimum: each closes when its backport makes it build at iOS 6.
-
-- `swiftRealityFoundation` and `swiftRealityKit` below iOS 8: they load SceneKit, and the SceneKit members they import
-  (`SCNHitTestResult`, `-[SCNView hitTest:options:]`, `+[SCNNode nodeWithGeometry:]`) are not backported yet. RealityKit's
-  UIKit part is open too. [RealityFoundation below iOS 8](../../docs/reference/backports/RealityFoundation/SceneKit.md)
-  says what brings them back.
-- `MusicKit` (wrapper `revenant@musickit`): `frameworks/Backports/src/MusicKit/Catalog.swift` uses `URLQueryItem` with `queryItems`, which needs
-  iOS 8. Its `URLComponents` use is exported by the backport's alias. Its build refuses with
-  "not yet backported" before it compiles.
-- `SwiftData` (wrapper `revenant@swift-data`): `frameworks/Backports/src/SwiftData/DefaultStore.swift` imports `FoundationEssentials`, which the
-  iOS 6 SDK does not provide. Its build refuses with "not yet backported" before it compiles.
-
-None of these is built or required by the swift job, and their wrappers refuse on load with the same message.
