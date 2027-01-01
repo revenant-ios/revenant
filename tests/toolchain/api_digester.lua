@@ -1,4 +1,4 @@
-local DEFAULT_TARGET = "arm64-apple-ios16.0"
+local DEFAULT_TARGET = "arm64-apple-ios26.2"
 
 local function run(program, args)
     local output, failure
@@ -66,13 +66,26 @@ function check(found, scratch, module, sources, gaps, opt)
     if not reported then
         return
     end
-    local known = {}
+    local known, groups = {}, {}
     for line in io.readfile(gaps):gmatch("[^\n]+") do
         local key = line:match("^(.-)\t")
-        known[key or line] = true
+        key = key or line
+        if key:sub(-1) == "*" then
+            table.insert(groups, key:sub(1, -2))
+        else
+            known[key] = true
+        end
+    end
+    local function grouped(text)
+        for _, prefix in ipairs(groups) do
+            if text:sub(1, #prefix) == prefix then
+                return true
+            end
+        end
+        return false
     end
     for text in pairs(reported) do
-        if not known[text] then
+        if not known[text] and not grouped(text) then
             table.insert(found, "the interface of " .. module .. " differs from Apple's and the difference has no reason in "
                 .. path.filename(gaps) .. ": " .. text)
         end
