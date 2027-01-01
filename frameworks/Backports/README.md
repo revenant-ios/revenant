@@ -89,8 +89,10 @@ umbrella header; there is no `<N>.c`.
   that exports it: the install name of the `.tbd` that lists `X`, or the framework binary of its header when no `.tbd`
   lists it. When the system has `X`, the forwarder tail-calls it with the same arguments. When the system does not, the
   forwarder aborts naming the member, as a stub does. A variadic function, or a signature the generator cannot split
-  into a return type and parameter types, gets no stub: the count `not stubbed` names it, and an app that calls it
-  fails to link. The assembly trampolines of such functions follow the same rule: a trampoline `frameworks/Backports/src/` implements is a
+  into a return type and parameter types, gets no stub and no forwarder; the generator's log does not name it (the
+  count `unavailable on iOS (not stubbed)` counts other members). The variadic functions are the `C function` rows of
+  the facts whose signature has `...`. The SDK 27.2 has 13 (listed under [Variadic C functions](#variadic-c-functions)),
+  and only the ones the iOS 6.1.3 release lacks need an implementation in `frameworks/Backports/src/`. The assembly trampolines of such functions follow the same rule: a trampoline `frameworks/Backports/src/` implements is a
   strong definition, and a stub is weak.
 - Swift function stubs are weak definitions bound to the mangled symbol, so the strong definition in `frameworks/Backports/src/` wins at link
   time within a library. They have no forwarder (see Limits).
@@ -221,9 +223,39 @@ into their class, and from the objects with `nm`, which lists each method implem
 - A global is copied once, when the library loads, so a system value that changes later is not seen.
 - A Swift function stub is linked with the library and has no forwarder, so on iOS 7 and later it shadows the system's
   Swift symbol.
-- A variadic C function is not stubbed (the count `not stubbed` names them), so an app that calls one fails to link.
+- A variadic C function has no symbol in the backports unless `frameworks/Backports/src/` implements it. The two the iOS 6.1.3
+  release lacks are listed under [Variadic C functions](#variadic-c-functions); `CGColorConversionInfoCreateFromList` is
+  not implemented there.
 - A Swift member that is unavailable on iOS is not detected: the digester's JSON carries `intro_iOS` and `declAttributes`
   but no iOS-unavailable marker, so the Swift stubs cover every Swift symbol the SDK declares.
+
+## Variadic C functions
+
+The SDK 27.2 declares 13 variadic C functions (the `C function` rows of the facts whose signature has `...`). Each is checked
+against the exports of every library in the iOS 6.1.3 dyld shared cache of the `iphoneos-firmware` package, the same
+cache the device release of the lowering reads:
+
+| Function | SDK framework | SDK introduced | iOS 6.1.3 | In the backports |
+| --- | --- | --- | --- | --- |
+| `cblas_errprn`, `cblas_xerbla` | Accelerate | iOS 4.0 | exported by vecLib | none, the system's |
+| `CFStringCreateWithFormat`, `CFStringAppendFormat` | CoreFoundation | not annotated | exported | none, the system's |
+| `CFCalendarComposeAbsoluteTime`, `CFCalendarDecomposeAbsoluteTime`, `CFCalendarAddComponents`, `CFCalendarGetComponentDifference` | CoreFoundation | not annotated | exported | none, the system's |
+| `NSLog` | Foundation | not annotated | exported | none, the system's |
+| `SCDynamicStoreKeyCreate` | SystemConfiguration | not annotated | exported | none, the system's |
+| `_NSDictionaryOfVariableBindings` | UIKit | iOS 6.0 | exported by Foundation | none, the system's |
+| `CFStringCreateStringWithValidatedFormat` | CoreFoundation | iOS 16.0 | not exported | `src/CoreFoundation/CFStringCreateStringWithValidatedFormat.m`, over the `va_list` variant |
+| `CGColorConversionInfoCreateFromList` | CoreGraphics | iOS 10.0 | not exported; the release has no `CGColorConversionInfo` | not implemented |
+
+The `va_list` variant of the validated-format function, `CFStringCreateStringWithValidatedFormatAndArguments` (iOS 16.0),
+is implemented in `src/CoreFoundation/CFStringCreateStringWithValidatedFormatAndArguments.m` with the NSString renderer
+of `NSString (RevenantValidatedFormat)`, so it needs FoundationBackports at run time. Its `formatOptions` dictionary is
+not read: the SDK headers name no key of it, so a locale cannot be taken from it, and the renderer uses no locale.
+`CGColorConversionInfoCreateFromList` and its `va_list` variant `CGColorConversionInfoCreateFromListWithArguments` need the
+colour conversion type, which the release lacks, so the backports do not provide them. Whether an app that calls one of them
+links against the release without a weak reference is not verified here.
+
+The backports' host test `frameworks/Backports/tests/CoreFoundation/validated_format_test.m` checks the two functions
+against the renderer (four checks).
 
 ## Open gaps
 
