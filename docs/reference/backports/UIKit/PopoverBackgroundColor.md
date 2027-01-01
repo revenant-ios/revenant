@@ -1,7 +1,7 @@
 # The background color of a `UIPopoverController` on iOS 6
 
 `-[UIPopoverController backgroundColor]` is iOS 7. On iOS 6 the selector `setBackgroundColor:` is not implemented, so an application that calls it
-fails. An application that checks it first with `respondsToSelector:` is answered by a stub that does not implement it.
+raises `NSInvalidArgumentException`. An application that checks it first with `respondsToSelector:` is answered NO, as on iOS 6 itself.
 
 ## What the backports do
 

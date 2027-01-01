@@ -414,7 +414,7 @@ if is_plat("iphoneos") and not SELECTED then
     for _, library in ipairs(LIBRARIES) do
         table.insert(built, library.name)
     end
-    backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua"}, built)
+    backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua", method_stubs = "method_stubs_test.lua"}, built)
 else
     backports_tests("backports", {
         archived_settings = "archived_settings_test.lua",
@@ -542,12 +542,15 @@ local RUNTIME_DIRECT = {
     "HealthKitBackports",
     "IOSurfaceBackports",
     "ImageCaptureCoreBackports",
+    "MetalBackports",
     "OpenGLESBackports",
+    "PassKitBackports",
     "PhotosBackports",
     "SceneKitBackports",
     "SpriteKitBackports",
     "SecurityBackports",
     "SocialBackports",
+    "SystemBackports",
     "UIKitBackports",
     "VideoSubscriberAccountBackports",
     "VideoToolboxBackports",
@@ -673,6 +676,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("spritekit_labels")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
+        add_tests("written_methods")
         add_tests("libsystem_simd")
         add_tests("cf_mutable_cast")
         add_tests("gesture_failure")
