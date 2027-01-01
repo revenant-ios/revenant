@@ -442,6 +442,7 @@ else
         libsystem = "libsystem_test.lua",
         libsystem_at = "libsystem_at_test.lua",
         libsystem_dispatch = "libsystem_dispatch_test.lua",
+        libsystem_simd = "libsystem_simd_test.lua",
         libsystem_unfair = "libsystem_unfair_test.lua",
         lowered_import = "lowered_import_test.lua",
         lowering = "lowering_test.lua",
@@ -651,6 +652,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("scenekit_members")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
+        add_tests("libsystem_simd")
         add_tests("cf_mutable_cast")
         add_tests("gesture_failure")
         add_tests("popover_controller_background_color")
