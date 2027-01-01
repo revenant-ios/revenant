@@ -48,13 +48,21 @@ function main(out)
         for _, name in ipairs(SCREENS) do
             simctl({"launch", "--terminate-running-process", udid, BUNDLE}, {envs = {SIMCTL_CHILD_SCREEN = name}})
             wait_until(running, 300, "the snapshot app did not start for " .. name)
-            os.sleep(4000)
             local container = simctl({"get_app_container", udid, BUNDLE, "data"}):trim()
-            local frame = json.decode(io.readfile(path.join(container, "Documents", name .. "-frame.json")))
+            local written = path.join(container, "Documents", name .. "-frame.json")
+            wait_until(function () return os.isfile(written) end, 300, "the snapshot app laid out no " .. name)
+            local frame = json.decode(io.readfile(written))
             local crop = {x = math.floor(frame.x * frame.scale + 0.5), y = math.floor(frame.y * frame.scale + 0.5),
                           width = math.floor(frame.width * frame.scale + 0.5), height = math.floor(frame.height * frame.scale + 0.5)}
             local full = path.join(out, name .. "-full.png")
-            simctl({"io", udid, "screenshot", full})
+            local previous
+            wait_until(function ()
+                simctl({"io", udid, "screenshot", full})
+                local current = hash.sha256(full)
+                local settled = current == previous
+                previous = current
+                return settled
+            end, 300, "the picture of " .. name .. " kept changing")
             local cropped = path.join(out, name .. ".png")
             os.vrunv("sips", {"-c", tostring(crop.height), tostring(crop.width), "--cropOffset", tostring(crop.y), tostring(crop.x), full, "--out", cropped})
             table.insert(manifest, string.format("%-22s %dx%d px at scale %g, container %gx%g pt at x=%g y=%g, %s",

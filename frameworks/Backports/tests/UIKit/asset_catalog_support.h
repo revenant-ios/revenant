@@ -60,7 +60,7 @@ static BOOL asset_catalog_compile(NSString *source, NSString *output, NSString *
     [task waitUntilExit];
     BOOL compiled = task.terminationStatus == 0 && [[NSFileManager defaultManager] fileExistsAtPath:[output stringByAppendingPathComponent:@"Assets.car"]];
     if (!compiled)
-        printf("actool ended with %d and said:\n%.*s\n", task.terminationStatus, (int)said.length, (const char *)said.bytes);
+        fprintf(stderr, "actool exited %d: %.*s\n", task.terminationStatus, (int)said.length, (const char *)said.bytes);
     return compiled;
 }
 

@@ -27,7 +27,7 @@ The documents of revenant, by kind ([Diátaxis](https://diataxis.fr)): tutorials
 | Document | About |
 | --- | --- |
 | [SwiftRuntime](reference/swift-runtime/README.md) | the Swift runtime's overlays for iOS 6 (the `swift-runtime` package) and their suites |
-| [EmulatorGuest](reference/emulator-guest/README.md) | the guest programs `revenant-runner`, `revenant-sblaunch` and `revenant-shot` (the `emulator-guest` package) |
+| [EmulatorGuest](reference/emulator-guest/README.md) | the guest programs `revenant-runner`, `revenant-sblaunch`, `revenant-shot` and `revenant-installer` (the `emulator-guest` package) |
 | [AppleCompat](reference/apple-compat/README.md) | the `apple-compat` shims: what a current library calls and iOS 6 lacks, and their suites |
 | [Gateway](reference/gateway/README.md) | the package that gives installed applications what their iOS lacks (`revenant-retarget`), `revenant-reexport` for a device's shared cache, and their checks |
 | [SwiftEmbedded](reference/swift-embedded/README.md) | Embedded Swift's `Swift` module and Unicode tables (the `swift-embedded` package) |
@@ -131,6 +131,8 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [ImageIO image metadata on iOS 6](reference/backports/ImageIO/README.md) | the `CGImageMetadata` API that iOS 6 lacks: paths, the XMP packet, the EXIF/TIFF/GPS/IPTC bridge, the macOS differences, and what is not built |
 | [WatchConnectivity on iOS 6](reference/backports/WatchConnectivity/README.md) | the session answers on a device without a watch, the error code they carry, and the choices the headers do not settle |
 | [VideoSubscriberAccount on iOS 6](reference/backports/VideoSubscriberAccount/README.md) | the value classes (request, provider response, metadata, application provider, manager result) against macOS, and the service-backed classes that are not built |
+| [ImageCaptureCore constants on iOS 6](reference/backports/ImageCaptureCore/README.md) | the 32 constants that iOS 6 lacks, their macOS values, the host and emulator checks, and the classes that are not built |
+| [CryptoTokenKit on iOS 6](reference/backports/CryptoTokenKit/README.md) | the TLV records and the ATR parser against macOS (261 lines agree on the host and on the emulator), and the reader and token classes that are not built |
 | [libSystem compatibility calls](reference/backports/libSystem/README.md) | the missing `clock_getres` and `*at` file operations, host comparisons, iOS 6 timestamp precision and path snapshot limitation |
 | [libSystem: memset_s](reference/backports/libSystem/memset_s.md) | the C11 `memset_s` that iOS 6 lacks, its Darwin answers, who gets it and what it costs |
 | [libSystem: os_unfair_lock_lock and os_unfair_lock_unlock](reference/backports/libSystem/os_unfair_lock.md) | the iOS 10 lock on iOS 6: the wait queue behind it, the owner checks, the priority inversion on a jailbroken iOS 6 device, and the per-image queue |
@@ -170,6 +172,8 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [AuthenticationServices: answers](reference/backports/AuthenticationServices/Answers.md) | what each passkey, security key, account creation and web browser API answers on iOS 6, and why |
 | [CloudKit: CKError](reference/backports/CloudKit/CKError.md) | `CKError` |
 | [CloudKit: CKRecord](reference/backports/CloudKit/CKRecord.md) | `CKRecord`, not yet visible to Swift on armv7 and iOS 6.1.3 |
+| [ContactsUI: the picker and the card](reference/backports/ContactsUI/README.md) | the contact picker and the contact card over iOS 6's own screens, and the differences from iOS 9 |
+| [ContactsUI: the Swift module](reference/backports/ContactsUI/SwiftModule.md) | `ContactAccessButton` and the access picker under the permission model of iOS 6 |
 | [Core Data on iOS 6](reference/backports/CoreData/README.md) | the model kept inside a store, so that a store written with an older model opens |
 | [CoreGraphics: the type of an image](reference/backports/CoreGraphics/ImageType.md) | which images answer `CGImageGetUTType` on iOS 6, how the type is kept, and which images it does not cover |
 | [CoreImage: orientation](reference/backports/CoreImage/README.md) | the CGImagePropertyOrientation forms of CIImage on iOS 6, and the EXIF forms the release already has |
