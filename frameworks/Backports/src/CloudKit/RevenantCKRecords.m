@@ -23,7 +23,7 @@ CKRecord *RevenantCKRecordFromResult(NSDictionary *result, NSSet *desiredKeys)
         if (desiredKeys && ![desiredKeys containsObject:key]) {
             continue;
         }
-        [record setObject:fields[key] forKey:key];
+        RevenantCKRecordSetServerValue(record, fields[key], key);
     }
 
     if ([record respondsToSelector:@selector(setRecordChangeTag:)]) {

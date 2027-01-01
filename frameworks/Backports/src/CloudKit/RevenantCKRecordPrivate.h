@@ -9,7 +9,10 @@
     CKRecordID *_lastModifiedUserRecordID;
     NSDate *_modificationDate;
     NSMutableDictionary *_fields;
+    NSMutableDictionary *_encryptedFields;
     NSMutableArray *_changedKeys;
+    NSMutableArray *_changedEncryptedKeys;
+    id _encryptedValues;
 }
 @property (nonatomic, copy) NSString *recordType;
 @property (nonatomic, copy) CKRecordID *recordID;
@@ -20,5 +23,8 @@
 @property (nonatomic, copy, nullable) NSDate *modificationDate;
 @end
 extern void RevenantCKRecordSetParent(CKRecord *_Nonnull record, CKReference *_Nullable parent);
+extern void RevenantCKRecordSetShare(CKRecord *_Nonnull record, CKReference *_Nullable share);
+extern NSArray *_Nonnull RevenantCKRecordEncryptedKeys(CKRecord *_Nonnull record);
+extern void RevenantCKRecordSetServerValue(CKRecord *_Nonnull record, id _Nullable value, NSString *_Nonnull key);
 extern void RevenantCKRecordSetParentReferenceFromRecordID(CKRecord *_Nonnull record, CKRecordID *_Nullable parentRecordID);
 extern void RevenantCKRecordSetParentReferenceFromRecord(CKRecord *_Nonnull record, CKRecord *_Nullable parentRecord);

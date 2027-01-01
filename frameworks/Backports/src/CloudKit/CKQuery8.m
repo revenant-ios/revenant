@@ -8,6 +8,14 @@
 
 - (instancetype)initWithRecordType:(CKRecordType)recordType predicate:(NSPredicate *)predicate
 {
+    if (!recordType) {
+        [[NSException exceptionWithName:@"CKException" reason:@"recordType can not be nil" userInfo:nil] raise];
+    }
+    if (!predicate) {
+        [[NSException exceptionWithName:@"CKException"
+                                 reason:@"predicate can not be nil. Use [NSPredicate predicateWithFormat:@\"TRUEPREDICATE\"] to query for all records of a given type"
+                               userInfo:nil] raise];
+    }
     self = [super init];
     if (self) {
         _recordType = [recordType copy];
@@ -22,6 +30,8 @@
     if (self) {
         _recordType = [[coder decodeObjectOfClass:[NSString class] forKey:@"recordType"] copy];
         _predicate = [coder decodeObjectOfClass:[NSPredicate class] forKey:@"predicate"];
+        _sortDescriptors = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [NSSortDescriptor class], nil]
+                                                 forKey:@"sortDescriptors"];
     }
     return self;
 }

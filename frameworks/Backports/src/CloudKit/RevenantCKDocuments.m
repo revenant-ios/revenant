@@ -1,6 +1,7 @@
 #import "RevenantCloudKit.h"
 #import "RevenantCKConstants.h"
 #import "RevenantCKSubscription.h"
+#import "RevenantCKRecordPrivate.h"
 
 #import <objc/runtime.h>
 
@@ -213,7 +214,6 @@ static NSOperationQueue *RevenantCKQueue(void)
 + (void)complete:(NSOperation *)operation
 {
     objc_setAssociatedObject(operation, "RevenantCKFinished", @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [operation setValue:@YES forKey:@"finished"];
 }
 
 + (void)cancelAll
@@ -291,4 +291,87 @@ CKShareMetadata *RevenantCKShareMetadataWithDocument(NSDictionary *document, CKC
         metadata.hierarchicalRootRecordID = RevenantCKRecordIDFromDocument(document[@"hierarchicalRootRecordID"]);
     }
     return metadata;
+}
+
+static NSDictionary *RevenantCKSentFields(CKRecord *record, CKRecordSavePolicy policy)
+{
+    NSDictionary *all = RevenantCKFieldsToJSON(RevenantCKFieldsSnapshot(record));
+    NSMutableDictionary *sent = policy == CKRecordSaveAllKeys || !record.recordChangeTag ? [all mutableCopy] : [NSMutableDictionary dictionary];
+    for (NSString *key in record.changedKeys) {
+        sent[key] = all[key] ?: @{@"value": [NSNull null]};
+    }
+    return sent;
+}
+
+static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecordSavePolicy policy, NSError **error)
+{
+    NSString *name = record.recordID.recordName;
+    if (RevenantCKRecordEncryptedKeys(record).count) {
+        *error = RevenantCKError(CKErrorInvalidArguments,
+                                 [NSString stringWithFormat:@"%@ has encrypted values, which the Web Services of CloudKit do not document, so they are not sent", name],
+                                 nil);
+        return nil;
+    }
+    if (record.parent || record.share) {
+        *error = RevenantCKError(CKErrorInvalidArguments,
+                                 [NSString stringWithFormat:@"%@ has a parent or share reference, which the Web Services of CloudKit do not document, so it is not sent", name],
+                                 nil);
+        return nil;
+    }
+    NSMutableDictionary *document = [NSMutableDictionary dictionary];
+    document[@"recordName"] = name;
+    document[@"fields"] = RevenantCKSentFields(record, policy);
+    NSString *operationType;
+    if (policy != CKRecordSaveIfServerRecordUnchanged) {
+        operationType = @"forceUpdate";
+        document[@"recordType"] = record.recordType;
+    } else if (!record.recordChangeTag) {
+        operationType = @"create";
+        document[@"recordType"] = record.recordType;
+    } else {
+        operationType = @"update";
+        document[@"recordChangeTag"] = record.recordChangeTag;
+    }
+    return @{@"operationType": operationType, @"record": document};
+}
+
+NSDictionary *RevenantCKModifyRecordsDocument(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
+                                              CKRecordSavePolicy policy, BOOL atomic, NSError **error)
+{
+    CKRecordZoneID *zone = nil;
+    NSMutableArray *operations = [NSMutableArray array];
+    NSMutableDictionary *refused = [NSMutableDictionary dictionary];
+    for (CKRecord *record in saves) {
+        if (!zone) {
+            zone = record.recordID.zoneID;
+        } else if (![zone isEqual:record.recordID.zoneID]) {
+            *error = RevenantCKError(CKErrorInvalidArguments, @"The records are in several zones, and one request takes one zone", nil);
+            return nil;
+        }
+        NSError *itemError = nil;
+        NSDictionary *operation = RevenantCKRecordOperationDocument(record, policy, &itemError);
+        if (operation) {
+            [operations addObject:operation];
+        } else {
+            refused[record.recordID] = itemError;
+        }
+    }
+    for (CKRecordID *recordID in deletes) {
+        if (!zone) {
+            zone = recordID.zoneID;
+        } else if (![zone isEqual:recordID.zoneID]) {
+            *error = RevenantCKError(CKErrorInvalidArguments, @"The records are in several zones, and one request takes one zone", nil);
+            return nil;
+        }
+        [operations addObject:@{@"operationType": @"forceDelete", @"record": @{@"recordName": recordID.recordName}}];
+    }
+    if (refused.count) {
+        *error = RevenantCKError(CKErrorPartialFailure, @"Some records cannot be sent", @{CKPartialErrorsByItemIDKey: refused});
+        return nil;
+    }
+    if (!zone) {
+        *error = RevenantCKError(CKErrorInvalidArguments, @"The request has no records", nil);
+        return nil;
+    }
+    return @{@"operations": operations, @"zoneID": RevenantCKZoneIDDocument(zone), @"atomic": @(atomic)};
 }
