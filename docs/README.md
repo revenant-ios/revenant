@@ -186,7 +186,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [Metal: linear texture alignment](reference/backports/Metal/LinearTextureAlignment.md) | the row alignment a device reports per pixel format, the padded-row readback fix, and the slice forms of getBytes and replaceRegion |
 | [Metal: textures the driver does not draw into](reference/backports/Metal/NarrowTextures.md) | the power-of-two sizes the SGX driver refuses as a framebuffer attachment, and the renderbuffer that takes their place |
 | [Metal: the background lifecycle](reference/backports/Metal/Lifecycle.md) | why an OpenGL ES context kills the app in the background, the variant table of the device probe, what is restored across the background, and the pixel check on a jailbroken iOS 6 device |
-| [MusicKit](reference/backports/MusicKit/README.md) | MusicKit for a legacy Apple platform |
+| [MusicKit](reference/backports/MusicKit/README.md) | MusicKit for iOS 6: the catalogue types and requests of Apple's interface, the players on MPMusicPlayerController, what is not provided, and the host check against the macOS module |
 | [NaturalLanguage](reference/backports/NaturalLanguage/README.md) | the Swift forms of the recognizer, tokenizer, tagger, model and embedding members, and their refined Objective-C names |
 | [Network: nw_connection](reference/backports/Network/connection.md) | what a connection reports when it is refused, restarted, cancelled or closed by its peer, compared with Apple's library |
 | [NetworkExtension on iOS 6](reference/backports/NetworkExtension/README.md) | the on-demand rules and VPN protocol value classes compared with the macOS framework, and the VPN services not built |
