@@ -13,12 +13,16 @@ NSString *RevenantLegibleText(NSData *bytes)
     return [[NSString alloc] initWithBytes:data length:length encoding:NSUTF8StringEncoding] ?: @"";
 }
 
-NSArray *RevenantReadLegibleCues(AVAsset *asset, NSInteger subtitleIndex)
+NSArray *RevenantReadLegibleCues(AVAsset *asset, CMPersistentTrackID trackID)
 {
-    NSArray *tracks = [asset tracksWithMediaType:AVMediaTypeSubtitle];
-    if (subtitleIndex < 0 || (NSUInteger)subtitleIndex >= tracks.count)
+    if (trackID == kCMPersistentTrackID_Invalid)
         return @[];
-    AVAssetTrack *track = tracks[(NSUInteger)subtitleIndex];
+    AVAssetTrack *track = [asset trackWithTrackID:trackID];
+    if (!track || ![track.mediaType isEqualToString:AVMediaTypeSubtitle])
+        return @[];
+    NSArray *descriptions = track.formatDescriptions;
+    if (!descriptions.count || CMFormatDescriptionGetMediaSubType((__bridge CMFormatDescriptionRef)descriptions[0]) != 'tx3g')
+        return @[];
     NSError *error = nil;
     AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:&error];
     if (!reader)

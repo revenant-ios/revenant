@@ -39,7 +39,7 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
     dispatch_queue_t _queue;
     __weak AVPlayerItem *_item;
     NSArray *_cues;
-    NSInteger _cueTrack;
+    CMPersistentTrackID _cueTrack;
     NSUInteger _next;
     dispatch_source_t _timer;
     CMTime _lastTime;
@@ -51,7 +51,7 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
     if ((self = [super init])) {
         _nativeSubtypes = [subtypes copy] ?: @[];
         _queue = dispatch_queue_create("revenant.legible.output", DISPATCH_QUEUE_SERIAL);
-        _cueTrack = -1;
+        _cueTrack = kCMPersistentTrackID_Invalid;
     }
     return self;
 }
@@ -110,7 +110,7 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
         self->_item = item;
         self->_attached = YES;
         self->_lastTime = kCMTimeInvalid;
-        self->_cueTrack = -1;
+        self->_cueTrack = kCMPersistentTrackID_Invalid;
         self->_cues = @[];
         dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self->_queue);
         __weak AVPlayerItemLegibleOutput *weakSelf = self;
@@ -149,23 +149,19 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
                               DISPATCH_TIME_FOREVER, 2 * NSEC_PER_MSEC);
 }
 
-- (NSInteger)revenant_selectedTrackIndex:(AVPlayerItem *)item
+- (CMPersistentTrackID)revenant_selectedTrackID:(AVPlayerItem *)item
 {
     AVMediaSelectionGroup *group = [item.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];
     if (!group)
-        return -1;
+        return kCMPersistentTrackID_Invalid;
     AVMediaSelectionOption *selected = nil;
     if ([item respondsToSelector:@selector(selectedMediaOptionInMediaSelectionGroup:)])
         selected = [item selectedMediaOptionInMediaSelectionGroup:group];
     else if ([item respondsToSelector:@selector(currentMediaSelection)])
         selected = [[item currentMediaSelection] selectedMediaOptionInMediaSelectionGroup:group];
-    if (!selected)
-        return -1;
-    NSUInteger tracks = [item.asset tracksWithMediaType:AVMediaTypeSubtitle].count;
-    if (!tracks)
-        return -1;
-    NSUInteger index = [group.options indexOfObject:selected];
-    return tracks == group.options.count ? (NSInteger)index : 0;
+    if (!selected || ![selected respondsToSelector:@selector(trackID)])
+        return kCMPersistentTrackID_Invalid;
+    return (CMPersistentTrackID)[(id)selected trackID];
 }
 
 - (void)revenant_tick
@@ -173,12 +169,12 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
     AVPlayerItem *item = _item;
     if (!_attached || !item)
         return;
-    NSInteger track = [self revenant_selectedTrackIndex:item];
+    CMPersistentTrackID track = [self revenant_selectedTrackID:item];
     if (track != _cueTrack) {
         _cueTrack = track;
         _next = 0;
         _lastTime = kCMTimeInvalid;
-        _cues = track < 0 ? @[] : RevenantReadLegibleCues(item.asset, track);
+        _cues = RevenantReadLegibleCues(item.asset, track);
     }
     CMTime now = item.currentTime;
     if (!CMTIME_IS_VALID(now) || CMTIME_IS_INDEFINITE(now)) {

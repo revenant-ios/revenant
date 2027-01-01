@@ -12,11 +12,14 @@ library defines it, and adds the `AVPlayerItem` methods that attach it. Sources:
 
 ## Which track
 
-The output delivers the track of the item's selected legible option: the option's index in the asset's legible selection group is
-the index of the subtitle track. With no selected option the output delivers nothing, as Apple's does. The selection is read on
-each wake-up, so a change of selection takes effect at the next wake-up.
+The output delivers the track of the item's selected legible option. The option's own track id (`trackID` of the
+`AVMediaSelectionOption`) names the subtitle track, and the cues are read from that track by id. An option that names no track
+delivers nothing, and so does an item with no selected option, as Apple's does. The selection is read on each wake-up, so a change
+of selection takes effect at the next wake-up.
 
-The mapping of option to track by index is the backport's; the device check in the explanation page is what verifies it.
+The track is never chosen by position. On the host, the options of an asset with three subtitle tracks (each with a normal and a
+forced option) follow the track order of the file, so a test cannot show the mapping by reordering; it shows that each option
+delivers the text of its own track.
 
 ## What is delivered
 
@@ -53,6 +56,9 @@ selection is checked on the device (see the explanation page).
 
 ## Host suite
 
+`frameworks/Backports/tests/avfoundation_legible_tracks_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_tracks_main.m`
+with three subtitle tracks (`deu`, `eng`, `fra`), each with a normal and a forced option, and checks the option-to-track mapping.
+
 `frameworks/Backports/tests/avfoundation_legible_output_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_output_main.m`
 and requires:
 
@@ -63,6 +69,7 @@ and requires:
 | no selection | 0 callbacks while a subtitle-only item plays | 4 callbacks |
 | wake-ups playing | fewer than 2 a second | 50 a second |
 | wake-ups paused | fewer than 2 a second | 50 a second |
+| option to track | each of six options (three subtitle tracks) delivers the text of its own track | every option delivers `Cue deu` |
 
 The measured wake-ups on the host are 0.3 a second playing and 0.7 a second paused. The test writes its subtitle movie itself. Its track
 language is `und`: with `eng`, the same movie fails to play on macOS (`-12710`), for a reason not found.

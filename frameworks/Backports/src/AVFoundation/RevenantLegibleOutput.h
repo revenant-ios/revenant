@@ -8,7 +8,7 @@
 - (instancetype)initWithStart:(CMTime)start text:(NSString *)text sample:(CMSampleBufferRef)sample;
 @end
 
-NSArray *RevenantReadLegibleCues(AVAsset *asset, NSInteger subtitleIndex);
+NSArray *RevenantReadLegibleCues(AVAsset *asset, CMPersistentTrackID trackID);
 NSString *RevenantLegibleText(NSData *bytes);
 
 @interface AVPlayerItemLegibleOutput (RevenantInternal)
