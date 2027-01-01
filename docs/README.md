@@ -27,7 +27,7 @@ The documents of revenant, by kind ([Diátaxis](https://diataxis.fr)): tutorials
 | Document | About |
 | --- | --- |
 | [SwiftRuntime](reference/swift-runtime/README.md) | the Swift runtime's overlays for iOS 6 (the `swift-runtime` package) and their suites |
-| [EmulatorGuest](reference/emulator-guest/README.md) | the guest programs `revenant-runner`, `revenant-sblaunch` and `revenant-shot` (the `emulator-guest` package) |
+| [EmulatorGuest](reference/emulator-guest/README.md) | the guest programs `revenant-runner`, `revenant-sblaunch`, `revenant-shot` and `revenant-installer` (the `emulator-guest` package) |
 | [AppleCompat](reference/apple-compat/README.md) | the `apple-compat` shims: what a current library calls and iOS 6 lacks, and their suites |
 | [Gateway](reference/gateway/README.md) | the package that gives installed applications what their iOS lacks (`revenant-retarget`), `revenant-reexport` for a device's shared cache, and their checks |
 | [SwiftEmbedded](reference/swift-embedded/README.md) | Embedded Swift's `Swift` module and Unicode tables (the `swift-embedded` package) |

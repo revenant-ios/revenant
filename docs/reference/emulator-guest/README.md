@@ -9,12 +9,16 @@ The component is [frameworks/EmulatorGuest](../../../frameworks/EmulatorGuest/RE
 | `revenant-shot` | takes the device's screen with `UIGetScreenImage` and writes it as a PNG to the path it is given |
 | `revenant-installer` | answers the emulator's requests in `/private/var/revenant/install/requests`: `refresh` gives an application the host placed in `/Applications` to root, registers it with LaunchServices, removes the installation cache, restarts installd with SIGKILL so it rebuilds its maps, checks through `MobileInstallationLookup` that the application is listed, and only then posts `com.apple.mobile.application_installed`; `apps` lists installd's System or User applications (`MobileInstallationLookup`, which needs the `Lookup` SPI entitlement the program carries); `launch` runs `revenant-sblaunch`; `deb` runs `dpkg -i` when the root has dpkg |
 
-Package: `emulator-guest` (`revenant@emulator-guest`), which installs the three programs built from `src/guest/`. The entitlements
+Package: `emulator-guest` (`revenant@emulator-guest`), which installs the four programs built from `src/guest/`. The entitlements
 of `revenant-sblaunch` are in the same folder. The guest links the platform frameworks of the device (CoreFoundation,
 Foundation, UIKit), so it stays in this repository and not in the toolchain.
 
 The emulator that runs the guest is the package `emulator` in [the toolchain](https://github.com/revenant-ios/toolchain). The
 emulator include of a project, `--emulate=y`, requires both. See [the emulate guide](https://github.com/revenant-ios/toolchain/blob/main/docs/guides/toolchain/emulate.md).
+
+A Mac project without the iOS toolchain, as the emulator's application, takes `revenant@emulator-guest-release`: the same programs
+for armv7 and iOS 6.0, downloaded from the release `emulator-guest-<version>` of this repository. A change to `src/guest/` that the
+application needs is published as a new version, built from a commit of `main`, and added to that recipe.
 
 ## Tests on the emulator
 
