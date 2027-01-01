@@ -1,6 +1,42 @@
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
+#import <objc/runtime.h>
+#import "RevenantLegibleOutput.h"
+
+static int gTicks = 0;
+static int gDeallocs = 0;
+static int gCallbacks = 0;
+
+@interface CountingTicks : NSObject
+@end
+
+@implementation CountingTicks
+
+- (void)revenant_countedTick
+{
+    gTicks++;
+    [self revenant_countedTick];
+}
+
+@end
+
+@interface CountedDelegate : NSObject <AVPlayerItemLegibleOutputPushDelegate>
+@end
+
+@implementation CountedDelegate
+
+- (void)dealloc
+{
+    gDeallocs++;
+}
+
+- (void)legibleOutput:(AVPlayerItemLegibleOutput *)output didOutputAttributedStrings:(NSArray<NSAttributedString *> *)strings nativeSampleBuffers:(NSArray *)nativeSamples forItemTime:(CMTime)itemTime
+{
+    gCallbacks++;
+}
+
+@end
 
 static void put32(NSMutableData *d, uint32_t v) { uint32_t b = CFSwapInt32HostToBig(v); [d appendBytes:&b length:4]; }
 static void put16(NSMutableData *d, uint16_t v) { uint16_t b = CFSwapInt16HostToBig(v); [d appendBytes:&b length:2]; }
@@ -141,49 +177,67 @@ static NSURL *writeSubtitleMovie(NSURL *url)
     return [movie writeToURL:url atomically:YES] ? url : nil;
 }
 
-@interface LegibleSink : NSObject <AVPlayerItemLegibleOutputPushDelegate>
-@property (nonatomic, strong) NSMutableArray *lines;
-@end
-
-@implementation LegibleSink
-
-- (void)legibleOutput:(AVPlayerItemLegibleOutput *)output didOutputAttributedStrings:(NSArray<NSAttributedString *> *)strings nativeSampleBuffers:(NSArray *)nativeSamples forItemTime:(CMTime)itemTime
+static void pump(NSTimeInterval seconds)
 {
-    NSMutableArray *texts = [NSMutableArray array];
-    for (NSAttributedString *string in strings)
-        [texts addObject:string.string];
-    [self.lines addObject:[NSString stringWithFormat:@"callback at %.3f strings [%@]", CMTimeGetSeconds(itemTime), [texts componentsJoinedByString:@"|"]]];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
 }
-
-@end
 
 int main(int argc, char **argv)
 {
+    setlinebuf(stdout);
     @autoreleasepool {
-        NSURL *url = writeSubtitleMovie([NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"legible-input.mov"]]);
-        if (!url) {
-            printf("LEGIBLE the movie was not written\n");
-            return 1;
+        Method original = class_getInstanceMethod([AVPlayerItemLegibleOutput class], @selector(revenant_tick));
+        Method counted = class_getInstanceMethod([CountingTicks class], @selector(revenant_countedTick));
+        if (original && counted && class_getInstanceMethod([CountingTicks class], @selector(revenant_countedTick))) {
+            Class target = [AVPlayerItemLegibleOutput class];
+            IMP countedIMP = method_getImplementation(counted);
+            class_addMethod(target, @selector(revenant_countedTick), countedIMP, method_getTypeEncoding(counted));
+            Method added = class_getInstanceMethod(target, @selector(revenant_countedTick));
+            method_exchangeImplementations(original, added);
         }
+
+        {
+            AVPlayerItemLegibleOutput *output = [[AVPlayerItemLegibleOutput alloc] initWithMediaSubtypesForNativeRepresentation:@[]];
+            @autoreleasepool {
+                CountedDelegate *delegate = [[CountedDelegate alloc] init];
+                [output setDelegate:delegate queue:dispatch_get_main_queue()];
+            }
+            printf("CHECK weakDelegate deallocs %d delegateNil %d\n", gDeallocs, output.delegate == nil);
+        }
+
+        NSData *big = [NSData dataWithBytes:(uint8_t[]){0xFE, 0xFF, 0x00, 0x48, 0x00, 0xE9, 0x00, 0x6C, 0x00, 0x6C, 0x00, 0x6F} length:12];
+        NSData *little = [NSData dataWithBytes:(uint8_t[]){0xFF, 0xFE, 0x48, 0x00, 0xE9, 0x00, 0x6C, 0x00, 0x6C, 0x00, 0x6F, 0x00} length:12];
+        printf("CHECK utf16 big %s little %s\n", [RevenantLegibleText(big) UTF8String], [RevenantLegibleText(little) UTF8String]);
+
+        NSURL *url = argc > 1 ? [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[1]]]
+            : writeSubtitleMovie([NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"legible-defects.mov"]]);
         AVPlayerItem *item = [AVPlayerItem playerItemWithURL:url];
         AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
-        LegibleSink *sink = [[LegibleSink alloc] init];
-        sink.lines = [NSMutableArray array];
-        AVPlayerItemLegibleOutput *output = [[AVPlayerItemLegibleOutput alloc] initWithMediaSubtypesForNativeRepresentation:@[]];
-        output.advanceIntervalForDelegateInvocation = 0;
-        [output setDelegate:sink queue:dispatch_get_main_queue()];
-        [item addOutput:output];
+        AVPlayerItemLegibleOutput *legible = [[AVPlayerItemLegibleOutput alloc] initWithMediaSubtypesForNativeRepresentation:@[]];
+        CountedDelegate *sink = [[CountedDelegate alloc] init];
+        [legible setDelegate:sink queue:dispatch_get_main_queue()];
+        [item addOutput:legible];
         NSDate *ready = [NSDate dateWithTimeIntervalSinceNow:10];
         while (item.status != AVPlayerItemStatusReadyToPlay && [ready timeIntervalSinceNow] > 0)
-            [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+            pump(0.01);
+        if (argc > 2 && strcmp(argv[2], "select") == 0) {
+            AVMediaSelectionGroup *group = [item.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];
+            BOOL selectable = [item respondsToSelector:@selector(selectMediaOption:inMediaSelectionGroup:)];
+            if (group.options.count && selectable)
+                [item selectMediaOption:group.options.firstObject inMediaSelectionGroup:group];
+            printf("CHECK selection options %lu selectable %d item %ld\n", (unsigned long)group.options.count, selectable, (long)item.status);
+        }
+        gTicks = 0;
+        gCallbacks = 0;
         [player play];
-        NSDate *until = [NSDate dateWithTimeIntervalSinceNow:4.5];
-        while ([until timeIntervalSinceNow] > 0)
-            [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
-        for (NSString *line in sink.lines)
-            printf("%s\n", [line UTF8String]);
-        printf("LEGIBLE end item status %ld time %.3f\n", (long)item.status, CMTimeGetSeconds(item.currentTime));
-        [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+        pump(3.0);
+        printf("CHECK playingNoSelection callbacks %d ticksPerSecond %.1f itemTime %.2f\n", gCallbacks, gTicks / 3.0, CMTimeGetSeconds(item.currentTime));
+        [player pause];
+        gTicks = 0;
+        pump(3.0);
+        printf("CHECK pausedNoSelection ticksPerSecond %.1f\n", gTicks / 3.0);
+        if (argc == 1)
+            [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
     }
     return 0;
 }

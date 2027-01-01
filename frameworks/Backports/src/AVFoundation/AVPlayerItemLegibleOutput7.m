@@ -3,6 +3,9 @@
 #import <CoreMedia/CoreMedia.h>
 #import "RevenantLegibleOutput.h"
 
+static const NSTimeInterval RevenantLegiblePausedCheck = 0.5;
+static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
+
 @implementation RevenantLegibleCue
 
 @synthesize start = _start;
@@ -29,16 +32,18 @@
 
 @implementation AVPlayerItemLegibleOutput {
     NSArray *_nativeSubtypes;
-    id<AVPlayerItemLegibleOutputPushDelegate> _delegate;
+    __weak id<AVPlayerItemLegibleOutputPushDelegate> _delegate;
     dispatch_queue_t _delegateQueue;
     NSTimeInterval _advanceInterval;
     BOOL _suppressesPlayerRendering;
     dispatch_queue_t _queue;
     __weak AVPlayerItem *_item;
     NSArray *_cues;
+    NSInteger _cueTrack;
     NSUInteger _next;
     dispatch_source_t _timer;
     CMTime _lastTime;
+    BOOL _attached;
 }
 
 - (instancetype)initWithMediaSubtypesForNativeRepresentation:(NSArray *)subtypes
@@ -46,6 +51,7 @@
     if ((self = [super init])) {
         _nativeSubtypes = [subtypes copy] ?: @[];
         _queue = dispatch_queue_create("revenant.legible.output", DISPATCH_QUEUE_SERIAL);
+        _cueTrack = -1;
     }
     return self;
 }
@@ -102,11 +108,11 @@
 {
     dispatch_async(_queue, ^{
         self->_item = item;
-        self->_next = 0;
-        self->_lastTime = kCMTimeZero;
-        self->_cues = RevenantReadLegibleCues(item.asset);
+        self->_attached = YES;
+        self->_lastTime = kCMTimeInvalid;
+        self->_cueTrack = -1;
+        self->_cues = @[];
         dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self->_queue);
-        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 0), 20 * NSEC_PER_MSEC, 5 * NSEC_PER_MSEC);
         __weak AVPlayerItemLegibleOutput *weakSelf = self;
         dispatch_source_set_event_handler(timer, ^{
             AVPlayerItemLegibleOutput *output = weakSelf;
@@ -118,12 +124,14 @@
         });
         self->_timer = timer;
         dispatch_resume(timer);
+        [self revenant_tick];
     });
 }
 
 - (void)revenant_detach
 {
     dispatch_async(_queue, ^{
+        self->_attached = NO;
         if (self->_timer) {
             dispatch_source_cancel(self->_timer);
             self->_timer = NULL;
@@ -133,11 +141,51 @@
     });
 }
 
+- (void)revenant_arm:(NSTimeInterval)delay
+{
+    if (!_timer)
+        return;
+    dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(delay, 0.001) * NSEC_PER_SEC)),
+                              DISPATCH_TIME_FOREVER, 2 * NSEC_PER_MSEC);
+}
+
+- (NSInteger)revenant_selectedTrackIndex:(AVPlayerItem *)item
+{
+    AVMediaSelectionGroup *group = [item.asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];
+    if (!group)
+        return -1;
+    AVMediaSelectionOption *selected = nil;
+    if ([item respondsToSelector:@selector(selectedMediaOptionInMediaSelectionGroup:)])
+        selected = [item selectedMediaOptionInMediaSelectionGroup:group];
+    else if ([item respondsToSelector:@selector(currentMediaSelection)])
+        selected = [[item currentMediaSelection] selectedMediaOptionInMediaSelectionGroup:group];
+    if (!selected)
+        return -1;
+    NSUInteger tracks = [item.asset tracksWithMediaType:AVMediaTypeSubtitle].count;
+    if (!tracks)
+        return -1;
+    NSUInteger index = [group.options indexOfObject:selected];
+    return tracks == group.options.count ? (NSInteger)index : 0;
+}
+
 - (void)revenant_tick
 {
-    CMTime now = _item.currentTime;
-    if (!CMTIME_IS_VALID(now) || CMTIME_IS_INDEFINITE(now))
+    AVPlayerItem *item = _item;
+    if (!_attached || !item)
         return;
+    NSInteger track = [self revenant_selectedTrackIndex:item];
+    if (track != _cueTrack) {
+        _cueTrack = track;
+        _next = 0;
+        _lastTime = kCMTimeInvalid;
+        _cues = track < 0 ? @[] : RevenantReadLegibleCues(item.asset, track);
+    }
+    CMTime now = item.currentTime;
+    if (!CMTIME_IS_VALID(now) || CMTIME_IS_INDEFINITE(now)) {
+        [self revenant_arm:RevenantLegiblePausedCheck];
+        return;
+    }
+    BOOL progressed = CMTIME_IS_VALID(_lastTime) && CMTimeCompare(now, _lastTime) != 0;
     if (CMTimeCompare(now, _lastTime) < 0) {
         NSUInteger index = 0;
         while (index < _cues.count && CMTimeCompare(((RevenantLegibleCue *)_cues[index]).start, now) <= 0)
@@ -161,6 +209,17 @@
                 [delegate legibleOutput:self didOutputAttributedStrings:@[text] nativeSampleBuffers:natives forItemTime:start];
             });
     }
+    if (_next >= _cues.count) {
+        [self revenant_arm:RevenantLegibleSelectionCheck];
+        return;
+    }
+    if (!progressed) {
+        [self revenant_arm:RevenantLegiblePausedCheck];
+        return;
+    }
+    RevenantLegibleCue *next = _cues[_next];
+    NSTimeInterval untilNext = CMTimeGetSeconds(CMTimeSubtract(next.start, CMTimeAdd(now, CMTimeMakeWithSeconds(_advanceInterval, 1000))));
+    [self revenant_arm:untilNext];
 }
 
 @end

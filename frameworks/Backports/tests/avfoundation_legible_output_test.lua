@@ -9,14 +9,6 @@ local LEGIBLE = {
     path.join(SOURCES, "AVPlayerItem+LegibleOutput7.m"),
 }
 
-local RECORDED = {
-    "callback at 0.000 strings []",
-    "callback at 0.500 strings [First cue]",
-    "callback at 1.500 strings []",
-    "callback at 1.800 strings [Second cue]",
-    "callback at 2.800 strings []",
-}
-
 local function clang()
     return os.iorunv("xcrun", {"--sdk", "macosx", "--find", "clang"}):trim()
 end
@@ -25,35 +17,27 @@ local function macos_sdk()
     return os.iorunv("xcrun", {"--sdk", "macosx", "--show-sdk-path"}):trim()
 end
 
-local function lines_of(text)
-    local lines = {}
-    for line in string.gmatch(text, "([^\n]*)\n") do
-        table.insert(lines, line)
-    end
-    return lines
-end
-
 function main()
     local work = workspace.fresh("avfoundation-legible-output")
     local program = path.join(work, "legible_output")
-    local flags = {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-framework", "Foundation", "-framework", "AVFoundation", "-framework", "CoreMedia"}
+    local flags = {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-I", SOURCES, "-framework", "Foundation", "-framework", "AVFoundation", "-framework", "CoreMedia"}
     os.vrunv(clang(), table.join(flags, {MAIN}, LEGIBLE, {"-o", program}))
-    local lines = lines_of(os.iorunv(program, {}))
-
-    local delivered = {}
-    for _, line in ipairs(lines) do
-        if string.match(line, "^callback at ") then
-            table.insert(delivered, line)
-        end
+    local text = os.iorunv(program, {})
+    local checks = {}
+    for line in string.gmatch(text, "CHECK ([^\n]*)") do
+        local name, rest = string.match(line, "^(%S+) (.*)$")
+        checks[name] = rest
     end
-    local differing = {}
-    for index = 1, math.max(#RECORDED, #delivered) do
-        if RECORDED[index] ~= delivered[index] then
-            table.insert(differing, string.format("callback %d\n    recorded: %s\n    backport:  %s", index, tostring(RECORDED[index]), tostring(delivered[index])))
-        end
-    end
-    assert(#differing == 0, "the legible output delivers other strings than the AVFoundation recording:\n  " .. table.concat(differing, "\n  ") .. "\nall lines:\n  " .. table.concat(lines, "\n  "))
-
+    local weak = checks.weakDelegate
+    assert(weak == "deallocs 1 delegateNil 1", "the output holds its delegate strongly; AVFoundation holds it weakly (got: " .. tostring(weak) .. ")")
+    assert(checks.utf16 == "big H\u{e9}llo little H\u{e9}llo", "tx3g text with a byte order mark is not decoded (got: " .. tostring(checks.utf16) .. ")")
+    local playing = string.match(checks.playingNoSelection or "", "^callbacks (%d+) ticksPerSecond ([%d%.]+)")
+    assert(playing ~= nil, "no playing check ran")
+    local callbacks, ticks = string.match(checks.playingNoSelection, "^callbacks (%d+) ticksPerSecond ([%d%.]+)")
+    assert(tonumber(callbacks) == 0, "a legible output delivers without a selected option (" .. callbacks .. " callbacks)")
+    assert(tonumber(ticks) < 2, "the output wakes " .. ticks .. " times a second while playing with no selection")
+    local paused = tonumber(string.match(checks.pausedNoSelection or "", "ticksPerSecond ([%d%.]+)"))
+    assert(paused ~= nil and paused < 2, "the output wakes " .. tostring(paused) .. " times a second while paused")
     os.tryrm(work)
-    print(string.format("AVFOUNDATION_LEGIBLE_OUTPUT_TEST passed (%d callbacks agree with the recorded AVPlayerItemLegibleOutput sequence)", #delivered))
+    print("AVFOUNDATION_LEGIBLE_OUTPUT_TEST passed (weak delegate, byte order mark, no callbacks without a selection, wakes below two a second)")
 end

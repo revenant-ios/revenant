@@ -122,7 +122,33 @@ has not been measured.
 
 ## Legible output
 
-`AVPlayerItemLegibleOutput` is implemented for subtitle tracks: the cues are read with `AVAssetReader`, which works on iOS 6.1.3 for
-`tx3g` tracks (measured above), and delivered at the item's clock. The reference page lists what differs from Apple's output, in
-particular that the backport does not consult the legible selection, because on macOS a subtitle-only item fails once a legible option
-is selected. `AVPlayerItemMetadataOutput` is not implemented; the reference page gives the reason.
+`AVPlayerItemLegibleOutput` is implemented for subtitle tracks, and the reference page lists the differences from Apple's output. The
+cues are read with `AVAssetReader` (which reads `tx3g` on iOS 6.1.3, measured above). The output follows the item's selected legible
+option: the selection is read with `selectedMediaOptionInMediaSelectionGroup:` on the item when iOS 6 has it, and with
+`currentMediaSelection` otherwise (that one is a backport, not a system method).
+
+Measured on the iPhone 4S (iOS 6.1.3), with a file that has video, audio and an English `tx3g` track (the file AVPlayer selects a
+legible option for on its own):
+
+| Run | Callbacks in 3 s of playback | Wake-ups a second, playing | Wake-ups a second, paused |
+| --- | --- | --- | --- |
+| backport, before the fixes | 4 | 50.0 | 50.3 |
+| backport, after the fixes | 3 (the cue at 0 s was delivered before the count began) | 1.3 to 1.7 | 0.7 to 2.0 |
+
+The subtitle-only file, which has no video, does not play on the phone without a selection, and a selection on it makes the item fail
+(status 2). So a selection check with delivery needs the video file. The host agrees: the same subtitle-only file fails when an option
+is selected (`-12710`). The run without a selection on the video file still delivered callbacks, so a legible option was selected there without the probe
+selecting it; that run is not a true no-selection case.
+
+The UTF-16 byte order mark and the weak delegate were checked on the phone too: both decode and release as on the host, and the
+pre-fix sources fail them.
+
+## Video compositing during playback: the assumption
+
+`AVPlayerItemVideoOutput` is the source of the frames for a playback path. On the iPhone 4S, with the clip playing for 3.5 s, it
+delivered 85 BGRA frames of 320x240, and the item's time was 2.83 s at the end (the same probe on macOS delivered 90 frames). So the
+frames of a playing item can be read on iOS 6.1.3.
+
+Not done: the composited frames are not yet drawn during playback. Whether the system applies `AVPlayerItem.videoComposition` on iOS 6
+has not been measured, and the rest of the path (running the compositor on each frame of the output, and drawing the result in a layer that the application's player
+layer does not own) has not been built or measured.

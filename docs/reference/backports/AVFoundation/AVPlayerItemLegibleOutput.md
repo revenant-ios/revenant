@@ -5,53 +5,67 @@ library defines it, and adds the `AVPlayerItem` methods that attach it. Sources:
 
 | File | What it does |
 | --- | --- |
-| `src/AVFoundation/AVPlayerItemLegibleOutput7.m` | the class: `initWithMediaSubtypesForNativeRepresentation:`, `setDelegate:queue:`, `advanceIntervalForDelegateInvocation`, `suppressesPlayerRendering`; the timer that delivers the cues |
-| `src/AVFoundation/AVPlayerItemLegibleCues7.m` | reads the cues of the asset's first subtitle track with `AVAssetReader` (nil output settings) |
+| `src/AVFoundation/AVPlayerItemLegibleOutput7.m` | the class: `initWithMediaSubtypesForNativeRepresentation:`, `setDelegate:queue:` (the delegate is held weakly, as on macOS), `advanceIntervalForDelegateInvocation`, `suppressesPlayerRendering`; the wake-up schedule that delivers the cues |
+| `src/AVFoundation/AVPlayerItemLegibleCues7.m` | reads the cues of one subtitle track with `AVAssetReader` (nil output settings), and decodes the text |
 | `src/AVFoundation/AVPlayerItem+LegibleOutput7.m` | exchanges `addOutput:`, `removeOutput:` and `outputs` on `AVPlayerItem`; other outputs go to the system |
-| `src/AVFoundation/RevenantLegibleOutput.h` | the cue type and the internal methods the three files share |
+| `src/AVFoundation/RevenantLegibleOutput.h` | the cue type and the functions and internal methods the three files share |
+
+## Which track
+
+The output delivers the track of the item's selected legible option: the option's index in the asset's legible selection group is
+the index of the subtitle track. With no selected option the output delivers nothing, as Apple's does. The selection is read on
+each wake-up, so a change of selection takes effect at the next wake-up.
+
+The mapping of option to track by index is the backport's; the device check in the explanation page is what verifies it.
 
 ## What is delivered
 
-- The cues are the subtitle samples of the asset's first subtitle track. A `tx3g` sample is a 2-byte big-endian length and its UTF-8
-  text; the sample's style records are not applied.
+- A `tx3g` sample is a 2-byte big-endian length and the text. The text is UTF-8, or UTF-16 when it starts with a byte order mark
+  (`FE FF` big endian, `FF FE` little endian); the mark is removed. The sample's style records are not applied.
 - A cue is delivered when the item's time reaches its start, and the message's `itemTime` is that start. The delivery is early by
   `advanceIntervalForDelegateInvocation`.
-- A sample is delivered only when its text differs from the previous delivered text, so a run of empty samples gives one message.
+- A sample is delivered only when its text differs from the previous text, so a run of empty samples gives one message.
   The first sample is always delivered, even when empty.
 - The delegate is called on the queue given to `setDelegate:queue:`, with `legibleOutput:didOutputAttributedStrings:nativeSampleBuffers:forItemTime:`.
   `nativeSampleBuffers` carries the sample when the output was created with a subtype list, and is empty otherwise.
 - A backward jump of the item's time (a seek) moves the next cue to the first one that starts after the new time.
 
+## When it wakes up
+
+The output does not poll at a fixed rate. After a delivery it arms one timer for the next cue: the wake-up is the cue's start
+minus the advance interval, measured from the item's current time. If the item's time did not move since the last wake-up (the item
+is paused, or waiting for data), it checks again in 0.5 s. When the last cue has been delivered it checks the selection every 2 s.
+A cue that starts while the item is paused is delivered within 0.5 s of the item resuming.
+
 ## What is not the same as Apple's
 
 | Apple | Backport |
 | --- | --- |
-| messages only for the selected legible option | messages for the first subtitle track of the asset, whatever the selection |
 | `suppressesPlayerRendering` stops the player from drawing the media | the property is kept; the player does not draw subtitles here either, so nothing changes |
 | styles and positions from `tx3g` | the text only |
 | the flush on a seek | not verified; the backport delivers nothing for the cues it passed |
+| prompt delivery on resume | within 0.5 s of resuming, see above |
+| the selection is observed by the system | read on each wake-up, so a change is seen within 2 s when no cue is pending |
 
-The selection difference is forced by the host: on macOS, selecting a legible option of a subtitle-only asset makes the item fail
-(`AVFoundationErrorDomain -11800`, underlying `-12710`), so the host test cannot select, and the backport does not read the selection.
+The host cannot select an option of a subtitle-only asset: on macOS, selecting it makes the item fail (`AVFoundationErrorDomain
+-11800`, underlying `-12710`). So the host suite checks that no callback arrives without a selection, and the delivery with a
+selection is checked on the device (see the explanation page).
 
-## Measurements and the host test
+## Host suite
 
-The recorded sequence comes from `AVPlayerItemLegibleOutput` on macOS, playing a clip that has video, audio and a `tx3g` track made
-with ffmpeg from an SRT file (`First cue` 0.5 to 1.5 s, `Second cue` 1.8 to 2.8 s, the empty samples between them):
+`frameworks/Backports/tests/avfoundation_legible_output_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_output_main.m`
+and requires:
 
-```
-callback at 0.000 strings []
-callback at 0.500 strings [First cue]
-callback at 1.500 strings []
-callback at 1.800 strings [Second cue]
-callback at 2.800 strings []
-```
+| Check | Requirement | Before the fixes |
+| --- | --- | --- |
+| weak delegate | the delegate is deallocated after release and the output reports nil | 0 deallocations, delegate held |
+| byte order mark | the UTF-16 big and little endian samples decode to `Héllo` | both empty |
+| no selection | 0 callbacks while a subtitle-only item plays | 4 callbacks |
+| wake-ups playing | fewer than 2 a second | 50 a second |
+| wake-ups paused | fewer than 2 a second | 50 a second |
 
-`frameworks/Backports/tests/avfoundation_legible_output_test.lua` writes the same cue structure as a subtitle-only MP4 with
-`frameworks/Backports/tests/AVFoundation/legible_output_main.m` (the movie is written by the test), plays it with `AVPlayer` and
-requires the same five callbacks. A build without the `AVPlayerItem` hook delivers none, and the test fails.
-
-The language of the track is `und` in the test: with `eng` the same movie fails to play on macOS (`-12710`), for a reason not found.
+The measured wake-ups on the host are 0.3 a second playing and 0.7 a second paused. The test writes its subtitle movie itself. Its track
+language is `und`: with `eng`, the same movie fails to play on macOS (`-12710`), for a reason not found.
 
 ## Not implemented: AVPlayerItemMetadataOutput
 
