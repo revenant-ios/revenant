@@ -366,6 +366,9 @@ local function objc_model(rows, implemented, unavailable)
             table.insert(methods, {cls = container, selector = selector, class_method = class_method, label = label})
         end
     end
+    local function written(container, selector, class_method)
+        return implemented["method|" .. container .. "|" .. selector .. "|" .. (class_method and "+" or "-")] == true
+    end
     for _, row in ipairs(rows) do
         if row.kind == "class" then
             if not implemented[row.name] then
@@ -374,13 +377,17 @@ local function objc_model(rows, implemented, unavailable)
             end
         elseif row.kind == "instance method" or row.kind == "class method" then
             local class_method = row.kind == "class method"
-            method(row.container, row.name, class_method, (class_method and "+" or "-") .. "[" .. row.container .. " " .. row.name .. "]")
+            if not written(row.container, row.name, class_method) then
+                method(row.container, row.name, class_method, (class_method and "+" or "-") .. "[" .. row.container .. " " .. row.name .. "]")
+            end
         elseif row.kind == "property" then
             local class_method = string.find(" " .. (row.flags or "") .. " ", " class ", 1, true) ~= nil
             local getter = string.match(row.flags or "", "getter:(%S+)") or row.name
             local sign = class_method and "+" or "-"
-            method(row.container, getter, class_method, sign .. "[" .. row.container .. " " .. getter .. "]")
-            if string.find(row.signature, "^readonly ") == nil then
+            if not written(row.container, getter, class_method) then
+                method(row.container, getter, class_method, sign .. "[" .. row.container .. " " .. getter .. "]")
+            end
+            if string.find(row.signature, "^readonly ") == nil and not written(row.container, setter(row.name), class_method) then
                 method(row.container, setter(row.name), class_method, sign .. "[" .. row.container .. " " .. setter(row.name) .. "]")
             end
         end
