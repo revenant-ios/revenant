@@ -200,6 +200,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [Spatial: sources](reference/backports/Spatial/Sources.md) | the files, the Float twin generated from the Double text, and the reasons behind the matrix and geometry code |
 | [SwiftData](reference/backports/SwiftData/README.md) | the package `revenant@swift-data` |
 | [SwiftData: substrate](reference/backports/SwiftData/Substrate.md) | what the port gives SwiftData |
+| [Translation on iOS 6](reference/backports/Translation/README.md) | the refusals the port answers with, the error texts Apple's framework gives, the builtin typedefs that are not built, and what is not verified for armv7 |
 | [TipKit](reference/backports/TipKit/README.md) | the package `revenant@tipkit` |
 | [TipKit: rendering](reference/backports/TipKit/TipKit/Rendering.md) | the seam: the tip is drawn in the app |
 | [TipKit: reuse](reference/backports/TipKit/TipKit/Reuse.md) | what TipKit was compared against, and why |
