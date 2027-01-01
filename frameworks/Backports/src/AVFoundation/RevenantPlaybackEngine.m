@@ -1,5 +1,6 @@
 #import "RevenantPlaybackEngine.h"
 #import "RevenantVideoCompositing.h"
+#import <TargetConditionals.h>
 #import <objc/runtime.h>
 
 static char RevenantEngineKey;
@@ -169,19 +170,32 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
 - (void)presentFrame;
 @end
 
-@interface RevenantTimerTarget : NSObject
+@interface RevenantDisplayTarget : NSObject
 @property (nonatomic, weak) RevenantPlaybackEngine *engine;
 @end
 
-@implementation RevenantTimerTarget
+static id RevenantStartTicking(id target)
+{
+#if TARGET_OS_IPHONE
+    CADisplayLink *link = [CADisplayLink displayLinkWithTarget:target selector:@selector(tick:)];
+    [link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    return link;
+#else
+    NSTimer *timer = [NSTimer timerWithTimeInterval:1.0 / 60.0 target:target selector:@selector(tick:) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+    return timer;
+#endif
+}
+
+@implementation RevenantDisplayTarget
 
 @synthesize engine = _engine;
 
-- (void)fire:(NSTimer *)timer
+- (void)tick:(id)sender
 {
     RevenantPlaybackEngine *engine = self.engine;
     if (!engine) {
-        [timer invalidate];
+        [sender invalidate];
         return;
     }
     [engine presentFrame];
@@ -205,7 +219,8 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
     CVPixelBufferRef _lastFrame;
     NSError *_error;
     NSLock *_lock;
-    NSTimer *_timer;
+    id _link;
+    CFAbsoluteTime _lastRead;
     NSHashTable *_layers;
 }
 
@@ -223,7 +238,9 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
 
 - (void)dealloc
 {
-    [_timer invalidate];
+    id link = _link;
+    if (link)
+        dispatch_async(dispatch_get_main_queue(), ^{ [link invalidate]; });
     if (_lastFrame)
         CVPixelBufferRelease(_lastFrame);
     if (_pool)
@@ -332,7 +349,6 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
         _sourceAttached = YES;
     }
     [item revenant_setVideoComposition:identity];
-    [self startTimer];
     for (AVPlayerLayer *playerLayer in [self layersShowingItem:item])
         [self attachLayer:playerLayer];
 }
@@ -369,8 +385,7 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
 
 - (void)stop
 {
-    [_timer invalidate];
-    _timer = nil;
+    [self stopLink];
     [_lock lock];
     if (_compositor && [_compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
         [_compositor cancelAllPendingVideoCompositionRequests];
@@ -409,16 +424,40 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
     overlay.contentsGravity = RevenantGravityFor(layer.videoGravity);
     overlay.backgroundColor = [self error] ? RevenantBlackColor() : NULL;
     [_layers addObject:layer];
-    [self startTimer];
+    [self ensureLink];
 }
 
-- (void)startTimer
+- (void)noteRead
 {
-    if (_timer)
+    [_lock lock];
+    _lastRead = CFAbsoluteTimeGetCurrent();
+    [_lock unlock];
+    [self ensureLink];
+}
+
+- (void)ensureLink
+{
+    if (![NSThread isMainThread]) {
+        __weak RevenantPlaybackEngine *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf ensureLink]; });
         return;
-    RevenantTimerTarget *target = [[RevenantTimerTarget alloc] init];
+    }
+    if (_link || !self.composition)
+        return;
+    RevenantDisplayTarget *target = [[RevenantDisplayTarget alloc] init];
     target.engine = self;
-    _timer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 60.0 target:target selector:@selector(fire:) userInfo:nil repeats:YES];
+    _link = RevenantStartTicking(target);
+}
+
+- (void)stopLink
+{
+    if (![NSThread isMainThread]) {
+        __weak RevenantPlaybackEngine *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf stopLink]; });
+        return;
+    }
+    [_link invalidate];
+    _link = nil;
 }
 
 - (void)detachLayer:(AVPlayerLayer *)layer
@@ -434,6 +473,13 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
     AVPlayerItem *item = _item;
     if (!item || !self.composition)
         return;
+    [_lock lock];
+    CFAbsoluteTime lastRead = _lastRead;
+    [_lock unlock];
+    if (_layers.count == 0 && CFAbsoluteTimeGetCurrent() - lastRead > 1.0) {
+        [self stopLink];
+        return;
+    }
     for (AVPlayerLayer *layer in [_layers allObjects])
         if (layer.player.currentItem != item)
             [self detachLayer:layer];

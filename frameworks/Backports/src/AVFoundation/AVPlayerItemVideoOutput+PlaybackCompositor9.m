@@ -8,6 +8,7 @@
     RevenantPlaybackEngine *engine = RevenantEngineOfItem(RevenantVideoOutputItem(self));
     if (!engine || engine.sourceOutput == self)
         return [self revenant_copyPixelBufferForItemTime:itemTime itemTimeForDisplay:itemTimeForDisplay];
+    [engine noteRead];
     CMTime displayed = itemTime;
     CVPixelBufferRef frame = [engine copyComposedFrameForItemTime:itemTime displayTime:&displayed];
     if (itemTimeForDisplay)
@@ -20,6 +21,7 @@
     RevenantPlaybackEngine *engine = RevenantEngineOfItem(RevenantVideoOutputItem(self));
     if (!engine || engine.sourceOutput == self)
         return [self revenant_hasNewPixelBufferForItemTime:itemTime];
+    [engine noteRead];
     return [engine hasComposedFrameForItemTime:itemTime];
 }
 

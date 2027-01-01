@@ -15,6 +15,7 @@
 - (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time displayTime:(CMTime *)displayTime CF_RETURNS_RETAINED;
 - (void)attachLayer:(AVPlayerLayer *)layer;
 - (void)detachLayer:(AVPlayerLayer *)layer;
+- (void)noteRead;
 
 @end
 
