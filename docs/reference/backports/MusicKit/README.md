@@ -1,78 +1,72 @@
-# MusicKit for a legacy Apple platform
+# MusicKit for iOS 6
 
-A module named `MusicKit`, for `armv7-apple-ios6.1.3`, so that a program written against MusicKit 26 compiles and runs on a device
-this port serves. It builds for armv7 iOS 6; no program has run with it there yet. Its catalogue does not have Apple's interface
-([#419](https://github.com/revenant-ios/revenant/issues/419)): the requests take the names of the types as strings, and the initialisers
-differ.
+A module named `MusicKit`, built for `armv7-apple-ios6.1.3`, whose declarations are the ones of Apple's `MusicKit.swiftinterface`
+for the types listed below, so a program written against Apple's module compiles with it unchanged. Its catalogue requests are
+requests to `api.music.apple.com` over the Apple Music API, and its players stand on `MPMusicPlayerController`. It is
+tracked by [#419](https://github.com/revenant-ios/revenant/issues/419).
 
-## What it is
-
-The service is Apple's: the catalogue, the search, the previews and the library are requests to `api.music.apple.com` over the
-Apple Music API. What this package adds is the surface: the model types, the requests and the decoding, and `MusicAuthorization`.
-
-The declarations are transcribed from `MusicKit.swiftinterface` of the 16.4 SDK.
-
-## What it answers, and how
+## What is provided
 
 | | |
 | --- | --- |
-| `MusicItemID` | the catalogue's own string for an item, wrapped whole |
-| `MusicItem` | what every catalogue item has: its identifier, and nothing else |
-| `MusicAuthorization.currentStatus` | `.notDetermined` |
-| `MusicAuthorization.request()` | `.denied` |
-| the catalogue types, the requests, the responses | carried in `Catalog.swift` |
+| `MusicCatalogSearchRequest`, `MusicCatalogSearchResponse` | search over the catalogue, with `limit`, `offset` and `includeTopResults`; the response's songs, albums, artists, playlists, music videos, curators, radio shows, record labels, stations and top results |
+| `MusicCatalogResourceRequest<T>` | `init(matching:equalTo:)`, `init(matching:memberOf:)` and `init()` for a `MusicCatalogTopLevelResourceRequesting` type (`Genre`); `limit`; `response()` |
+| `MusicCatalogResourceResponse<T>` | `items`, `item(for:)` |
+| `MusicItemCollection<T>` | a random-access collection, with `nextBatch(limit:)`, `hasNextBatch`, `title`, `+=`, and Codable as `{"data":[…],"next":…}` |
+| `Song`, `Album`, `Artist`, `Playlist`, `MusicVideo`, `Station`, `Genre`, `Curator`, `RecordLabel`, `RadioShow`, `Track` | the listed properties, computed from the resource's `attributes` as the Apple Music API sends them; Codable over the resource object; no public initialiser |
+| `Artwork`, `EditorialNotes`, `PreviewAsset`, `PlayParameters`, `ContentRating`, `AudioVariant` | the support types; `Artwork.url(width:height:)` fills `{w}` and `{h}`, and percent-encodes the braces of any other placeholder as Apple's does |
+| `MusicDataRequest`, `MusicDataResponse`, `MusicDataRequest.Error` | a request to any URL with the developer token, a response with its data and HTTP response, and the API's error document as `Error` |
+| `MusicAuthorization`, `MusicSubscription`, `MusicTokenRequestError`, `MusicTokenRequestOptions`, `MusicUserTokenProvider`, `MusicDeveloperTokenProvider`, `DefaultMusicTokenProvider` | the types of Apple's authorization and token API |
+| `ApplicationMusicPlayer`, `SystemMusicPlayer`, `MusicPlayer`, `MusicPlayer.Queue` | see below |
+| `MusicLibrary` | see below |
 
-`MusicAuthorization` is answered as a device with no Apple Music at all, which is every device this port runs on: no Music app, no
-Apple Music account, and no way to grant one. A request therefore answers `.denied`. The call neither fails nor blocks. The
-interface's four cases are carried with their four raw values, and a string that is not one of the four is not a status.
+## The answers, and why
 
-## The toolchain
+- **Authorization.** There is no Apple Music service on an iOS 6 device: no Music app to grant through and no account to sign in to. So
+  `MusicAuthorization.currentStatus` and `request()` answer `.restricted`, the status Apple gives for an application the device does
+  not let use the service, and `request()` does not prompt.
+- **Subscription.** `MusicSubscription.current` answers a device with no subscription and no way to get one: the three flags are false.
+- **User token.** `MusicUserTokenProvider.userToken(for:options:)` throws `MusicTokenRequestError.userNotSignedIn`, because no account
+  exists on the device.
+- **Library.** `MusicLibrary.add`, `createPlaylist` and `edit` throw `MusicLibrary.Error.permissionDenied`: no library exists that an
+  application can write to.
+- **Playback.** A queue holds catalogue items (`Song`, `MusicVideo`). Those cannot be played on iOS 6, so `prepareToPlay()` and `play()`
+  throw `MusicTokenRequestError.userNotSignedIn` while the queue holds an entry. An empty queue passes the call to the controller.
+  `SystemMusicPlayer` is the `MPMusicPlayerController.iPodMusicPlayer` and `ApplicationMusicPlayer` is
+  `MPMusicPlayerController.applicationMusicPlayer`, so pause, stop, seek, skip and the playback time are the iOS 6 calls.
+- **Storefront.** The Apple Music API needs a storefront. The release has no account to read one from, so it is the device's region
+  (`NSLocale` `countryCode`, lower-cased). `MusicDataRequest.currentCountryCode` answers the same.
+- **Developer token.** Apple's service supplies it to an application. Here the application supplies it: the Info.plist key
+  `MusicKitDeveloperToken`, a JWT the application's team minted. Without it, requests throw
+  `MusicTokenRequestError.developerTokenRequestFailed`. The module carries no private key, so none is placed in the bundle.
 
-The module compiles for `armv7-apple-ios6.1.3`, not for 6.0: the port's Swift standard library declares 6.1.3 as its own minimum.
-The compiler comes from `swift-runtime`'s `SWIFT_EXEC`, not from a path. The
-[swift-driver fork](https://github.com/revenant-ios/swift-driver) removes the check that refuses a target below iOS 7.
+## Not provided
 
-## `async`
+Each is absent from the module, so a program that uses one does not compile:
 
-An `async` function compiles for `armv7-apple-ios6.1.3` under the port's flags, with no extra flag. The runtime the port builds carries
-`libswift_Concurrency.dylib` and `_Concurrency.swiftmodule` for that release, so the catalogue requests are written with `async`.
+- relationships and loading them (`with(_:)`, the `MusicRelationshipProperty` and `MusicAttributeProperty` families, and the
+  relationship properties such as `Song.albums`), and `MusicCatalogResourceRequest.properties`;
+- charts (`MusicCatalogChartsRequest`), recently played, personal recommendations, search suggestions;
+- the library queries (`MusicLibraryRequest`, `MusicLibrarySearchRequest`, the sectioned requests) and the library-only attributes
+  (`libraryAddedDate`, `lastPlayedDate`, `playCount`, `startTime`, `endTime`, `isPreview`), which come from the library, not from the
+  catalogue a request reads;
+- `MusicSubscription.subscriptionUpdates`, `MusicPlayer.state` and `MusicPlayer.Queue`'s `ObservableObject` conformance (Combine),
+  `ApplicationMusicPlayer.transition`, the queue's `Entry` start and end times and `currentEntry` (no catalogue entry can be the one
+  playing, so it is nil), and the `startingAt:` arguments, which are accepted and not used;
+- `Artwork.alternateText`, and `RadioShow.hostName`, whose JSON key was not confirmed against Apple's decoder;
+- `Curator.Kind`: Apple's decoder refused the values tried in the sample, so the raw values were not confirmed. This module reads
+  `editorial` and `external`, and a curator without `kind` is `.external`, which Apple's decoder also gives.
 
-No test in the tree runs an `async` call on a device at 6.1.3; that needs the emulator or a device.
+## How it is checked
 
-## Not carried yet
+The host suite `musickit_test` (in `tests/toolchain`) builds the module for macOS from `frameworks/Backports/src/MusicKit`, leaving out
+`Player.swift` because `MediaPlayer` is not on macOS, and compiles one client, `frameworks/Backports/tests/MusicKit/Client/main.swift`,
+against it and against Apple's `MusicKit` from the macOS SDK. Both clients decode the same JSON samples in `frameworks/Backports/tests/MusicKit`
+and print the fields of each type, and the suite requires the two outputs to be equal. The client also type-checks the request calls of
+the interface (`response()` is not run: it needs the network and a token).
 
-The players and `MusicLibrary` are not carried. The surface is 1316 rows. What is here is the identity every item has, the authorization
-a client asks for before it uses any of it, and the catalogue in `Catalog.swift`.
+Run by hand on the Mac, both compile, both run, and the outputs of the two clients are identical (76 lines, one fixture per type, the
+collection, the search, the resource response, a sparse song, and a song without `id` that both refuse).
 
-## The catalogue
-
-`Catalog.swift` carries the requests and the types, against the documented Apple Music API. Each URL is composed with `URLComponents` and
-`URLQueryItem`, which the Foundation library of the backports provides.
-
-| | the path this sends |
-| --- | --- |
-| `MusicCatalogSearchRequest` | `GET /v1/catalog/{storefront}/search?term=…&types=…&limit=…&offset=…` |
-| `MusicCatalogResourceRequest` | `GET /v1/catalog/{storefront}/{type}/{id}?include=…` |
-| `MusicCatalogChartRequest` | `GET /v1/catalog/{storefront}/charts/{type}?limit=…` |
-| `MusicDataRequest` | whatever URL the caller built, which is what the interface's own is |
-
-The types the service sends are `Song`, `Album`, `Artist`, `Playlist`, `Artwork`, and `MusicItemCollection` with its `next` URL for the
-page after. The storefront is the one the developer registered, and `us` is the default. The release has no way to ask a device its
-region (`Locale.current` is iOS 10), so a storefront a caller did not name is the registered default.
-
-Identity, authorization and the token compile for `armv7-apple-ios6.1.3` under the port's flags, and the C shim builds on its own.
-
-### Build notes
-
-**`Sendable` is a warning.** `URL`'s and `Artwork`'s `Sendable` conformances are gated above 6.1.3, so every type that conforms warns
-that a stored property is not `Sendable`. The conformances are kept, so the build warns at this release.
-
-**The token is minted.** `MusicDeveloperToken.mint` takes the `.p8` key that Apple gives an application (a PEM), reads the 32 private-scalar
-bytes out of the DER its body decodes to, signs the base64url of the header and of the payload joined by a dot, and returns the three
-base64url parts. The curve is `revenant@micro-ecc` through a shim that calls the same functions as `RevenantCKWebAuth.c`, so the port has
-one implementation of the curve. The signature is the raw `r || s` that a JOSE verifier reads, converted from the DER that micro-ecc produces.
-
-The base64 is the module's own in both directions (`RevenantBase64URL`, with a decoder beside the encoder), because
-`Data.base64EncodedString(options:)` and its inverse are marked iOS 7 by this release's Swift Foundation overlay.
-
-No test in the tree checks the token.
+Not verified: the armv7 build of the module for iOS 6 (the swift-runtime of the shared store was being reinstalled while this was
+written), the `MPMusicPlayerController` calls on a device, the requests over the network, and `nextBatch`. The token is not tested.
