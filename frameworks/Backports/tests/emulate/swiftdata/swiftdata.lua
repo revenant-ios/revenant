@@ -17,7 +17,7 @@ end
 
 function main(firmware)
     local sample = path.join(os.scriptdir(), "..", "..", "SwiftDataMacros")
-    local sources = {path.join(sample, "main.swift"), path.join(sample, "Model.swift")}
+    local sources = os.files(path.join(sample, "*.swift"))
     local out, xmake = runs.install("swiftdata", path.join(os.scriptdir(), "..", "..", "..", "..", ".."),
                                     table.join(os.files(path.join(os.scriptdir(), "*")), sources), firmware)
     local run = path.join(out, "run.log")

@@ -19,7 +19,7 @@ set_defaultarchs("iphoneos|armv7")
 
 target("emulateswiftdata")
     add_rules("revenant::daemon", "revenant::swift")
-    add_files("main.swift", "Model.swift")
+    add_files("*.swift")
     set_values("swift.cxx_interop", "off")
     set_values("swift.flags", "-disable-availability-checking")
     set_values("apple.platform_library", true)

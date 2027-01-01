@@ -14,13 +14,16 @@ extension PersistentModel {
     }
 
     public var persistentModelID: PersistentIdentifier {
-        persistentBackingData.persistentModelID ?? PersistentIdentifier.unregistered
+        guard let identifier = persistentBackingData.persistentModelID else {
+            preconditionFailure("the backing data of \(Self.self) has no identifier")
+        }
+        return identifier
     }
 
     public var id: PersistentIdentifier { persistentModelID }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.persistentModelID == rhs.persistentModelID
+        lhs === rhs || lhs.persistentModelID == rhs.persistentModelID
     }
 
     public func hash(into hasher: inout Hasher) {
@@ -66,20 +69,24 @@ extension PersistentModel {
     }
 
     public func setValue<Value>(forKey keyPath: KeyPath<Self, Value>, to newValue: Value) where Value: PersistentModel {
+        storage?.model = self
         persistentBackingData.setValue(forKey: keyPath, to: newValue)
     }
 
     public func setValue<Value>(forKey keyPath: KeyPath<Self, Value?>, to newValue: Value?) where Value: PersistentModel {
+        storage?.model = self
         persistentBackingData.setValue(forKey: keyPath, to: newValue)
     }
 
     public func setValue<Value, OtherModel>(forKey keyPath: KeyPath<Self, Value>, to newValue: Value)
     where Value: RelationshipCollection, OtherModel == Value.PersistentElement {
+        storage?.model = self
         persistentBackingData.setValue(forKey: keyPath, to: newValue)
     }
 
     public func setValue<Value, OtherModel>(forKey keyPath: KeyPath<Self, Value>, to newValue: Value)
     where Value: Encodable, Value: RelationshipCollection, OtherModel == Value.PersistentElement {
+        storage?.model = self
         persistentBackingData.setValue(forKey: keyPath, to: newValue)
     }
 
@@ -130,121 +137,7 @@ public protocol BackingData<Model> {
 extension BackingData {
     public var entityName: String { Schema.entityName(for: Model.self) }
 
-    public var modelContext: ModelContext? { nil }
-    public var isDeleted: Bool { false }
-    public var hasChanges: Bool { false }
-}
-
-extension PersistentIdentifier {
-    public static let unregistered = PersistentIdentifier(uri: URL(fileURLWithPath: "/dev/null"), entityName: "")
-}
-
-struct AnyEncodable: Encodable {
-    let value: Any
-
-    init(_ value: Any) { self.value = value }
-
-    func encode(to encoder: any Encoder) throws {
-        if let encodable = value as? any Encodable { try encodable.encode(to: encoder) }
-        var container = encoder.singleValueContainer()
-        try container.encode(String(describing: value))
-    }
-}
-
-struct AnyDecodable: Decodable {
-    let value: Any
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if container.decodeNil() {
-            self.value = NSNull()
-        } else if let decoded = try? container.decode(Bool.self) {
-            self.value = decoded
-        } else if let decoded = try? container.decode(Int64.self) {
-            self.value = decoded
-        } else if let decoded = try? container.decode(Double.self) {
-            self.value = decoded
-        } else if let decoded = try? container.decode(String.self) {
-            self.value = decoded
-        } else {
-            self.value = NSNull()
-        }
-    }
-
-    func typed<T>(as type: T.Type) -> T? { value as? T }
-}
-
-enum StoredValue {
-    static func box(_ value: Any) -> Any? {
-        switch value {
-        case let value as String: return value as NSString
-        case let value as Int: return NSNumber(value: value)
-        case let value as Int64: return NSNumber(value: value)
-        case let value as Int32: return NSNumber(value: value)
-        case let value as Int16: return NSNumber(value: value)
-        case let value as UInt: return NSNumber(value: value)
-        case let value as UInt64: return NSNumber(value: value)
-        case let value as UInt32: return NSNumber(value: value)
-        case let value as Double: return NSNumber(value: value)
-        case let value as Float: return NSNumber(value: value)
-        case let value as Bool: return NSNumber(value: value)
-        case let value as Date: return value as NSDate
-        case let value as Data: return value as NSData
-        case let value as UUID: return value as NSUUID
-        case let value as URL: return value as NSURL
-        default: return nil
-        }
-    }
-
-    static func cast<T>(_ value: Any?, to type: T.Type) -> T? {
-        guard let value else { return nil }
-        if let typed = value as? T { return typed }
-        switch type {
-        case is String.Type:
-            if let number = value as? NSNumber { return number.stringValue as? T }
-            return (value as? NSString) as? T
-        case is Bool.Type:
-            return (value as? NSNumber)?.boolValue as? T
-        case is Int.Type, is Int64.Type, is Int32.Type, is Int16.Type, is UInt.Type, is UInt64.Type:
-            return (value as? NSNumber)?.int64Value as? T
-        case is Double.Type, is Float.Type:
-            return (value as? NSNumber)?.doubleValue as? T
-        case is Date.Type:
-            return (value as? NSDate) as? T
-        case is Data.Type:
-            return (value as? NSData) as? T
-        case is UUID.Type:
-            return (value as? NSUUID) as? T
-        case is URL.Type:
-            return (value as? NSURL) as? T
-        default:
-            if let data = value as? Data, let any = try? JSONDecoder().decode(AnyDecodable.self, from: data),
-               let decoded = any.typed(as: T.self) {
-                return decoded
-            }
-            return nil
-        }
-    }
-
-    static func zero<T>(of type: T.Type) -> T? {
-        switch type {
-        case is String.Type: return "" as? T
-        case is Bool.Type: return false as? T
-        case is Int.Type, is Int64.Type, is Int32.Type, is Int16.Type,
-             is UInt.Type, is UInt64.Type, is UInt32.Type, is UInt16.Type, is UInt8.Type, is Int8.Type:
-            return 0 as? T
-        case is Double.Type, is Float.Type: return 0 as? T
-        case is Date.Type: return Date(timeIntervalSince1970: 0) as? T
-        case is Data.Type: return Data() as? T
-        case is UUID.Type: return UUID(uuidString: "00000000-0000-0000-0000-000000000000") as? T
-        case is URL.Type: return URL(fileURLWithPath: "/") as? T
-        default: return nil
-        }
-    }
-
-    static func store<T>(_ value: T) -> Any {
-        if let boxed = box(value as Any) { return boxed }
-        if let encoded = try? JSONEncoder().encode(AnyEncodable(value)) { return encoded as NSData }
-        return value
-    }
+    public var modelContext: ModelContext? { (self as? any StorageHolding)?.storage.context }
+    public var isDeleted: Bool { (self as? any StorageHolding)?.storage.object?.isDeleted ?? false }
+    public var hasChanges: Bool { (self as? any StorageHolding)?.storage.object?.hasChanges ?? false }
 }

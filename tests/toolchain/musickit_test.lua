@@ -1,25 +1,15 @@
-local function xcrun(tool, args)
-    return try { function ()
-        return true, os.iorunv("xcrun", table.join({tool}, args))
-    end, catch { function (errors)
-        return false, tostring(errors)
-    end } }
+local programs = import("host_programs", {rootdir = path.join(os.projectdir(), "tests", "toolchain"), anonymous = true})
+
+local function xcrun(tool, arguments)
+    return programs.attempt("xcrun", table.join({tool}, arguments))
 end
 
 local function run(program, samples)
-    return try { function ()
-        return true, os.iorunv(program, {samples})
-    end, catch { function (errors)
-        return false, tostring(errors)
-    end } }
+    return programs.attempt(program, {samples})
 end
 
-local function xcrun_sdk(args)
-    return try { function ()
-        return true, os.iorunv("xcrun", table.join({"--sdk", "iphoneos"}, args))
-    end, catch { function (errors)
-        return false, tostring(errors)
-    end } }
+local function xcrun_sdk(arguments)
+    return programs.attempt("xcrun", table.join({"--sdk", "iphoneos"}, arguments))
 end
 
 local function api_check(root, scratch, found)

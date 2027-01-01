@@ -42,16 +42,39 @@ Known differences from Apple's expansion:
 - The schema's constraint entries are named as Apple names them, `SwiftData.Schema.Index` and `SwiftData.Schema.Unique`, with
   `\SwiftData.Schema.encodingVersion` as the key path.
 
-Checked on the host: the sample in `frameworks/Backports/tests/SwiftDataMacros` compiles with the plugin (`-load-plugin-executable`) and
-with Apple's plugin against the macOS SDK's SwiftData, and both binaries print the same schema and store results. The unsupported forms in
-`frameworks/Backports/tests/SwiftDataMacros/unsupported` are refused with the named message. The host suite `swift_data_macros_test` (in
-`tests/toolchain`) runs these checks under `xmake test`.
+Checked on the host: the sample in `frameworks/Backports/tests/SwiftDataMacros` compiles with the plugin (`-load-plugin-executable`) against
+the macOS SDK's SwiftData, with the port's own module built for the Mac, and with Apple's plugin and module. All three print the same lines.
+The unsupported forms in `frameworks/Backports/tests/SwiftDataMacros/unsupported` are refused with the named message. The host suite
+`swift_data_macros_test` (in `tests/toolchain`) runs these checks under `xmake test`.
+
+## How a model is stored
+
+- `PropertyTable` reads `schemaMetadata` once per model type and gives every key path its name, its stored form and, for a relationship, its
+  destination. A `String`, number, `Bool`, `Date`, `Data` or `Decimal` is a Core Data attribute of that kind; a `UUID` and a `URL` are kept as
+  their text; any other `Codable` value is a binary property list; `.transformable(by:)` uses the named value transformer.
+- A schema holds the types it is given and every type their relationships reach. An inverse that no side names is found when exactly one
+  relationship leads each way.
+- `ModelStorage` keeps a model's values until the model is inserted, then hands them to its managed object. Setting one side of a relationship
+  sets the other, before and after insertion, and relating a model to an inserted one inserts it.
+- iOS 6 has no uniqueness constraints, so `save()` looks up the rows that hold the same unique values: an inserted model with a value already
+  stored becomes that row and overwrites its attributes, as with Apple's SwiftData. The unique and indexed attributes are indexed in the store.
+- `rollback()` leaves the models it removes outside the context, with their values.
+- A context made on the main thread uses the main queue, any other a private queue. With `autosaveEnabled` the first one saves a second after a
+  change and when the application leaves the foreground, and a model actor saves after each job.
+- A `SchemaMigrationPlan` runs stage by stage from the version the file holds; each stage opens the store with its schema, and Core Data infers
+  the mapping.
+- A `SortDescriptor` over an attribute the store can order becomes an `NSSortDescriptor`; any other order, and every `#Predicate`, is applied
+  in memory.
+
+Not provided: a `DataStore` of the program's own (the container throws `DataStoreError.unsupportedFeature`), and the history of transactions,
+which Core Data of iOS 6 does not record.
 
 ## Verifying the module
 
-`frameworks/Backports/tests/emulate/swiftdata/swiftdata.lua` builds the same sample for armv7 over the port's `SwiftData`, runs it on iOS
-6.1.3 in the emulator, and compares its lines with those of Apple's SwiftData on the Mac: the schema, relationships, saving, fetching with
-`#Predicate` and `SortDescriptor`, limits, counting, deleting by predicate and a model actor.
+`frameworks/Backports/tests/emulate/swiftdata/swiftdata.lua` builds the same sample for armv7 over the port's `SwiftData`, runs it on iOS 6 in
+the emulator, and compares its lines with those of Apple's SwiftData on the Mac: the schema, relationships, saving, unique values, rollback,
+fetching with `#Predicate` and `SortDescriptor`, limits, counting, deleting by predicate, a model actor, stores in files, a migration in two
+stages, a read-only store and a container of two stores.
 
 ## Where the module is wired
 
