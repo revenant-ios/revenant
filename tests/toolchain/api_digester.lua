@@ -26,17 +26,28 @@ local function repeated(flag, values)
     return out
 end
 
+function baseline_sdk(opt)
+    if opt and opt.sdk then
+        return opt.sdk
+    end
+    local project = import("core.project.project")
+    local sdks = import("revenant.apple.sdk", {anonymous = true})
+    local package = assert(project.required_package("iphoneos-sdk"), "the project requires no package iphoneos-sdk")
+    return sdks.folder(package:installdir(), sdks.apple_sdk_release())
+end
+
 function differences(found, scratch, module, sources, opt)
     opt = opt or {}
     local target = opt.target or DEFAULT_TARGET
-    local sdk = os.iorunv("xcrun", {"--sdk", "iphoneos", "--show-sdk-path"}):trim()
+    local sdk = opt.sdk
+    assert(sdk, "the digester check needs the iOS SDK of " .. target .. " as opt.sdk")
     local work = path.join(scratch, "api-" .. module)
     local ours = path.join(work, "ours")
     os.rm(work)
     os.mkdir(ours)
     local files = opt.files or os.files(path.join(sources, "*.swift"))
     local built, errors = run("xcrun", table.join({"--sdk", "iphoneos", "swiftc", "-parse-as-library", "-emit-module",
-        "-emit-module-path", path.join(ours, module .. ".swiftmodule"), "-module-name", module, "-target", target},
+        "-emit-module-path", path.join(ours, module .. ".swiftmodule"), "-module-name", module, "-target", target, "-sdk", sdk},
         opt.compile or {}, repeated("-I", opt.search), files))
     if not built then
         table.insert(found, "the iOS module " .. module .. " does not compile for the API check: " .. errors)

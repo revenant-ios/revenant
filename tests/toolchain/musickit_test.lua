@@ -95,7 +95,8 @@ function failures(opt)
             table.insert(found, "the library check prints a different result from expected.txt:\n" .. tostring(out))
         end
     end
-    digester.check(found, scratch, "MusicKit", sources, path.join(samples, "api-gaps.txt"), {compile = {"-disable-availability-checking"}})
+    digester.check(found, scratch, "MusicKit", sources, path.join(samples, "api-gaps.txt"),
+        {compile = {"-disable-availability-checking"}, sdk = digester.baseline_sdk(opt)})
     os.rm(scratch)
     return found
 end
