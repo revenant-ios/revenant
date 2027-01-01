@@ -1,11 +1,12 @@
 #import "RevenantASHostNames.h"
 #import <AuthenticationServices/AuthenticationServices.h>
 #import "RevenantASConstruction.h"
-#import <objc/runtime.h>
 
 static NSString *const ASRevenantProviderCodingKey = @"org.revenant.authservices.provider";
 
-@implementation ASAuthorizationRequest
+@implementation ASAuthorizationRequest {
+    BOOL _requiresPasskeys;
+}
 
 @synthesize provider = _provider;
 
@@ -22,16 +23,14 @@ static NSString *const ASRevenantProviderCodingKey = @"org.revenant.authservices
     return [self revenant_initWithProvider:provider];
 }
 
-static const char RevenantRequiresPasskeysKey = 0;
-
 - (void)revenant_markRequiresPasskeys
 {
-    objc_setAssociatedObject(self, &RevenantRequiresPasskeysKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    _requiresPasskeys = YES;
 }
 
 - (BOOL)revenant_requiresPasskeys
 {
-    return [objc_getAssociatedObject(self, &RevenantRequiresPasskeysKey) boolValue];
+    return _requiresPasskeys;
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder
@@ -70,6 +69,7 @@ static const char RevenantRequiresPasskeysKey = 0;
 - (id)copyWithZone:(NSZone *)zone
 {
     ASAuthorizationRequest *copy = [[[self class] allocWithZone:zone] revenant_initWithProvider:_provider];
+    copy->_requiresPasskeys = _requiresPasskeys;
     return copy;
 }
 

@@ -1,3 +1,4 @@
+#import "RevenantASHostNames.h"
 #import <AuthenticationServices/AuthenticationServices.h>
 #import "RevenantASConstruction.h"
 #import "Updater/RevenantASBridge/RevenantASBridge.h"
@@ -20,8 +21,6 @@
     self = [super revenant_initWithProvider:provider];
     if (self) {
         [self revenant_markRequiresPasskeys];
-    }
-    if (self) {
         _relyingPartyIdentifier = [relyingPartyIdentifier copy];
         _challenge = [challenge copy];
         _name = [name copy];
@@ -133,6 +132,22 @@
 - (void)revenant_setClientData:(id)clientData
 {
     _clientData = clientData;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest *copy = [super copyWithZone:zone];
+    copy->_relyingPartyIdentifier = _relyingPartyIdentifier;
+    copy->_challenge = _challenge;
+    copy->_name = _name;
+    copy->_userID = _userID;
+    copy->_displayName = _displayName;
+    copy->_excludedCredentials = _excludedCredentials;
+    copy->_residentKeyPreference = _residentKeyPreference;
+    copy->_userVerificationPreference = _userVerificationPreference;
+    copy->_attestationPreference = _attestationPreference;
+    copy->_clientData = _clientData;
+    return copy;
 }
 
 @end

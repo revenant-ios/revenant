@@ -20,14 +20,12 @@
 - (NSError *)revenant_error
 {
     for (ASAuthorizationRequest *request in _authorizationRequests) {
-        if ([request revenant_requiresPasskeys]) {
-            return [NSError errorWithDomain:ASAuthorizationErrorDomain code:ASAuthorizationErrorFailed userInfo:nil];
-        }
         if ([request isKindOfClass:[ASAuthorizationAppleIDRequest class]]) {
             return [NSError errorWithDomain:ASAuthorizationErrorDomain code:ASAuthorizationErrorUnknown userInfo:nil];
         }
         if ([request isKindOfClass:[ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest class]] ||
-            [request isKindOfClass:[ASAuthorizationPlatformPublicKeyCredentialAssertionRequest class]]) {
+            [request isKindOfClass:[ASAuthorizationPlatformPublicKeyCredentialAssertionRequest class]] ||
+            [request revenant_requiresPasskeys]) {
             return [NSError errorWithDomain:ASAuthorizationErrorDomain code:ASAuthorizationErrorFailed userInfo:nil];
         }
     }

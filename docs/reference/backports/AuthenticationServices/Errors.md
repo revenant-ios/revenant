@@ -1,6 +1,6 @@
 # AuthenticationServices error structs
 
-`frameworks/Backports/src/AuthenticationServices/Errors.swift` carries four error structs and their `Code` containers:
+`frameworks/Backports/src/AuthenticationServices/Updater/Errors.swift` carries four error structs and their `Code` containers:
 
 | Type | Carried |
 | --- | --- |

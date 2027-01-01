@@ -86,6 +86,10 @@ import Foundation
         coder.encode(userID, forKey: "userID")
     }
 
+    @objc override dynamic public func copy(with zone: NSZone? = nil) -> Any {
+        self
+    }
+
     public required init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: RequestKeys.self)
         acceptedContactIdentifiers = try container.decode([ASContactIdentifierRequest].self, forKey: .acceptedContactIdentifiers)

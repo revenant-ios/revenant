@@ -1,7 +1,6 @@
+#import "RevenantASHostNames.h"
 #import "Updater/RevenantASBridge/RevenantASBridge.h"
 #import "RevenantASConstruction.h"
-#import "Updater/RevenantASBridge/RevenantASBridge.h"
-
 
 @implementation ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest (RevenantASBridge)
 

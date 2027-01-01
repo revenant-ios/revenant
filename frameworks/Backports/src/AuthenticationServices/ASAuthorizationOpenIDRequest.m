@@ -71,7 +71,7 @@
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    ASAuthorizationOpenIDRequest *copy = [[[self class] allocWithZone:zone] init];
+    ASAuthorizationOpenIDRequest *copy = [super copyWithZone:zone];
     copy.requestedScopes = _requestedScopes;
     copy.state = _state;
     copy.nonce = _nonce;
