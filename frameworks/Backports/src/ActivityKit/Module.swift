@@ -1,7 +1,4 @@
 import Foundation
-#if REVENANT_CARRIES_LOCALIZED_STRING
-import AppIntents
-#endif
 
 public protocol ActivityAttributes: Decodable, Encodable {
     associatedtype ContentState: Decodable, Encodable, Hashable
@@ -10,6 +7,20 @@ public protocol ActivityAttributes: Decodable, Encodable {
 public enum ActivityStyle: Hashable, Sendable {
     case standard
     case transient
+
+    public static func == (a: ActivityStyle, b: ActivityStyle) -> Bool {
+        switch (a, b) {
+        case (.standard, .standard), (.transient, .transient):
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+final class RevenantIteratorCursor: @unchecked Sendable {
+    var sent = false
+    var last: ActivityState?
 }
 
 public enum ActivityState: Sendable, Codable, Hashable, CustomStringConvertible {
@@ -32,7 +43,7 @@ public enum ActivityState: Sendable, Codable, Hashable, CustomStringConvertible 
     public static func == (a: ActivityState, b: ActivityState) -> Bool { return a.description == b.description }
 }
 
-public struct ActivityContent<State>: Sendable where State: Decodable, State: Encodable, State: Hashable {
+public struct ActivityContent<State>: Sendable, CustomStringConvertible where State: Decodable, State: Encodable, State: Hashable {
     public let state: State
     public let staleDate: Date?
     public let relevanceScore: Double
@@ -87,6 +98,10 @@ public struct AlertConfiguration: Equatable, Sendable {
         self.body = body
         self.sound = sound
     }
+
+    public static func == (a: AlertConfiguration, b: AlertConfiguration) -> Bool {
+        a.title == b.title && a.body == b.body && a.sound == b.sound
+    }
 }
 
 public struct ActivityUIDismissalPolicy: Equatable, Sendable {
@@ -119,7 +134,6 @@ public enum ActivityAuthorizationError: Error, CustomNSError, LocalizedError, Ha
     case missingProcessIdentifier
     case unentitled
     case malformedActivityIdentifier
-    case nilContent
     case reconnectNotPermitted
 
     public static var errorDomain: String { return "ActivityKit.ActivityAuthorizationError" }
@@ -137,8 +151,7 @@ public enum ActivityAuthorizationError: Error, CustomNSError, LocalizedError, Ha
         case .missingProcessIdentifier: return 9
         case .unentitled: return 10
         case .malformedActivityIdentifier: return 11
-        case .nilContent: return 12
-        case .reconnectNotPermitted: return 13
+        case .reconnectNotPermitted: return 12
         }
     }
 
@@ -155,7 +168,6 @@ public enum ActivityAuthorizationError: Error, CustomNSError, LocalizedError, Ha
         case .missingProcessIdentifier: return "The app has no process identifier."
         case .unentitled: return "The app is not entitled to Live Activities."
         case .malformedActivityIdentifier: return "The activity's identifier is not one the system issued."
-        case .nilContent: return "The activity has no content."
         case .reconnectNotPermitted: return "The system will not reconnect to the activity."
         }
     }

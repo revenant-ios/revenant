@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import FoundationEssentials
 
 public typealias DataStoreSnapshotValue = Codable & Sendable
 
@@ -26,8 +25,13 @@ public protocol DataStore: AnyObject {
     where T: PersistentModel
     func save(_ request: DataStoreSaveChangesRequest<Self.Snapshot>) throws
         -> DataStoreSaveChangesResult<Self.Snapshot>
+    func fetchCount<T>(_ request: DataStoreFetchRequest<T>) throws -> Int where T: PersistentModel
+    func fetchIdentifiers<T>(_ request: DataStoreFetchRequest<T>) throws -> [PersistentIdentifier]
+    where T: PersistentModel
     func initializeState(for editingState: EditingState)
     func invalidateState(for editingState: EditingState)
+    func cachedSnapshots(for persistentIdentifiers: [PersistentIdentifier],
+                         editingState: EditingState) throws -> [PersistentIdentifier: Self.Snapshot]
 }
 
 extension DataStore {
@@ -48,24 +52,8 @@ extension DataStore {
 
     public func cachedSnapshots(for persistentIdentifiers: [PersistentIdentifier],
                                 editingState: EditingState) throws -> [PersistentIdentifier: Self.Snapshot] {
-        let result = try fetch(DataStoreFetchRequest(editingState: editingState,
-                                                      descriptor: FetchDescriptor<SnapshotModel>()))
-        var cached = [PersistentIdentifier: Self.Snapshot](minimumCapacity: persistentIdentifiers.count)
-        for snapshot in result.fetchedSnapshots where persistentIdentifiers.contains(snapshot.persistentIdentifier) {
-            cached[snapshot.persistentIdentifier] = snapshot
-        }
-        return cached
+        [:]
     }
-}
-
-@Observable
-public final class SnapshotModel: PersistentModel {
-    public static let instance = SnapshotModel()
-    public init() {}
-    public init(backingData: any BackingData<SnapshotModel>) {}
-    public var persistentBackingData: any BackingData<SnapshotModel> =
-        CoreDataBacking<SnapshotModel>(for: SnapshotModel.self)
-    public static var schemaMetadata: [Schema.PropertyMetadata] { [] }
 }
 
 public protocol DataStoreBatching: DataStore {
@@ -74,8 +62,7 @@ public protocol DataStoreBatching: DataStore {
 
 public protocol DataStoreSnapshot: Decodable, Encodable, Sendable {
     var persistentIdentifier: PersistentIdentifier { get }
-    init<Model>(from backingData: any BackingData<Model>,
-                relatedBackingDatas: inout [PersistentIdentifier: any BackingData<Model>]) where Model: PersistentModel
+    init(from backingData: any BackingData, relatedBackingDatas: inout [PersistentIdentifier: any BackingData])
     func copy(persistentIdentifier: PersistentIdentifier,
               remappedIdentifiers: [PersistentIdentifier: PersistentIdentifier]?) -> Self
 }
@@ -88,12 +75,12 @@ extension DataStoreSnapshot {
 }
 
 public struct EditingState: Identifiable, Sendable {
-    public typealias ID = FoundationEssentials.UUID
+    public typealias ID = UUID
 
-    public let id: FoundationEssentials.UUID
+    public let id: UUID
     public var author: String?
 
-    public init(id: FoundationEssentials.UUID = FoundationEssentials.UUID(), author: String? = nil) {
+    public init(id: UUID = UUID(), author: String? = nil) {
         self.id = id
         self.author = author
     }
@@ -164,37 +151,76 @@ public struct DataStoreBatchDeleteRequest<T>: Sendable where T: PersistentModel 
     }
 }
 
+enum SnapshotValue: Codable, Hashable, Sendable {
+    case none
+    case string(String)
+    case integer(Int64)
+    case real(Double)
+    case bool(Bool)
+    case date(Date)
+    case data(Data)
+    case decimal(Decimal)
+    case models([PersistentIdentifier])
+
+    init(_ stored: Any?, as attribute: StoredAttribute) {
+        switch (attribute, stored) {
+        case (_, nil): self = .none
+        case (.integer, let number as NSNumber): self = .integer(number.int64Value)
+        case (.real, let number as NSNumber): self = .real(number.doubleValue)
+        case (.bool, let number as NSNumber): self = .bool(number.boolValue)
+        case (.decimal, let number as NSDecimalNumber): self = .decimal(number.decimalValue)
+        case (_, let string as String): self = .string(string)
+        case (_, let date as Date): self = .date(date)
+        case (_, let data as Data): self = .data(data)
+        default: preconditionFailure("a transformable value cannot be put into a DefaultSnapshot")
+        }
+    }
+
+    var stored: Any? {
+        switch self {
+        case .none, .models: return nil
+        case .string(let value): return value as NSString
+        case .integer(let value): return NSNumber(value: value)
+        case .real(let value): return NSNumber(value: value)
+        case .bool(let value): return NSNumber(value: value)
+        case .date(let value): return value as NSDate
+        case .data(let value): return value as NSData
+        case .decimal(let value): return NSDecimalNumber(decimal: value)
+        }
+    }
+}
+
 public struct DefaultSnapshot: DataStoreSnapshot {
     public let persistentIdentifier: PersistentIdentifier
-    let values: [String: PropertyValue]
+    let values: [String: SnapshotValue]
 
-    init(persistentIdentifier: PersistentIdentifier, values: [String: PropertyValue]) {
+    init(persistentIdentifier: PersistentIdentifier, values: [String: SnapshotValue]) {
         self.persistentIdentifier = persistentIdentifier
         self.values = values
     }
 
-    public init<Model>(from backingData: any BackingData<Model>,
-                       relatedBackingDatas: inout [PersistentIdentifier: any BackingData<Model>])
-    where Model: PersistentModel {
-        self.persistentIdentifier = backingData.persistentModelID ?? .unregistered
-        var values = [String: PropertyValue]()
-        for entry in Model.schemaMetadata {
-            values[entry.name] = PropertyValue(entry.defaultValue)
+    public init(from backingData: any BackingData, relatedBackingDatas: inout [PersistentIdentifier: any BackingData]) {
+        guard let storage = (backingData as? any StorageHolding)?.storage else {
+            preconditionFailure("\(type(of: backingData)) is backing data that SwiftData did not make")
         }
-        for (_, related) in relatedBackingDatas {
-            guard let model = related.metadata as? String else { continue }
-            values[model] = PropertyValue(nil)
+        var values = [String: SnapshotValue]()
+        for property in storage.table.properties {
+            if case .attribute(let attribute) = property.role {
+                values[property.name] = SnapshotValue(storage.stored(property.name), as: attribute)
+            } else {
+                values[property.name] = .models(storage.models(property.name).map { $0.persistentModelID })
+            }
         }
-        self.values = values
+        self.init(persistentIdentifier: storage.identifier, values: values)
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: DataStoreSnapshotCodingKey.self)
         self.persistentIdentifier = try container.decode(PersistentIdentifier.self, forKey: .persistentIdentifier)
-        var values = [String: PropertyValue]()
+        var values = [String: SnapshotValue]()
         for key in container.allKeys {
             if case .modeledProperty(let name) = key {
-                values[name] = try container.decode(PropertyValue.self, forKey: key)
+                values[name] = try container.decode(SnapshotValue.self, forKey: key)
             }
         }
         self.values = values
@@ -210,6 +236,10 @@ public struct DefaultSnapshot: DataStoreSnapshot {
 
     public func copy(persistentIdentifier: PersistentIdentifier,
                      remappedIdentifiers: [PersistentIdentifier: PersistentIdentifier]? = [:]) -> DefaultSnapshot {
-        DefaultSnapshot(persistentIdentifier: persistentIdentifier, values: values)
+        let values = values.mapValues { value -> SnapshotValue in
+            guard case .models(let identifiers) = value else { return value }
+            return .models(identifiers.map { remappedIdentifiers?[$0] ?? $0 })
+        }
+        return DefaultSnapshot(persistentIdentifier: persistentIdentifier, values: values)
     }
 }

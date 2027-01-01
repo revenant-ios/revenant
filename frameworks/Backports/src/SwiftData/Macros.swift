@@ -32,6 +32,18 @@ public macro Relationship(_ options: SwiftData.Schema.Relationship.Option...,
 @attached(peer)
 public macro Transient() = #externalMacro(module: "SwiftDataMacros", type: "TransientPropertyMacro")
 
+@freestanding(declaration)
+public macro Unique<T>(_ constraints: [Swift.PartialKeyPath<T>]...) =
+    #externalMacro(module: "SwiftDataMacros", type: "UniqueConstraintsMacro") where T: SwiftData.PersistentModel
+
+@freestanding(declaration)
+public macro Index<T>(_ indices: SwiftData.Schema.Index<T>.Types<T>...) =
+    #externalMacro(module: "SwiftDataMacros", type: "IndexMacro") where T: SwiftData.PersistentModel
+
+@freestanding(declaration)
+public macro Index<T>(_ indices: [Swift.PartialKeyPath<T>]...) =
+    #externalMacro(module: "SwiftDataMacros", type: "IndexMacro") where T: SwiftData.PersistentModel
+
 @attached(accessor, names: named(init), named(get), named(set))
 @attached(peer, names: prefixed(`_`))
 public macro _PersistedProperty() = #externalMacro(module: "SwiftDataMacros", type: "PersistedPropertyMacro")

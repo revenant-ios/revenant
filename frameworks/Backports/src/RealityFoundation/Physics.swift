@@ -29,13 +29,13 @@ public struct PhysicsMassProperties: Equatable {
 
     @MainActor
     public init(shape: ShapeResource, density: Float) {
-        let mass = shape.shape.volume * density
-        self.init(mass: mass, inertia: shape.shape.inertia(forMass: mass))
+        self.init(shape: shape, mass: shape.shape.volume * density)
     }
 
     @MainActor
     public init(shape: ShapeResource, mass: Float) {
-        self.init(mass: mass, inertia: shape.shape.inertia(forMass: mass))
+        let frame = shape.shape.massFrame(mass: mass)
+        self.init(mass: mass, inertia: frame.inertia, centerOfMass: (frame.position, frame.orientation))
     }
 
     public static func == (a: PhysicsMassProperties, b: PhysicsMassProperties) -> Bool {

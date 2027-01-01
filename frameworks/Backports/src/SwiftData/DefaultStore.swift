@@ -1,7 +1,5 @@
 import Foundation
 import CoreData
-import FoundationEssentials
-import FoundationInternationalization
 
 public final class DefaultStore: DataStore, DataStoreBatching, @unchecked Sendable {
     public typealias Configuration = ModelConfiguration
@@ -14,107 +12,130 @@ public final class DefaultStore: DataStore, DataStoreBatching, @unchecked Sendab
     public let configuration: ModelConfiguration
     public let coordinator: NSPersistentStoreCoordinator
     public let container: NSPersistentContainer
+    private let cacheLock = NSLock()
+    private var editingCaches = [EditingState.ID: [PersistentIdentifier: DefaultSnapshot]]()
 
     public var identifier: String { name }
 
     public convenience init(_ configuration: ModelConfiguration,
                             migrationPlan: (any SchemaMigrationPlan.Type)? = nil) throws {
-        try self.init(configuration, migrationPlan: migrationPlan, schema: configuration.schema ?? Schema())
+        try self.init([configuration], migrationPlan: migrationPlan, schema: configuration.schema ?? Schema())
     }
 
-    public init(_ configuration: ModelConfiguration, migrationPlan: (any SchemaMigrationPlan.Type)?,
-                schema: Schema) throws {
+    init(_ configurations: [ModelConfiguration], migrationPlan: (any SchemaMigrationPlan.Type)?,
+         schema: Schema) throws {
+        let configuration = configurations[0]
         self.configuration = configuration
         self.schema = schema
         self.name = configuration.name
         let model = try DefaultStore.model(from: schema)
+        if configurations.count > 1 {
+            for configuration in configurations {
+                let names = configuration.schema.map { Set($0.entities.map { $0.name }) }
+                model.setEntities(model.entities.filter { names?.contains($0.name ?? "") ?? true },
+                                  forConfigurationName: configuration.name)
+            }
+        }
         if configuration.cloudKitContainerIdentifier != nil {
             self.container = NSPersistentCloudKitContainer(name: configuration.name, managedObjectModel: model)
         } else {
             self.container = NSPersistentContainer(name: configuration.name, managedObjectModel: model)
         }
         self.coordinator = container.persistentStoreCoordinator
-        let description = NSPersistentStoreDescription(url: configuration.url)
-        description.type = configuration.isStoredInMemoryOnly ? NSInMemoryStoreType : NSSQLiteStoreType
-        description.setOption(true as NSNumber, forKey: NSPersistentHistoryTrackingKey)
-        description.shouldMigrateStoreAutomatically = true
-        description.shouldInferMappingModelAutomatically = true
-        container.persistentStoreDescriptions = [description]
-        try container.loadPersistentStores(completionHandler: { _, error in
-            if let error { DefaultStore.lastLoadError = error }
-        })
-        if let error = DefaultStore.lastLoadError {
-            DefaultStore.lastLoadError = nil
-            throw error
+        container.persistentStoreDescriptions = configurations.map { configuration in
+            let description = NSPersistentStoreDescription(url: configuration.url)
+            description.type = configuration.isStoredInMemoryOnly ? NSInMemoryStoreType : NSSQLiteStoreType
+            description.configuration = configurations.count > 1 ? configuration.name : nil
+            description.isReadOnly = !configuration.allowsSave && !configuration.isStoredInMemoryOnly
+            description.setOption(true as NSNumber, forKey: NSPersistentHistoryTrackingKey)
+            description.shouldMigrateStoreAutomatically = true
+            description.shouldInferMappingModelAutomatically = true
+            return description
         }
-        if let migrationPlan, let last = migrationPlan.schemas.last {
-            try migrate(from: last, to: schema, plan: migrationPlan)
+        if let migrationPlan {
+            for configuration in configurations where !configuration.isStoredInMemoryOnly && configuration.allowsSave {
+                try DefaultStore.migrate(configuration, to: model, by: migrationPlan)
+            }
         }
+        try load()
     }
 
-    private static var lastLoadError: Error?
+    private func load() throws {
+        var failure: (any Error)?
+        container.loadPersistentStores { _, error in failure = failure ?? error }
+        guard let failure else { return }
+        NSLog("%@", "SwiftData: a store was not opened: \(failure)")
+        throw SwiftDataError.loadIssueModelContainer
+    }
 
     static func model(from schema: Schema) throws -> NSManagedObjectModel {
-        let model = NSManagedObjectModel()
-        var entities = [NSEntityDescription]()
-        for schemaEntity in schema.entities {
-            let entity = NSEntityDescription()
-            entity.name = schemaEntity.name
-            entity.managedObjectClassName = NSStringFromClass(NSManagedObject.self)
-            var properties = [NSPropertyDescription]()
-            for property in schemaEntity.storedProperties {
-                if let relationship = property as? Schema.Relationship {
-                    let description = NSRelationshipDescription()
-                    description.name = relationship.name
-                    description.deleteRule = DefaultStore.deleteRule(of: relationship.deleteRule)
-                    if let minimum = relationship.minimumModelCount { description.minCount = minimum }
-                    if let maximum = relationship.maximumModelCount { description.maxCount = maximum }
-                    properties.append(description)
-                } else if let attribute = property as? Schema.Attribute {
-                    properties.append(DefaultStore.attribute(from: attribute))
+        var descriptions = [String: NSEntityDescription]()
+        for entity in schema.entities {
+            guard !entity.attributes.isEmpty || !entity.relationships.isEmpty else {
+                throw SwiftDataError.modelValidationFailure
+            }
+            let description = NSEntityDescription()
+            description.name = entity.name
+            description.managedObjectClassName = NSStringFromClass(NSManagedObject.self)
+            let attributes = entity.storedProperties.compactMap { ($0 as? Schema.Attribute).map(DefaultStore.attribute) }
+            let relationships = entity.storedProperties.compactMap {
+                ($0 as? Schema.Relationship).map(DefaultStore.relationship)
+            }
+            description.properties = attributes + relationships
+            descriptions[entity.name] = description
+        }
+        for entity in schema.entities {
+            guard let description = descriptions[entity.name] else { continue }
+            for relationship in entity.relationships {
+                guard let destination = descriptions[relationship.destination],
+                      let made = description.relationshipsByName[relationship.name] else {
+                    throw SwiftDataError.modelValidationFailure
                 }
+                made.destinationEntity = destination
+                made.inverseRelationship = relationship.inverseName.flatMap { destination.relationshipsByName[$0] }
             }
-            entity.properties = properties
-            entities.append(entity)
+            let indexed = entity.indices.map { Array($0.dropFirst()) } + entity.uniquenessConstraints
+            for names in indexed where names.count == 1 { description.attributesByName[names[0]]?.isIndexed = true }
+            description.compoundIndexes = Array(Set(indexed.filter { $0.count > 1 }))
         }
-        model.entities = entities
-        for (index, schemaEntity) in schema.entities.enumerated() {
-            for property in schemaEntity.relationships {
-                guard let relationship = property as? Schema.Relationship,
-                      let description = entities[index].relationshipsByName[relationship.name]
-                else { continue }
-                description.destinationEntity = entities.first { $0.name == relationship.destination }
-                    ?? entities[index]
-            }
-        }
-        for (index, schemaEntity) in schema.entities.enumerated() {
-            let indexes = schemaEntity.indices.map { names in
-                NSFetchIndexDescription(name: names.joined(separator: "_"),
-                                        elements: names.map { name in
-                                            guard let property = entities[index].propertiesByName[name]
-                                            else { return NSFetchIndexElementDescription(property: NSAttributeDescription(),
-                                                                                          collationType: .binary) }
-                                            return NSFetchIndexElementDescription(property: property, collationType: .binary)
-                                        })
-            }
-            if !indexes.isEmpty { entities[index].indexes = indexes }
-        }
-        if model.entities.contains(where: { $0.properties.isEmpty }) {
-            throw SwiftDataError.modelValidationFailure
-        }
+        let model = NSManagedObjectModel()
+        model.entities = schema.entities.compactMap { descriptions[$0.name] }
         return model
     }
 
-    static func attribute(from attribute: Schema.Attribute) -> NSAttributeDescription {
+    private static func attribute(from attribute: Schema.Attribute) -> NSAttributeDescription {
+        let isTransformable = attribute.isTransformable && !(attribute is Schema.CompositeAttribute)
+        let stored = StoredAttribute(attribute.valueType, transformable: isTransformable)
         let description = NSAttributeDescription()
         description.name = attribute.name
-        description.attributeType = AttributeMapping.coreDataType(of: attribute.valueType,
-                                                                  transformable: attribute.isTransformable)
+        description.attributeType = stored.coreDataType
         description.isOptional = attribute.isOptional
-        if let defaultValue = attribute.defaultValue { description.defaultValue = StoredValue.store(defaultValue) }
-        if let name = attribute.transformerName { description.valueTransformerName = name }
-        if attribute.options.contains(.externalStorage) { description.allowsExternalBinaryDataStorage = true }
+        description.defaultValue = attribute.defaultValue.flatMap { stored.store($0, as: attribute.valueType) }
+        description.allowsExternalBinaryDataStorage = attribute.options.contains(.externalStorage)
+        if isTransformable { description.valueTransformerName = attribute.transformerName }
+        mark(description, originalName: attribute.originalName, hashModifier: attribute.hashModifier)
         return description
+    }
+
+    private static func relationship(from relationship: Schema.Relationship) -> NSRelationshipDescription {
+        let description = NSRelationshipDescription()
+        description.name = relationship.name
+        description.deleteRule = deleteRule(of: relationship.deleteRule)
+        if relationship.isToOneRelationship {
+            description.maxCount = 1
+            description.isOptional = relationship.isOptional
+        } else {
+            description.minCount = relationship.minimumModelCount ?? 0
+            description.maxCount = relationship.maximumModelCount ?? 0
+            description.isOptional = description.minCount == 0
+        }
+        mark(description, originalName: relationship.originalName, hashModifier: relationship.hashModifier)
+        return description
+    }
+
+    private static func mark(_ description: NSPropertyDescription, originalName: String, hashModifier: String?) {
+        if originalName != description.name { description.renamingIdentifier = originalName }
+        description.versionHashModifier = hashModifier
     }
 
     static func deleteRule(of rule: Schema.Relationship.DeleteRule) -> NSDeleteRule {
@@ -126,135 +147,171 @@ public final class DefaultStore: DataStore, DataStoreBatching, @unchecked Sendab
         }
     }
 
-    private func migrate(from last: any VersionedSchema.Type, to schema: Schema,
-                          plan: any SchemaMigrationPlan.Type) throws {
-        let target = Schema(versionedSchema: last)
-        guard target != schema else { return }
-        if let store = coordinator.persistentStores.first, let url = store.url {
-            let moved = url.deletingLastPathComponent()
-                .appendingPathComponent(url.lastPathComponent + ".migrating")
-            try coordinator.migratePersistentStore(store, to: moved, options: nil, withType: NSSQLiteStoreType)
-            _ = try FileManager.default.replaceItemAt(url, withItemAt: moved)
+    private static func migrate(_ configuration: ModelConfiguration, to model: NSManagedObjectModel,
+                                by plan: any SchemaMigrationPlan.Type) throws {
+        guard FileManager.default.fileExists(atPath: configuration.url.path) else { return }
+        let metadata = try NSPersistentStoreCoordinator.metadataForPersistentStore(ofType: NSSQLiteStoreType,
+                                                                                   at: configuration.url)
+        func holds(_ model: NSManagedObjectModel) -> Bool {
+            model.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata)
         }
+        if holds(model) { return }
+        var isReached = false
         for stage in plan.stages {
+            let (from, to): (any VersionedSchema.Type, any VersionedSchema.Type)
+            var steps: (before: ((ModelContext) throws -> Void)?, after: ((ModelContext) throws -> Void)?)
             switch stage {
-            case .lightweight:
-                break
-            case .custom(_, _, let willMigrate, let didMigrate):
-                let container = ModelContainer(self, schema: schema)
-                try willMigrate?(ModelContext(container))
-                try didMigrate?(ModelContext(container))
+            case .lightweight(let fromVersion, let toVersion):
+                (from, to) = (fromVersion, toVersion)
+            case .custom(let fromVersion, let toVersion, let willMigrate, let didMigrate):
+                (from, to) = (fromVersion, toVersion)
+                steps = (willMigrate, didMigrate)
             }
+            let source = Schema(versionedSchema: from)
+            if !isReached {
+                guard holds(try DefaultStore.model(from: source)) else { continue }
+                isReached = true
+            }
+            if let before = steps.before { try run(before, configuration, source) }
+            try run(steps.after ?? { _ in }, configuration, Schema(versionedSchema: to))
         }
+        guard isReached else { throw SwiftDataError.unknownSchema }
     }
 
-    public func entityDescription(for name: String) -> NSEntityDescription {
-        coordinator.managedObjectModel.entitiesByName[name]
-            ?? NSEntityDescription()
+    private static func run(_ step: (ModelContext) throws -> Void, _ configuration: ModelConfiguration,
+                            _ schema: Schema) throws {
+        var configuration = configuration
+        configuration.schema = schema
+        let store = try DefaultStore([configuration], migrationPlan: nil, schema: schema)
+        let context = ModelContext(ModelContainer(store, schema: schema))
+        context.autosaveEnabled = false
+        try step(context)
+        try context.save()
+        for opened in store.coordinator.persistentStores { try store.coordinator.remove(opened) }
     }
 
-    private var modelTypes: [String: any PersistentModel.Type] = [:]
-
-    func remember<T>(_ type: T.Type, for entityName: String) where T: PersistentModel {
-        modelTypes[entityName] = type
+    func entityDescription(for name: String) -> NSEntityDescription {
+        guard let description = coordinator.managedObjectModel.entitiesByName[name] else {
+            preconditionFailure("\(name) is not a model of this container's schema")
+        }
+        return description
     }
 
     public func modelType(for entityName: String) -> (any PersistentModel.Type)? {
-        modelTypes[entityName]
+        schema.entitiesByName[entityName]?.modelType
     }
 
     public func erase() throws {
         for store in coordinator.persistentStores {
             try coordinator.remove(store)
+            guard store.type != NSInMemoryStoreType, let url = store.url else { continue }
+            for suffix in ["", "-wal", "-shm", "-journal"] where FileManager.default.fileExists(atPath: url.path + suffix) {
+                try FileManager.default.removeItem(atPath: url.path + suffix)
+            }
         }
-        try container.loadPersistentStores(completionHandler: { _, error in
-            if let error { DefaultStore.lastLoadError = error }
-        })
-        if let error = DefaultStore.lastLoadError { throw error }
+        try load()
+    }
+
+    private func context(_ state: EditingState) -> ModelContext {
+        let context = ModelContext(ModelContainer(self, schema: schema), onMainQueue: false)
+        context.author = state.author
+        return context
     }
 
     public func fetch<T>(_ request: DataStoreFetchRequest<T>) throws -> DataStoreFetchResult<T, DefaultSnapshot>
     where T: PersistentModel {
-        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
-        context.persistentStoreCoordinator = coordinator
-        let rows = NSFetchRequest<NSManagedObject>(entityName: Schema.entityName(for: T.self))
-        rows.includesPendingChanges = request.descriptor.includePendingChanges
-        var snapshots = [DefaultSnapshot]()
-        for row in try context.fetch(rows) where !row.objectID.isTemporaryID {
-            let backing = CoreDataBacking<T>(for: T.self, object: row, context: context, owner: nil)
-            var related = [PersistentIdentifier: any BackingData<T>]()
-            snapshots.append(DefaultSnapshot(from: backing, relatedBackingDatas: &related))
+        let snapshots = try context(request.editingState).fetch(request.descriptor).map { model in
+            var related = [PersistentIdentifier: any BackingData]()
+            return DefaultSnapshot(from: model.persistentBackingData, relatedBackingDatas: &related)
         }
+        cache(snapshots, for: request.editingState)
         return DataStoreFetchResult(descriptor: request.descriptor, fetchedSnapshots: snapshots)
+    }
+
+    public func fetchCount<T>(_ request: DataStoreFetchRequest<T>) throws -> Int where T: PersistentModel {
+        try context(request.editingState).fetchCount(request.descriptor)
+    }
+
+    public func initializeState(for editingState: EditingState) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        editingCaches[editingState.id] = [:]
+    }
+
+    public func invalidateState(for editingState: EditingState) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        editingCaches[editingState.id] = nil
+    }
+
+    public func cachedSnapshots(for persistentIdentifiers: [PersistentIdentifier],
+                                editingState: EditingState) throws -> [PersistentIdentifier: DefaultSnapshot] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        let cache = editingCaches[editingState.id] ?? [:]
+        var found = [PersistentIdentifier: DefaultSnapshot]()
+        for identifier in persistentIdentifiers {
+            if let snapshot = cache[identifier] { found[identifier] = snapshot }
+        }
+        return found
+    }
+
+    private func cache(_ snapshots: [DefaultSnapshot], removing identifiers: [PersistentIdentifier] = [],
+                        for editingState: EditingState) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        guard editingCaches[editingState.id] != nil else { return }
+        for snapshot in snapshots { editingCaches[editingState.id]?[snapshot.persistentIdentifier] = snapshot }
+        for identifier in identifiers { editingCaches[editingState.id]?[identifier] = nil }
+    }
+
+    public func fetchIdentifiers<T>(_ request: DataStoreFetchRequest<T>) throws -> [PersistentIdentifier]
+    where T: PersistentModel {
+        try context(request.editingState).fetchIdentifiers(request.descriptor)
     }
 
     public func save(_ request: DataStoreSaveChangesRequest<DefaultSnapshot>) throws
     -> DataStoreSaveChangesResult<DefaultSnapshot> {
-        var remapped = [PersistentIdentifier: PersistentIdentifier]()
-        for snapshot in request.inserted + request.updated where snapshot.persistentIdentifier.id.object == nil {
-            remapped[snapshot.persistentIdentifier] = snapshot.persistentIdentifier
+        let context = context(request.editingState).context
+        var made = [PersistentIdentifier: NSManagedObject]()
+        for snapshot in request.inserted {
+            made[snapshot.persistentIdentifier] = NSManagedObject(
+                entity: entityDescription(for: snapshot.persistentIdentifier.entityName), insertInto: context)
         }
+        func object(_ identifier: PersistentIdentifier) throws -> NSManagedObject {
+            if let made = made[identifier] { return made }
+            guard let known = identifier.id.object
+                ?? coordinator.managedObjectID(forURIRepresentation: identifier.id.uri) else {
+                throw SwiftDataError.unknownSchema
+            }
+            return try context.existingObject(with: known)
+        }
+        for snapshot in request.inserted + request.updated {
+            let row = try object(snapshot.persistentIdentifier)
+            for (name, value) in snapshot.values {
+                if case .models(let identifiers) = value {
+                    row.relate(name, to: try identifiers.map(object))
+                } else {
+                    row.setValue(value.stored, forKey: name)
+                }
+            }
+        }
+        for snapshot in request.deleted { context.delete(try object(snapshot.persistentIdentifier)) }
+        if let author = request.editingState.author { context.transactionAuthor = author }
+        if context.hasChanges { try context.save() }
+        let remapped = made.mapValues { PersistentIdentifier($0.objectID, entityName: $0.entity.name ?? "") }
+        cache((request.inserted + request.updated).map { snapshot in
+            snapshot.copy(persistentIdentifier: remapped[snapshot.persistentIdentifier] ?? snapshot.persistentIdentifier,
+                          remappedIdentifiers: remapped)
+        }, removing: request.deleted.map { $0.persistentIdentifier }, for: request.editingState)
         return DataStoreSaveChangesResult(for: identifier, remappedIdentifiers: remapped)
     }
 
     public func delete<T>(_ request: DataStoreBatchDeleteRequest<T>) throws where T: PersistentModel {
-        let fetch = NSFetchRequest<NSFetchRequestResult>(entityName: Schema.entityName(for: T.self))
-        let delete = NSBatchDeleteRequest(fetchRequest: fetch)
-        delete.resultType = .resultTypeObjectIDs
-        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
-        context.persistentStoreCoordinator = coordinator
-        try context.execute(delete)
+        let context = context(request.editingState)
+        try context.delete(model: T.self, where: request.predicate, includeSubclasses: request.includeSubclasses)
+        try context.save()
     }
-
-    func checkUniqueness(in context: ModelContext) throws {
-        for schemaEntity in schema.entities where !schemaEntity.uniquenessConstraints.isEmpty {
-            for constraint in schemaEntity.uniquenessConstraints {
-                let request = NSFetchRequest<NSManagedObject>(entityName: schemaEntity.name)
-                request.includesPendingChanges = true
-                var seen = [String: NSManagedObject]()
-                for row in try context.context.fetch(request) {
-                    let key = constraint.map { name in
-                        String(describing: row.value(forKey: name) ?? NSNull())
-                    }.joined(separator: "\u{1}")
-                    if let first = seen[key], first !== row {
-                        let conflict = NSConstraintConflict(constraint: constraint, database: row,
-                                                            databaseSnapshot: nil,
-                                                            conflicting: [first, row],
-                                                            conflictingSnapshots: [])
-                        throw UniquenessViolation(entity: schemaEntity.name, constraint: constraint,
-                                                  conflict: conflict)
-                    }
-                    seen[key] = row
-                }
-            }
-        }
-    }
-}
-
-enum AttributeMapping {
-    static func coreDataType(of type: any Any.Type, transformable: Bool) -> NSAttributeType {
-        typealias Date = Foundation.Date
-        typealias Data = Foundation.Data
-        typealias Decimal = Foundation.Decimal
-        if transformable { return .transformableAttributeType }
-        switch type {
-        case is String.Type, is Substring.Type: return .stringAttributeType
-        case is Int.Type, is Int64.Type, is Int32.Type, is Int16.Type, is Int8.Type: return .integer64AttributeType
-        case is UInt.Type, is UInt64.Type, is UInt32.Type, is UInt16.Type, is UInt8.Type: return .integer64AttributeType
-        case is Double.Type, is Float.Type: return .doubleAttributeType
-        case is Bool.Type: return .booleanAttributeType
-        case is Date.Type: return .dateAttributeType
-        case is Data.Type: return .binaryDataAttributeType
-        case is Decimal.Type: return .decimalAttributeType
-        default: return .transformableAttributeType
-        }
-    }
-}
-
-public struct UniquenessViolation: Error {
-    public let entity: String
-    public let constraint: [String]
-    public let conflict: NSConstraintConflict
 }
 
 extension DefaultStore: HistoryProviding {
@@ -262,39 +319,24 @@ extension DefaultStore: HistoryProviding {
 
     public func fetchHistory(_ descriptor: HistoryDescriptor<DefaultHistoryTransaction>)
     throws -> [DefaultHistoryTransaction] {
-        let request = NSPersistentHistoryChangeRequest.fetchHistory(after: NSPersistentHistoryToken())
-        if descriptor.fetchLimit > 0 {
-            let fetch = NSFetchRequest<NSFetchRequestResult>(entityName: "NSPersistentHistoryTransaction")
-            fetch.fetchLimit = Int(descriptor.fetchLimit)
-            request.fetchRequest = fetch
-        }
-        let rows = try execute(request)
-        var transactions = rows.map { DefaultHistoryTransaction($0) }
-        if let predicate = descriptor.predicate {
-            transactions = try transactions.filter { try predicate.evaluate($0) }
-        }
-        if !descriptor.sortBy.isEmpty {
-            transactions.sort { lhs, rhs in
-                for sort in descriptor.sortBy {
-                    guard let key = sort.keyPath, let name = key._kvcKeyPathString,
-                          let order = DefaultHistoryTransaction.sortValue(of: name, lhs, rhs) else { continue }
-                    if order != .orderedSame {
-                        return sort.order == SortOrder.forward ? order == .orderedAscending
-                                                              : order == .orderedDescending
-                    }
-                }
-                return false
-            }
-        }
-        return transactions
+        let all = try execute(.fetchHistory(after: nil as NSPersistentHistoryToken?))
+            .map { DefaultHistoryTransaction($0, in: schema) }
+        let found = try descriptor.predicate.map { predicate in try all.filter { try predicate.evaluate($0) } } ?? all
+        let sorted = found.sorted(using: descriptor.sortBy)
+        return descriptor.fetchLimit > 0 ? Array(sorted.prefix(Int(descriptor.fetchLimit))) : sorted
     }
 
     public func deleteHistory(_ descriptor: HistoryDescriptor<DefaultHistoryTransaction>) throws {
-        let request = NSPersistentHistoryChangeRequest.deleteHistory(before: NSPersistentHistoryToken())
-        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
-        context.persistentStoreCoordinator = coordinator
-        try context.execute(request)
-        _ = descriptor
+        let rows = try execute(.fetchHistory(after: nil as NSPersistentHistoryToken?))
+            .sorted { $0.transactionNumber < $1.transactionNumber }
+        let isDeleted = try rows.map { row in
+            try descriptor.predicate?.evaluate(DefaultHistoryTransaction(row, in: schema)) ?? true
+        }
+        let first = isDeleted.firstIndex(of: false) ?? rows.count
+        guard first > 0 else { return }
+        guard !isDeleted[first...].contains(true) else { throw SwiftDataError.unsupportedPredicate }
+        _ = try execute(first == rows.count ? .deleteHistory(before: Date.distantFuture)
+                                            : .deleteHistory(before: rows[first]))
     }
 
     private func execute(_ request: NSPersistentHistoryChangeRequest) throws -> [NSPersistentHistoryTransaction] {
@@ -306,61 +348,38 @@ extension DefaultStore: HistoryProviding {
 }
 
 extension DefaultHistoryTransaction {
-    init(_ transaction: NSPersistentHistoryTransaction) {
+    init(_ transaction: NSPersistentHistoryTransaction, in schema: Schema) {
         let number = transaction.transactionNumber
-        let when = StoredValue.cast(transaction.timestamp, to: Foundation.Date.self)
-            ?? Foundation.Date(timeIntervalSince1970: 0)
-        self.timestamp = StoredValue.cast(when, to: Date.self) ?? Date(timeIntervalSince1970: 0)
+        self.timestamp = transaction.timestamp
         self.transactionIdentifier = number
         self.storeIdentifier = transaction.storeID
         self.bundleIdentifier = transaction.bundleID
         self.processIdentifier = transaction.processID
         self.author = transaction.author
         self.token = DefaultHistoryToken(tokenValue: [transaction.storeID: number])
-        self.changes = (transaction.changes ?? []).map { DefaultHistoryChange($0, in: number) }
-    }
-
-    static func sortValue(of name: String, _ lhs: DefaultHistoryTransaction,
-                          _ rhs: DefaultHistoryTransaction) -> Foundation.ComparisonResult? {
-        switch name {
-        case "timestamp", "date":
-            if lhs.timestamp == rhs.timestamp { return .orderedSame }
-            return lhs.timestamp < rhs.timestamp ? .orderedAscending : .orderedDescending
-        case "transactionIdentifier":
-            if lhs.transactionIdentifier == rhs.transactionIdentifier { return .orderedSame }
-            return lhs.transactionIdentifier < rhs.transactionIdentifier ? .orderedAscending : .orderedDescending
-        case "author":
-            let left = lhs.author ?? "", right = rhs.author ?? ""
-            if left == right { return .orderedSame }
-            return left < right ? .orderedAscending : .orderedDescending
-        case "storeIdentifier", "storeId":
-            if lhs.storeIdentifier == rhs.storeIdentifier { return .orderedSame }
-            return lhs.storeIdentifier < rhs.storeIdentifier ? .orderedAscending : .orderedDescending
-        default:
-            return nil
+        self.changes = (transaction.changes ?? []).compactMap { change in
+            schema.entitiesByName[change.changedObjectID.entity.name ?? ""]?.modelType
+                .map { historyChange(change, in: number, of: $0) }
         }
     }
 }
 
-func DefaultHistoryChange(_ change: NSPersistentHistoryChange,
-                           in transaction: Int64) -> HistoryChange {
-    let identifier = PersistentIdentifier(change.changedObjectID,
-                                          entityName: change.changedObjectID.entity.name ?? "")
+private func historyChange<Model: PersistentModel>(_ change: NSPersistentHistoryChange, in transaction: Int64,
+                                                   of type: Model.Type) -> HistoryChange {
+    let table = PropertyTable.of(type)
+    let identifier = PersistentIdentifier(change.changedObjectID, entityName: table.entityName)
     switch change.changeType {
     case .insert:
-        return .insert(DefaultHistoryInsert<SnapshotModel>(changeIdentifier: transaction,
-                                            transactionIdentifier: transaction,
-                                            changedPersistentIdentifier: identifier))
+        return .insert(DefaultHistoryInsert<Model>(changeIdentifier: change.changeID, transactionIdentifier: transaction,
+                                                   changedPersistentIdentifier: identifier))
     case .update:
-        return .update(DefaultHistoryUpdate<SnapshotModel>(changeIdentifier: transaction,
-                                            transactionIdentifier: transaction,
-                                            changedPersistentIdentifier: identifier,
-                                            updatedAttributes: []))
+        let updated = (change.updatedProperties ?? []).compactMap { table[$0.name]?.keypath as? PartialKeyPath<Model> }
+        return .update(DefaultHistoryUpdate<Model>(changeIdentifier: change.changeID, transactionIdentifier: transaction,
+                                                   changedPersistentIdentifier: identifier, updatedAttributes: updated))
     default:
-        return .delete(DefaultHistoryDelete<SnapshotModel>(changeIdentifier: transaction,
-                                            transactionIdentifier: transaction,
-                                            changedPersistentIdentifier: identifier,
-                                            tombstone: HistoryTombstone(values: (change.tombstone ?? [:])
-                                                .map { (String(describing: $0.key), $0.value) })))
+        let tombstone = (change.tombstone ?? [:]).map { (String(describing: $0.key), $0.value) }
+        return .delete(DefaultHistoryDelete<Model>(changeIdentifier: change.changeID, transactionIdentifier: transaction,
+                                                   changedPersistentIdentifier: identifier,
+                                                   tombstone: HistoryTombstone(values: tombstone)))
     }
 }

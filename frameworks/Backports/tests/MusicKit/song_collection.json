@@ -1,0 +1,1 @@
+{"data":[{"id":"1","type":"songs","attributes":{"name":"First","artistName":"A"}},{"id":"2","type":"songs","attributes":{"name":"Second","artistName":"B"}}],"next":"/v1/catalog/us/search?offset=5&term=x&types=songs"}

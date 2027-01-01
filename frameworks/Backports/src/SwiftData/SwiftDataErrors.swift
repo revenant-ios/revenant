@@ -54,6 +54,25 @@ public enum DataStoreError: Error, Equatable, Hashable {
     case preferInMemoryFilter
     case preferInMemorySort
     case invalidPredicate
+
+    private var index: Int {
+        switch self {
+        case .unsupportedFeature: return 0
+        case .preferInMemoryFilter: return 1
+        case .preferInMemorySort: return 2
+        case .invalidPredicate: return 3
+        }
+    }
+
+    public static func == (a: DataStoreError, b: DataStoreError) -> Bool { a.index == b.index }
+
+    public func hash(into hasher: inout Hasher) { hasher.combine(index) }
+
+    public var hashValue: Int {
+        var hasher = Hasher()
+        hash(into: &hasher)
+        return hasher.finalize()
+    }
 }
 
 public enum DataStoreSnapshotCodingKey: CodingKey {

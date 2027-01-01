@@ -1,12 +1,10 @@
 import Foundation
 import CoreData
-import FoundationEssentials
-import FoundationInternationalization
 
 public protocol HistoryTransaction: Hashable, Identifiable, Sendable {
     associatedtype TokenType: Comparable, Hashable, Identifiable, Sendable
     associatedtype TransactionIdentifier: Comparable, Hashable, Sendable
-    var timestamp: FoundationEssentials.Date { get }
+    var timestamp: Date { get }
     var changes: [HistoryChange] { get }
     var token: TokenType { get }
     var transactionIdentifier: TransactionIdentifier { get }
@@ -89,8 +87,18 @@ public struct HistoryTombstone<Model>: Sequence, @unchecked Sendable where Model
     let values: [(String, Any)]
 
     public subscript(keyPath: PartialKeyPath<Model>) -> (any Sendable)? {
-        guard let name = keyPath._kvcKeyPathString else { return nil }
-        return StoredValue.box(values.first { $0.0 == name }?.1) ?? NSNull()
+        let table = PropertyTable.of(Model.self)
+        guard let property = table.name(of: keyPath).flatMap({ table[$0] }),
+              case .attribute(let attribute) = property.role,
+              let stored = values.first(where: { $0.0 == property.name })?.1 else { return nil }
+        return read(attribute, stored, as: property.valueType)
+    }
+
+    private func read(_ attribute: StoredAttribute, _ stored: Any, as type: any Any.Type) -> (any Sendable)? {
+        func open<Value>(_ type: Value.Type) -> (any Sendable)? {
+            attribute.load(stored, as: type).map { unsafeBitCast($0 as Any, to: (any Sendable).self) }
+        }
+        return _openExistential(unwrapped(type), do: open)
     }
 
     public func makeIterator() -> Iterator { Iterator(values: values) }
@@ -100,6 +108,10 @@ public struct HistoryDescriptor<TransactionType> where TransactionType: HistoryT
     public var fetchLimit: UInt64
     public var predicate: Predicate<TransactionType>?
     public var sortBy: [SortDescriptor<TransactionType>]
+
+    public init(predicate: Predicate<TransactionType>? = nil) {
+        self.init(predicate: predicate, sortBy: [])
+    }
 
     public init(predicate: Predicate<TransactionType>? = nil, sortBy: [SortDescriptor<TransactionType>] = []) {
         self.fetchLimit = 0
@@ -114,7 +126,7 @@ public struct DefaultHistoryTransaction: HistoryTransaction {
     public typealias ID = Int64
 
     public var id: Int64 { transactionIdentifier }
-    public let timestamp: FoundationEssentials.Date
+    public let timestamp: Date
     public let changes: [HistoryChange]
     public let token: DefaultHistoryToken
     public let transactionIdentifier: Int64

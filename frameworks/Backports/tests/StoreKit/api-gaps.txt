@@ -1,0 +1,94 @@
+Enum ExternalLinkAccount has been removed	External purchase links (iOS 15.4) are granted by an App Store entitlement and sent to a page outside the App Store; iOS 6 has no such entitlement or link, so the type has nothing to carry.
+Enum ExternalPurchase has been removed	External purchase links (iOS 15.4) are granted by an App Store entitlement and sent to a page outside the App Store; iOS 6 has no such entitlement or link, so the type has nothing to carry.
+Enum ExternalPurchaseCustomLink has been removed	External purchase links (iOS 15.4) are granted by an App Store entitlement and sent to a page outside the App Store; iOS 6 has no such entitlement or link, so the type has nothing to carry.
+Enum ExternalPurchaseLink has been removed	External purchase links (iOS 15.4) are granted by an App Store entitlement and sent to a page outside the App Store; iOS 6 has no such entitlement or link, so the type has nothing to carry.
+Enum Transaction.RefundRequestError has been removed	Refund requests (iOS 15) are made in the App Store's refund sheet on a window scene, and the App Store reports refunds in signed transactions; iOS 6 has neither.
+Enum Transaction.RefundRequestStatus has been removed	Refund requests (iOS 15) are made in the App Store's refund sheet on a window scene, and the App Store reports refunds in signed transactions; iOS 6 has neither.
+Func AppStore.presentMerchandising(_:from:) has been removed	Merchandising sheets (iOS 26) are presented by the App Store's own UI from its merchandising data, which iOS 6 does not have.
+Func Product.PurchaseOption.custom(key:value:) has been removed	Custom purchase options (iOS 15) are sent to the App Store with the purchase request; an iOS 6 SKPayment has no place for them, and dropping them silently would change the purchase.
+Func Product.PurchaseOption.introductoryOfferEligibility(compactJWS:) has been removed	Introductory offer eligibility (iOS 15) is a server-signed token the App Store checks; iOS 6 has no subscription offers to check it against.
+Func Product.PurchaseOption.onStorefrontChange(shouldContinuePurchase:) has been removed	The storefront-change check (iOS 15.4) receives a Storefront, which iOS 6 does not report.
+Func Product.PurchaseOption.promotionalOffer(_:compactJWS:) has been removed	Promotional offers (iOS 12.2) are applied with a discount the app's server signs; an iOS 6 SKPayment has no discount.
+Func Product.PurchaseOption.promotionalOffer(offerID:keyID:nonce:signature:timestamp:) has been removed	Promotional offers (iOS 12.2) are applied with a discount the app's server signs; an iOS 6 SKPayment has no discount.
+Func Product.PurchaseOption.promotionalOffer(offerID:signature:) has been removed	Promotional offers (iOS 12.2) are applied with a discount the app's server signs; an iOS 6 SKPayment has no discount.
+Func Product.PurchaseOption.simulatesAskToBuyInSandbox(_:) has been removed	Ask to Buy in the sandbox (iOS 14) is a simulation the App Store runs for its test accounts; iOS 6 has no Ask to Buy.
+Func Product.PurchaseOption.winBackOffer(_:) has been removed	Win-back offers (iOS 18) are App Store offers signed for the account; iOS 6 has no offers.
+Func Product.SubscriptionPeriod.Unit.formatted(_:) has been removed	Formatting a unit with a format style (iOS 16) uses StoreKit's own localisation of the unit names, which iOS 6 does not carry.
+Func Transaction.beginRefundRequest(for:in:) has been removed	Refund requests (iOS 15) present the App Store's refund sheet on a window scene; iOS 6 has no refund request.
+Func Transaction.beginRefundRequest(in:) has been removed	Refund requests (iOS 15) present the App Store's refund sheet on a window scene; iOS 6 has no refund request.
+Func Transaction.currentEntitlement(for:) has been removed	Current entitlements (iOS 15) are read from the signed transactions the App Store keeps; iOS 6 keeps a transaction only until it is finished, so a finished purchase cannot be listed.
+Func Transaction.currentEntitlements(for:) has been removed	Current entitlements (iOS 15) are read from the signed transactions the App Store keeps; iOS 6 keeps a transaction only until it is finished, so a finished purchase cannot be listed.
+Protocol StoreDownloaderExtension has been removed	The downloader extension (iOS 16.1) is the BackgroundAssets framework's hook for App Store content downloads; iOS 6 has no BackgroundAssets framework.
+Struct AdvancedCommerceProduct has been removed	Advanced commerce products (iOS 26) are sold through server-signed requests in the advanced commerce API; iOS 6 has no such API.
+Struct AppStoreMerchandisingKind has been removed	Merchandising kinds (iOS 26) name the App Store sheets AppStore.presentMerchandising shows, which iOS 6 does not have.
+Struct AppTransaction has been removed	The app transaction (iOS 16) is the signed app receipt the App Store issues; iOS 6 has an unsigned receipt file and no signed app transaction.
+Struct Message has been removed	App Store messages (iOS 16) are delivered by the App Store server to the app; iOS 6 has no such server messages.
+Struct PaymentMethodBinding has been removed	Payment method bindings (iOS 26) identify a payment method the App Store holds for the account; iOS 6 has no such binding.
+Struct Product.PromotionInfo has been removed	Promotion information of a product (iOS 26) comes from the App Store's product data, which iOS 6 does not carry.
+Struct Product.SubscriptionInfo has been removed	Subscription groups, periods and renewal state (iOS 15) come from the App Store's signed renewal data; iOS 6 has no subscriptions.
+Struct Product.SubscriptionOffer has been removed	Subscription offers (iOS 12.2) are applied with a discount the app's server signs; iOS 6 has no subscriptions or offers.
+Struct Product.SubscriptionPeriod.Unit.FormatStyle has been removed	The unit format style (iOS 16) formats with StoreKit's own localisation of the unit names, which iOS 6 does not carry.
+Struct PurchaseIntent has been removed	Purchase intents (iOS 16.4) are delivered by the App Store before a purchase starts; iOS 6 has no purchase intents.
+Struct Storefront has been removed	The storefront (iOS 13) is the App Store country of the account and comes with the store's signed data; iOS 6 does not report a storefront.
+Struct Transaction has removed conformance to Identifiable	Identifiable needs the numeric id of the signed transaction (see Transaction.id); iOS 6 gives only a string identifier.
+Struct Transaction.AdvancedCommerceInfo has been removed	Advanced commerce information of a transaction (iOS 26) comes from the signed transaction; iOS 6 has no signed transaction.
+Struct Transaction.Offer has been removed	Transaction offers (iOS 11.2) come from the signed transaction; iOS 6 has no offers, so Transaction.offerType and offerID answer nil.
+TypeAlias SubscriptionInfo has been removed	The subscription type of iOS 15; iOS 6 has no subscriptions.
+TypeAlias SubscriptionRenewalInfo has been removed	The subscription renewal type of iOS 15; iOS 6 has no subscriptions.
+TypeAlias SubscriptionRenewalState has been removed	The subscription renewal state of iOS 15; iOS 6 has no subscriptions.
+TypeAlias SubscriptionStatus has been removed	The subscription status of iOS 15; iOS 6 has no subscriptions.
+TypeAlias Transaction.ID has been removed	The numeric identifier of a signed transaction (UInt64); iOS 6 gives a string transaction identifier and no number.
+Var Product.currentEntitlement has been removed	Current entitlements (iOS 15) are read from the signed transactions the App Store keeps; iOS 6 keeps a transaction only until it is finished.
+Var Product.currentEntitlements has been removed	Current entitlements (iOS 15) are read from the signed transactions the App Store keeps; iOS 6 keeps a transaction only until it is finished.
+Var Product.isFamilyShareable has been removed	Family sharing (iOS 14) is a flag of the App Store's product data; the iOS 6 SKProduct does not carry it.
+Var Product.jsonRepresentation has been removed	The JSON form of a product is the App Store's product data (iOS 15); iOS 6 has no such data.
+Var Product.subscription has been removed	Subscription information (iOS 15) describes a subscription product, and iOS 6 has no subscription products.
+Var Product.subscriptionPeriodUnitFormatStyle has been removed	The unit format style (iOS 16) formats with StoreKit's own localisation of the unit names, which iOS 6 does not carry.
+Var Product.type has been removed	The product type (consumable, non-consumable, subscriptions) is set in App Store Connect and is not in the iOS 6 SKProduct.
+Var Transaction.advancedCommerceInfo has been removed	Advanced commerce information (iOS 26) comes from the signed transaction; iOS 6 has no signed transaction.
+Var Transaction.appTransactionID has been removed	The app transaction identifier (iOS 18.4) belongs to the signed app transaction; iOS 6 has none.
+Var Transaction.currency has been removed	The currency of a transaction (iOS 16) is in the App Store's signed transaction; the iOS 6 SKPaymentTransaction does not carry a price or currency.
+Var Transaction.currencyCode has been removed	The currency of a transaction (iOS 16) is in the App Store's signed transaction; the iOS 6 SKPaymentTransaction does not carry a price or currency.
+Var Transaction.currentEntitlements has been removed	Current entitlements (iOS 15) are read from the signed transactions the App Store keeps; iOS 6 keeps a transaction only until it is finished.
+Var Transaction.deviceVerification has been removed	Device verification (iOS 15) is a value the App Store signs for the device; iOS 6 has no device verification.
+Var Transaction.deviceVerificationNonce has been removed	Device verification (iOS 15) is a value the App Store signs for the device; iOS 6 has no device verification.
+Var Transaction.environment has been removed	The environment (production, sandbox, Xcode) is in the App Store's signed transaction; iOS 6 does not say which environment a purchase was made in.
+Var Transaction.environmentStringRepresentation has been removed	The environment (production, sandbox, Xcode) is in the App Store's signed transaction; iOS 6 does not say which environment a purchase was made in.
+Var Transaction.id has been removed	The numeric identifier of a signed transaction (UInt64); iOS 6 gives a string transaction identifier and no number.
+Var Transaction.jsonRepresentation has been removed	The JSON form of a transaction is the App Store's signed payload (iOS 15); iOS 6 has no signed payload.
+Var Transaction.offer has been removed	Transaction offers (iOS 11.2) come from the signed transaction; the Offer type is not declared because iOS 6 has no offers.
+Var Transaction.originalID has been removed	The numeric identifier of the original signed transaction (UInt64); iOS 6 gives a string transaction identifier and no number.
+Var Transaction.price has been removed	The price of a transaction (iOS 15) is in the App Store's signed transaction; the iOS 6 SKPaymentTransaction does not carry a price.
+Var Transaction.productType has been removed	The product type of a transaction (iOS 15) is in the App Store's signed transaction; iOS 6 does not say whether a product is consumable.
+Var Transaction.reasonStringRepresentation has been removed	The text form of the reason (iOS 15) is the form StoreKit writes for signed transactions; iOS 6 reports only the purchase reason and has no such text.
+Var Transaction.revocationDate has been removed	Revocation (a refund) is reported in the App Store's signed transaction (iOS 15); iOS 6 reports no revocation, so no date can be given without guessing.
+Var Transaction.revocationReason has been removed	Revocation (a refund) is reported in the App Store's signed transaction (iOS 15); iOS 6 reports no revocation, so no reason can be given without guessing.
+Var Transaction.signedDate has been removed	The date the App Store signed a transaction (iOS 15) is part of its signature; iOS 6 has no signature.
+Var Transaction.storefront has been removed	The storefront of a transaction (iOS 13) is in the App Store's signed transaction; iOS 6 does not report a storefront.
+Var Transaction.storefrontCountryCode has been removed	The storefront country of a transaction (iOS 13) is in the App Store's signed transaction; iOS 6 does not report a storefront.
+Var Transaction.subscriptionStatus has been removed	Subscription status (iOS 15) belongs to a subscription; iOS 6 has no subscriptions.
+Var Transaction.webOrderLineItemID has been removed	The web order line item identifier (iOS 15) is in the App Store's signed transaction; iOS 6 does not carry it.
+Var VerificationResult.deviceVerification has been removed	The device verification of a signed transaction (iOS 15) is part of its JWS; iOS 6 has no JWS, so VerificationResult answers .unverified for transactions.
+Var VerificationResult.deviceVerificationNonce has been removed	The device verification nonce of a signed transaction (iOS 15) is part of its JWS; iOS 6 has no JWS, so VerificationResult answers .unverified for transactions.
+Var VerificationResult.headerData has been removed	The JWS header of a signed transaction (iOS 15) is the part iOS 6 does not have; VerificationResult answers .unverified for transactions.
+Var VerificationResult.jwsRepresentation has been removed	The compact JWS of a signed transaction (iOS 15) is the part iOS 6 does not have; VerificationResult answers .unverified for transactions.
+Var VerificationResult.payloadData has been removed	The payload of the JWS of a signed transaction (iOS 15) is the part iOS 6 does not have; VerificationResult answers .unverified for transactions.
+Var VerificationResult.signature has been removed	The ECDSA signature of the JWS of a signed transaction (iOS 15) is the part iOS 6 does not have; VerificationResult answers .unverified for transactions.
+Var VerificationResult.signatureData has been removed	The signature bytes of the JWS of a signed transaction (iOS 15) are the part iOS 6 does not have; VerificationResult answers .unverified for transactions.
+Var VerificationResult.signedData has been removed	The signed bytes of the JWS of a signed transaction (iOS 15) are the part iOS 6 does not have; VerificationResult answers .unverified for transactions.
+Var VerificationResult.signedDate has been removed	The date the App Store signed a transaction (iOS 15) is part of its JWS; iOS 6 has no JWS, so VerificationResult answers .unverified for transactions.
+Var Product.SubscriptionPeriod.everySixMonths is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Var Product.SubscriptionPeriod.everyThreeDays is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Var Product.SubscriptionPeriod.everyThreeMonths is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Var Product.SubscriptionPeriod.everyTwoMonths is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Var Product.SubscriptionPeriod.everyTwoWeeks is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Var Product.SubscriptionPeriod.monthly is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Var Product.SubscriptionPeriod.weekly is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Var Product.SubscriptionPeriod.yearly is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Var Transaction.OfferType.winBack is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Var Transaction.offerPaymentModeStringRepresentation is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Var Transaction.offerPeriodStringRepresentation is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Func Product.SubscriptionPeriod.dateRange(referenceDate:) is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Func Product.SubscriptionPeriod.formatted(_:referenceDate:) is now without @backDeployed	Apple's SDK back-deploys this to iOS 15 to 17 with an attribute; this module is built for iOS 6 and carries the body itself, so it needs no back-deployment attribute.
+Var Product.priceFormatStyle has been removed	The Foundation this module builds against on iOS 6 has no Decimal.FormatStyle and no Date.ComponentsFormatStyle (iOS 15), so the formatter cannot be returned.
+Var Product.subscriptionPeriodFormatStyle has been removed	The Foundation this module builds against on iOS 6 has no Decimal.FormatStyle and no Date.ComponentsFormatStyle (iOS 15), so the formatter cannot be returned.

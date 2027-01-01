@@ -1,6 +1,7 @@
 #import "RevenantASHostNames.h"
 #import <AuthenticationServices/AuthenticationServices.h>
 #import "RevenantASConstruction.h"
+#import "Updater/RevenantASBridge/RevenantASBridge.h"
 
 @implementation ASAuthorizationController {
     NSArray<ASAuthorizationRequest *> *_authorizationRequests;
@@ -23,7 +24,8 @@
             return [NSError errorWithDomain:ASAuthorizationErrorDomain code:ASAuthorizationErrorUnknown userInfo:nil];
         }
         if ([request isKindOfClass:[ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest class]] ||
-            [request isKindOfClass:[ASAuthorizationPlatformPublicKeyCredentialAssertionRequest class]]) {
+            [request isKindOfClass:[ASAuthorizationPlatformPublicKeyCredentialAssertionRequest class]] ||
+            [request revenant_requiresPasskeys]) {
             return [NSError errorWithDomain:ASAuthorizationErrorDomain code:ASAuthorizationErrorFailed userInfo:nil];
         }
     }

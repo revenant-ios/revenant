@@ -39,18 +39,14 @@ Each answer is a value in the port's own store or the framework's absent answer.
 
 ## The Foundation types the API is written in
 
-`LocalizedStringResource` is carried inside the module (`LocalizedStringResource.swift`), because the
-port's Foundation is the swift-5.4.3 overlay and predates the type, and AppIntents' entire API is
-written in terms of it.
+`LocalizedStringResource`, in which most of the API is written, is the one of the Foundation of `revenant@swift-runtime`.
 
-`AttributedString`, `Measurement` and `Calendar.RecurrenceRule` are conformed to only when the runtime
-this package is built against has them, which the install checks with a probe. Where a type is missing,
-its declarations are left out of the module rather than declared against a type that does not exist.
+`AttributedString` and `Measurement` are the same Foundation's, and conform to `_IntentValue`
+(`frameworks/Backports/src/AppIntents/FoundationValues.swift`).
 
 ## Declarations the module does not place
 
-- **Gated Foundation types.** `AttributedString`, `Measurement` and `Calendar.RecurrenceRule` are absent in the runtime; the declarations
-  that use them are gated (`frameworks/Backports/src/AppIntents/Gated.swift`).
+- **`Calendar.RecurrenceRule`.** The Foundation of `revenant@swift-runtime` does not have the type, so nothing conforms it to `_IntentValue`.
 - **Macro expansions.** `AppEntity(schema:)` and the other macro-backed declarations need Apple's expansion; see [Macros](AppIntents/Macros.md).
 - **Entity requirements.** `AppEntity.defaultQuery` needs the associated type `DefaultQuery`, and `EntityProperty` has three initialisers the
   port does not declare.
@@ -77,9 +73,8 @@ The Backports build does not include this package; the `Swift` component does:
 `require` builds the package and the packages its recipe declares (here `revenant@swift-runtime`), so
 that one command is enough. The first run also builds swift-runtime and libcxx from source when the store does not hold
 them.
-`revenant@activitykit` and `revenant@tipkit` are installed the same way, and each declares its own
-dependencies in its recipe. `revenant@widgetkit` is not: its load state is in
-[the WidgetKit reference](../WidgetKit/README.md).
+`revenant@activitykit`, `revenant@tipkit` and `revenant@widgetkit` are installed the same way, and each declares its own
+dependencies in its recipe.
 
 If an `xmake` command waits with `package(...) is being accessed by other processes, please wait!`,
 another build is using the same package store, `$XMAKE_GLOBALDIR` (default

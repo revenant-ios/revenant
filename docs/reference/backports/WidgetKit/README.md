@@ -10,7 +10,8 @@ The WidgetKit framework of iOS 14, as one Swift module a port writes `import Wid
         add_requires("revenant@widgetkit")
         add_packages("swift-runtime", "appintents", "activitykit", "widgetkit")
 
-**Status:** the package's load state is not verified in this tree.
+**Status:** builds for armv7 iOS 6. `frameworks/Backports/tests/emulate/swiftmodules` runs its timelines on iOS 6.1.3 and compares them
+with the framework of the Mac.
 
 ## What the module is
 
