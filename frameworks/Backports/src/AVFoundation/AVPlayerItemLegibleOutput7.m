@@ -5,6 +5,7 @@
 
 static const NSTimeInterval RevenantLegiblePausedCheck = 0.5;
 static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
+static const NSTimeInterval RevenantLegibleJump = 1.0;
 
 @implementation RevenantLegibleCue
 
@@ -41,6 +42,7 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
     NSArray *_cues;
     CMPersistentTrackID _cueTrack;
     NSUInteger _next;
+    NSInteger _lastCue;
     dispatch_source_t _timer;
     CMTime _lastTime;
     BOOL _attached;
@@ -110,6 +112,7 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
         self->_item = item;
         self->_attached = YES;
         self->_lastTime = kCMTimeInvalid;
+        self->_lastCue = -1;
         self->_cueTrack = kCMPersistentTrackID_Invalid;
         self->_cues = @[];
         dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self->_queue);
@@ -171,6 +174,20 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
     return (CMPersistentTrackID)[(id)selected trackID];
 }
 
+- (void)revenant_deliver:(RevenantLegibleCue *)cue
+{
+    id<AVPlayerItemLegibleOutputPushDelegate> delegate = _delegate;
+    dispatch_queue_t queue = _delegateQueue;
+    if (!delegate || !queue)
+        return;
+    NSArray *strings = cue.text.length ? @[[[NSAttributedString alloc] initWithString:cue.text]] : @[];
+    NSArray *natives = (_nativeSubtypes.count && cue.sample && strings.count) ? @[(__bridge id)cue.sample] : @[];
+    CMTime start = cue.start;
+    dispatch_async(queue, ^{
+        [delegate legibleOutput:self didOutputAttributedStrings:strings nativeSampleBuffers:natives forItemTime:start];
+    });
+}
+
 - (void)revenant_tick
 {
     AVPlayerItem *item = _item;
@@ -180,6 +197,7 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
     if (track != _cueTrack) {
         _cueTrack = track;
         _next = 0;
+        _lastCue = -1;
         _lastTime = kCMTimeInvalid;
         _cues = RevenantReadLegibleCues(item.asset, track);
     }
@@ -189,11 +207,19 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
         return;
     }
     BOOL progressed = CMTIME_IS_VALID(_lastTime) && CMTimeCompare(now, _lastTime) != 0;
-    if (CMTimeCompare(now, _lastTime) < 0) {
-        NSUInteger index = 0;
-        while (index < _cues.count && CMTimeCompare(((RevenantLegibleCue *)_cues[index]).start, now) <= 0)
-            index++;
-        _next = index;
+    BOOL jumped = !CMTIME_IS_VALID(_lastTime) || CMTimeCompare(now, _lastTime) < 0
+        || CMTimeGetSeconds(CMTimeSubtract(now, _lastTime)) > RevenantLegibleJump;
+    if (jumped) {
+        NSInteger active = -1;
+        for (NSUInteger index = 0; index < _cues.count; index++) {
+            if (CMTimeCompare(((RevenantLegibleCue *)_cues[index]).start, now) > 0)
+                break;
+            active = (NSInteger)index;
+        }
+        if (active >= 0 && active != _lastCue)
+            [self revenant_deliver:_cues[(NSUInteger)active]];
+        _lastCue = active;
+        _next = active >= 0 ? (NSUInteger)active + 1 : 0;
     }
     _lastTime = now;
     CMTime horizon = CMTimeAdd(now, CMTimeMakeWithSeconds(_advanceInterval, 1000));
@@ -201,16 +227,9 @@ static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
         RevenantLegibleCue *cue = _cues[_next];
         if (CMTimeCompare(cue.start, horizon) > 0)
             break;
+        _lastCue = (NSInteger)_next;
         _next++;
-        NSArray *natives = (_nativeSubtypes.count && cue.sample) ? @[(__bridge id)cue.sample] : @[];
-        NSAttributedString *text = [[NSAttributedString alloc] initWithString:cue.text];
-        id<AVPlayerItemLegibleOutputPushDelegate> delegate = _delegate;
-        dispatch_queue_t queue = _delegateQueue;
-        CMTime start = cue.start;
-        if (delegate && queue)
-            dispatch_async(queue, ^{
-                [delegate legibleOutput:self didOutputAttributedStrings:@[text] nativeSampleBuffers:natives forItemTime:start];
-            });
+        [self revenant_deliver:cue];
     }
     if (_next >= _cues.count) {
         [self revenant_arm:RevenantLegibleSelectionCheck];

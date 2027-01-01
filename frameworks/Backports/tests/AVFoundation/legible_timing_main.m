@@ -151,10 +151,11 @@ static void runScenario(NSString *name, NSString *directory, const Sample *sampl
     if (!delegate)
         delegate = [[TimingDelegate alloc] init];
     [output setDelegate:delegate queue:dispatch_get_main_queue()];
-    [item addOutput:output];
     NSDate *ready = [NSDate dateWithTimeIntervalSinceNow:10];
     while (item.status != AVPlayerItemStatusReadyToPlay && [ready timeIntervalSinceNow] > 0)
         pump(0.01);
+    [item addOutput:output];
+    pump(0.5);
     AVMediaSelectionGroup *group = [asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];
     printf("CASE %s status %ld options %lu\n", name.UTF8String, (long)item.status, (unsigned long)group.options.count);
     steps(item, player, output, group);
