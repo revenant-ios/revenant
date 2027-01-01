@@ -3,6 +3,8 @@
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 
+static const OSStatus revenant_paramErr = -50;
+
 @interface RevenantAUListener : NSObject
 @property (nonatomic, assign) AUParameterListenerProc proc;
 @property (nonatomic, assign) void *userData;
@@ -14,6 +16,7 @@
 @end
 
 @implementation RevenantAUListener
+@synthesize proc = _proc, userData = _userData, block = _block, queue = _queue, runLoop = _runLoop, runLoopMode = _runLoopMode, registrations = _registrations;
 @end
 
 static NSMutableArray<RevenantAUListener *> *revenant_au_listeners(void)
@@ -99,7 +102,7 @@ OSStatus AUListenerCreate(AUParameterListenerProc inProc, void *inUserData, CFRu
     Float32 inNotificationInterval, AUParameterListenerRef *outListener)
 {
     if (inProc == NULL || outListener == NULL) {
-        return paramErr;
+        return revenant_paramErr;
     }
     RevenantAUListener *listener = [[RevenantAUListener alloc] init];
     listener.proc = inProc;
@@ -118,7 +121,7 @@ OSStatus AUListenerCreateWithDispatchQueue(AUParameterListenerRef *outListener, 
     dispatch_queue_t inDispatchQueue, AUParameterListenerBlock inBlock)
 {
     if (inBlock == NULL || inDispatchQueue == NULL || outListener == NULL) {
-        return paramErr;
+        return revenant_paramErr;
     }
     RevenantAUListener *listener = [[RevenantAUListener alloc] init];
     listener.block = inBlock;
@@ -135,7 +138,7 @@ OSStatus AUListenerDispose(AUParameterListenerRef inListener)
 {
     RevenantAUListener *listener = revenant_au_object(inListener);
     if (listener == nil) {
-        return paramErr;
+        return revenant_paramErr;
     }
     @synchronized (revenant_au_lock()) {
         [revenant_au_listeners() removeObjectIdenticalTo:listener];
@@ -147,7 +150,7 @@ OSStatus AUListenerAddParameter(AUParameterListenerRef inListener, void *inObjec
 {
     RevenantAUListener *listener = revenant_au_object(inListener);
     if (listener == nil || inParameter == NULL) {
-        return paramErr;
+        return revenant_paramErr;
     }
     [listener.registrations addObject:@{@"object": [NSValue valueWithPointer:inObject],
         @"parameter": [NSData dataWithBytes:inParameter length:sizeof(AudioUnitParameter)]}];
@@ -158,7 +161,7 @@ OSStatus AUListenerRemoveParameter(AUParameterListenerRef inListener, void *inOb
 {
     RevenantAUListener *listener = revenant_au_object(inListener);
     if (listener == nil || inParameter == NULL) {
-        return paramErr;
+        return revenant_paramErr;
     }
     NSMutableArray<NSDictionary *> *kept = [NSMutableArray array];
     for (NSDictionary *registration in listener.registrations) {
@@ -175,7 +178,7 @@ OSStatus AUParameterSet(AUParameterListenerRef inSendingListener, void *inSendin
     AudioUnitParameterValue inValue, UInt32 inBufferOffsetInFrames)
 {
     if (inParameter == NULL) {
-        return paramErr;
+        return revenant_paramErr;
     }
     OSStatus status = AudioUnitSetParameter(inParameter->mAudioUnit, inParameter->mParameterID, inParameter->mScope,
         inParameter->mElement, inValue, inBufferOffsetInFrames);
@@ -189,7 +192,7 @@ OSStatus AUParameterSet(AUParameterListenerRef inSendingListener, void *inSendin
 OSStatus AUParameterListenerNotify(AUParameterListenerRef inSendingListener, void *inSendingObject, const AudioUnitParameter *inParameter)
 {
     if (inParameter == NULL) {
-        return paramErr;
+        return revenant_paramErr;
     }
     revenant_au_notify(inSendingListener, inSendingObject, inParameter);
     return noErr;
