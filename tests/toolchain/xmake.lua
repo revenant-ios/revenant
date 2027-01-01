@@ -22,7 +22,7 @@ add_requires("toolchain@resvg 0.50.0", {alias = "resvg", system = false})
 
 local packages = {"ld64", "ldid", "iphoneos-sdk", "llvm", "strip"}
 
-suites("revenant_toolchain_light", {"os_log_fallback_test", "host_load_test", "package_imports_test", "generated_files_test", "document_paths_test", "requirements_test", "forwarded_configurations_test", "swift_runtime_sources_test", "swift_foundation_sources_test", "swift_foundation_host_test", "swift_data_macros_test", "tipkit_macros_test", "appintents_macros_test"}, {}, nil, {}, here)
+suites("revenant_toolchain_light", {"os_log_fallback_test", "host_load_test", "package_imports_test", "generated_files_test", "document_paths_test", "requirements_test", "forwarded_configurations_test", "swift_runtime_sources_test", "swift_foundation_sources_test", "swift_foundation_host_test", "swift_data_macros_test", "tipkit_macros_test", "appintents_macros_test", "musickit_test"}, {}, nil, {}, here)
 suites("revenant_toolchain_packages", {"application_test", "dyld_test", "operators_test", "shared_runtime_test"}, packages, nil, {}, here)
 suites("revenant_toolchain_bazel", {"bazel_test"}, packages, nil, {bazel_test = {"bazel"}}, here)
 suites("revenant_toolchain_asset_catalog", {"asset_catalog_test"}, {}, nil, {asset_catalog_test = {"render-png", "resvg"}}, here)
