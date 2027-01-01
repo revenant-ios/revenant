@@ -2,6 +2,14 @@
 #import "RevenantCKRecordPrivate.h"
 #import <CloudKit/CloudKit.h>
 #import <CoreLocation/CoreLocation.h>
+#import <CommonCrypto/CommonDigest.h>
+#import <arpa/inet.h>
+#import <netinet/in.h>
+#import <pthread.h>
+#import <sys/resource.h>
+#import <sys/socket.h>
+#import <unistd.h>
+#import <string.h>
 
 static int failures;
 static int checks;
@@ -208,8 +216,173 @@ static void checkAnswers(void)
            "a request path names the database scope between environment and operation");
 }
 
-int main(void)
+struct AssetServer {
+    int listener;
+    size_t received;
+    size_t declared;
+    unsigned char digest[CC_MD5_DIGEST_LENGTH];
+    char method[16];
+};
+
+static void *assetServerRun(void *argument)
 {
+    struct AssetServer *server = argument;
+    int client = accept(server->listener, NULL, NULL);
+    if (client < 0) {
+        return NULL;
+    }
+    char head[8192];
+    size_t have = 0;
+    char *end = NULL;
+    while (!end && have < sizeof head - 1) {
+        ssize_t count = recv(client, head + have, sizeof head - 1 - have, 0);
+        if (count <= 0) {
+            break;
+        }
+        have += (size_t)count;
+        head[have] = 0;
+        end = strstr(head, "\r\n\r\n");
+    }
+    if (end) {
+        size_t headLength = (size_t)(end + 4 - head);
+        sscanf(head, "%15s", server->method);
+        char *length = strcasestr(head, "Content-Length:");
+        server->declared = length ? strtoull(length + 15, NULL, 10) : 0;
+        CC_MD5_CTX context;
+        CC_MD5_Init(&context);
+        if (have > headLength) {
+            CC_MD5_Update(&context, head + headLength, (CC_LONG)(have - headLength));
+            server->received += have - headLength;
+        }
+        unsigned char buffer[65536];
+        while (server->received < server->declared) {
+            size_t want = server->declared - server->received;
+            if (want > sizeof buffer) {
+                want = sizeof buffer;
+            }
+            ssize_t count = recv(client, buffer, want, 0);
+            if (count <= 0) {
+                break;
+            }
+            CC_MD5_Update(&context, buffer, (CC_LONG)count);
+            server->received += (size_t)count;
+        }
+        CC_MD5_Final(server->digest, &context);
+        char body[256];
+        int bodyLength = snprintf(body, sizeof body,
+            "{\"singleFile\":{\"wrappingKey\":\"key\",\"fileChecksum\":\"signature\",\"receipt\":\"receipt\","
+            "\"referenceChecksum\":\"reference\",\"size\":%zu}}", server->received);
+        char response[512];
+        int responseLength = snprintf(response, sizeof response,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
+            bodyLength, body);
+        send(client, response, (size_t)responseLength, 0);
+    }
+    close(client);
+    return NULL;
+}
+
+static void checkAssetDocuments(void)
+{
+    CKRecord *photo = recordNamed(@"photo", @"Notes");
+    photo[@"title"] = @"Sunrise";
+    CKAsset *image = [[CKAsset alloc] initWithFileURL:[NSURL fileURLWithPath:@"asset.bin"]];
+    photo[@"image"] = image;
+    NSError *error = nil;
+    NSArray *tokens = RevenantCKAssetTokens(@[photo], &error);
+    expect(tokens.count == 1 && [tokens[0][@"fieldName"] isEqualToString:@"image"] && [tokens[0][@"recordName"] isEqualToString:@"photo"]
+           && [tokens[0][@"recordType"] isEqualToString:@"Note"], "an asset field is one upload token, with its record name, type and field");
+    expect([RevenantCKAssetUploadURL(@{@"tokens": @[@{@"recordName": @"photo", @"fieldName": @"image", @"url": @"https://upload.example/1"}]},
+                                     @"photo", @"image") isEqualToString:@"https://upload.example/1"],
+           "the upload URL of a token is found by its record name and field");
+    NSDictionary *single = @{@"wrappingKey": @"wk", @"fileChecksum": @"sig", @"receipt": @"rc", @"referenceChecksum": @"rf", @"size": @42};
+    NSDictionary *body = RevenantCKModifyRecordsDocumentWithAssets(@[photo], @[], CKRecordSaveAllKeys, YES, @{@"photo": @{@"image": single}}, &error);
+    NSDictionary *fields = body[@"operations"][0][@"record"][@"fields"];
+    expect([fields[@"image"][@"value"] isEqualToDictionary:single], "an uploaded asset is saved as its singleFile dictionary under value");
+    expect(fields[@"image"][@"value"][@"singleFile"] == nil && [fields[@"title"][@"value"] isEqualToString:@"Sunrise"],
+           "the asset keeps no singleFile wrapper, and the other fields are sent");
+    NSError *notUploaded = nil;
+    NSDictionary *unsent = RevenantCKModifyRecordsDocumentWithAssets(@[photo], @[], CKRecordSaveAllKeys, YES, @{}, &notUploaded);
+    NSError *itemError = notUploaded.userInfo[CKPartialErrorsByItemIDKey][photo.recordID];
+    expect(unsent == nil && notUploaded.code == CKErrorPartialFailure && itemError.code == CKErrorInvalidArguments,
+           "an asset that is not uploaded is not sent, and its record fails with CKErrorInvalidArguments");
+    CKRecord *album = recordNamed(@"album", @"Notes");
+    album[@"photos"] = @[image];
+    NSError *listError = nil;
+    expect(RevenantCKAssetTokens(@[album], &listError) == nil && listError.code == CKErrorInvalidArguments,
+           "a list of assets is refused, as the upload steps of the reference do not describe it");
+}
+
+static void checkAssetUpload(const char *directory)
+{
+    const size_t size = 64 * 1024 * 1024;
+    const size_t chunkSize = 1024 * 1024;
+    NSString *path = [[NSString stringWithUTF8String:directory] stringByAppendingPathComponent:@"asset-upload.bin"];
+    unsigned char chunk[chunkSize];
+    for (size_t index = 0; index < chunkSize; index++) {
+        chunk[index] = (unsigned char)(index * 31 + 7);
+    }
+    CC_MD5_CTX expected;
+    CC_MD5_Init(&expected);
+    FILE *file = fopen(path.fileSystemRepresentation, "wb");
+    for (size_t written = 0; file && written < size; written += chunkSize) {
+        fwrite(chunk, 1, chunkSize, file);
+        CC_MD5_Update(&expected, chunk, (CC_LONG)chunkSize);
+    }
+    if (file) {
+        fclose(file);
+    }
+    unsigned char expectedDigest[CC_MD5_DIGEST_LENGTH];
+    CC_MD5_Final(expectedDigest, &expected);
+
+    struct AssetServer server;
+    memset(&server, 0, sizeof server);
+    server.listener = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in address;
+    memset(&address, 0, sizeof address);
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = 0;
+    socklen_t addressLength = sizeof address;
+    bind(server.listener, (struct sockaddr *)&address, sizeof address);
+    getsockname(server.listener, (struct sockaddr *)&address, &addressLength);
+    listen(server.listener, 1);
+    pthread_t thread;
+    pthread_create(&thread, NULL, assetServerRun, &server);
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%u/upload/asset", ntohs(address.sin_port)]];
+
+    struct rusage before, after;
+    getrusage(RUSAGE_SELF, &before);
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block NSDictionary *answer = nil;
+    __block NSError *answerError = nil;
+    RevenantCKUploadAssetFile([NSURL fileURLWithPath:path], url, ^(NSDictionary *singleFile, NSError *error) {
+        answer = singleFile;
+        answerError = error;
+        dispatch_semaphore_signal(done);
+    });
+    long waited = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_SEC));
+    getrusage(RUSAGE_SELF, &after);
+    pthread_join(thread, NULL);
+    close(server.listener);
+    unlink(path.fileSystemRepresentation);
+
+    long long growth = (long long)after.ru_maxrss - (long long)before.ru_maxrss;
+    expect(waited == 0 && answerError == nil && answer != nil, "the upload answers a singleFile");
+    expect([answer[@"receipt"] isEqualToString:@"receipt"] && [answer[@"size"] unsignedLongLongValue] == size,
+           "the singleFile of the upload carries its receipt and the size of the file");
+    expect(server.received == size && server.declared == size && strcmp(server.method, "POST") == 0,
+           "the server receives the whole file, as a POST with its Content-Length");
+    expect(memcmp(server.digest, expectedDigest, CC_MD5_DIGEST_LENGTH) == 0, "the server receives the bytes of the file");
+    expect(growth < 32LL * 1024 * 1024, "the file is streamed: a 64 MB upload grows the peak memory by less than 32 MB");
+}
+
+int main(int argc, const char *argv[])
+{
+    if (argc < 2) {
+        printf("REQUEST-BODIES checks=0 failures=1\n");
+        return 1;
+    }
     CKRecord *created = recordNamed(@"created", @"Notes");
     created[@"title"] = @"Milk";
     created[@"count"] = @3;
@@ -316,6 +489,8 @@ int main(void)
     checkLookupAndChanges();
     checkQueryDocument();
     checkAnswers();
+    checkAssetDocuments();
+    checkAssetUpload(argv[1]);
 
     printf("REQUEST-BODIES checks=%d failures=%d\n", checks, failures);
     return 0;

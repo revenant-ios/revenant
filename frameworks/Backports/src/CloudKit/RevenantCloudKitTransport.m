@@ -3,25 +3,6 @@
 
 #import <objc/runtime.h>
 
-@interface RevenantCKRequest : NSObject <NSURLConnectionDataDelegate>
-@property (nonatomic, strong) NSMutableURLRequest *request;
-@property (nonatomic, copy) RevenantCKCompletion completion;
-@property (nonatomic, assign) BOOL finished;
-@property (nonatomic, strong) NSMutableData *body;
-@property (nonatomic, assign) NSInteger status;
-- (void)finishBody:(id)body error:(NSError *)error;
-@end
-
-@implementation RevenantCKRequest
-
-@synthesize request = _request;
-@synthesize completion = _completion;
-@synthesize finished = _finished;
-@synthesize body = _body;
-@synthesize status = _status;
-
-@end
-
 @implementation RevenantCKTransport
 
 @synthesize containers = _containers;
@@ -141,90 +122,34 @@ NSString *RevenantCKRequestPath(NSString *containerIdentifier, NSString *environ
 
 - (void)send:(NSURLRequest *)request completion:(RevenantCKCompletion)completion
 {
-    RevenantCKRequest *pending = [[RevenantCKRequest alloc] init];
-    pending.request = [request mutableCopy];
-    pending.completion = completion;
-    NSURLConnection *connection = [[NSURLConnection alloc] initWithRequest:request delegate:pending startImmediately:NO];
-    if (!connection) {
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            completion(nil, RevenantCKTransportError([NSError errorWithDomain:NSURLErrorDomain
-                                                                       code:NSURLErrorUnknown
-                                                                   userInfo:nil]));
-        });
-        return;
-    }
-    [connection scheduleInRunLoop:[NSRunLoop currentRunLoop] forMode:NSDefaultRunLoopMode];
-    [connection start];
-}
-
-
-@end
-
-@implementation RevenantCKRequest (RevenantCKOneShot)
-
-- (void)finishBody:(id)body error:(NSError *)error
-{
-    if (self.finished) {
-        return;
-    }
-    self.finished = YES;
-    RevenantCKCompletion completion = self.completion;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        completion(body, error);
+    static NSOperationQueue *queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = [[NSOperationQueue alloc] init];
     });
+    [NSURLConnection sendAsynchronousRequest:request queue:queue
+                           completionHandler:^(NSURLResponse *response, NSData *data, NSError *error) {
+        if (error) {
+            completion(nil, RevenantCKTransportError(error));
+            return;
+        }
+        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? [(NSHTTPURLResponse *)response statusCode] : 0;
+        id payload = nil;
+        if (data.length) {
+            NSError *decoded = nil;
+            payload = [NSJSONSerialization JSONObjectWithData:data options:0 error:&decoded];
+            if (!payload && status < 400) {
+                completion(nil, RevenantCKTransportError(decoded));
+                return;
+            }
+        }
+        if (status >= 400) {
+            completion(nil, RevenantCKErrorFromPayload([payload isKindOfClass:[NSDictionary class]] ? payload : nil, nil));
+            return;
+        }
+        completion(payload, nil);
+    }];
 }
 
-
-- (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response
-{
-    if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-        NSInteger status = [(NSHTTPURLResponse *)response statusCode];
-        ((RevenantCKRequest *)self).status = status;
-    }
-}
-
-- (NSURLRequest *)connection:(NSURLConnection *)connection willSendRequest:(NSURLRequest *)request
-        redirectResponse:(NSURLResponse *)redirectResponse
-{
-    return redirectResponse ? nil : request;
-}
-
-- (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data
-{
-    RevenantCKRequest *pending = (RevenantCKRequest *)self;
-    if (!pending.body) {
-        pending.body = [NSMutableData data];
-    }
-    [(NSMutableData *)pending.body appendData:data];
-}
-
-- (void)connectionDidFinishLoading:(NSURLConnection *)connection
-{
-    RevenantCKRequest *pending = (RevenantCKRequest *)self;
-    NSInteger status = pending.status;
-    NSData *data = pending.body;
-    if (status >= 400) {
-        id payload = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
-        [pending finishBody:nil error:RevenantCKErrorFromPayload([payload isKindOfClass:[NSDictionary class]] ? payload : nil, nil)];
-        return;
-    }
-    if (!data.length) {
-        [pending finishBody:nil error:nil];
-        return;
-    }
-    NSError *decoded = nil;
-    id payload = [NSJSONSerialization JSONObjectWithData:data options:0 error:&decoded];
-    if (!payload) {
-        [pending finishBody:nil error:RevenantCKTransportError(decoded)];
-        return;
-    }
-    [pending finishBody:payload error:nil];
-}
-
-- (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error
-{
-    RevenantCKRequest *pending = (RevenantCKRequest *)self;
-    [pending finishBody:nil error:RevenantCKTransportError(error)];
-}
 
 @end

@@ -207,16 +207,6 @@ id RevenantCKValueToJSON(id value)
         document[@"action"] = reference.referenceAction == CKReferenceActionDeleteSelf ? @"DELETE_SELF" : @"NONE";
         return document;
     }
-    if ([value isKindOfClass:[CKAsset class]]) {
-        NSURL *file = [value fileURL];
-        NSDictionary *attributes = file ? [[NSFileManager defaultManager] attributesOfItemAtPath:file.path error:NULL] : nil;
-        if (!file || !attributes) {
-            return @{@"fileChecksum": @"", @"size": @0, @"wrappingKey": @""};
-        }
-        return @{@"fileChecksum": RevenantCKMD5Hex([NSData dataWithContentsOfFile:file.path]),
-                 @"size": @([attributes fileSize]),
-                 @"wrappingKey": @""};
-    }
     if ([value isKindOfClass:[NSArray class]]) {
         NSMutableArray *out = [NSMutableArray array];
         for (id item in (NSArray *)value) {

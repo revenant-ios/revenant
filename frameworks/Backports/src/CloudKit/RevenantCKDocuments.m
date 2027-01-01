@@ -354,9 +354,40 @@ CKShareMetadata *RevenantCKShareMetadataWithDocument(NSDictionary *document, CKC
     return metadata;
 }
 
-static NSDictionary *RevenantCKSentFields(CKRecord *record, CKRecordSavePolicy policy)
+static NSDictionary *RevenantCKRecordFieldsDocument(CKRecord *record, NSDictionary *uploaded, NSError **error)
 {
-    NSDictionary *all = RevenantCKFieldsToJSON(RevenantCKFieldsSnapshot(record));
+    NSArray *assetKeys = RevenantCKRecordAssetKeys(record, error);
+    if (!assetKeys) {
+        return nil;
+    }
+    NSDictionary *snapshot = RevenantCKFieldsSnapshot(record);
+    NSMutableDictionary *plain = [NSMutableDictionary dictionary];
+    for (NSString *key in snapshot) {
+        if (![assetKeys containsObject:key]) {
+            plain[key] = snapshot[key];
+        }
+    }
+    NSMutableDictionary *all = [RevenantCKFieldsToJSON(plain) mutableCopy];
+    for (NSString *key in assetKeys) {
+        NSDictionary *singleFile = uploaded[record.recordID.recordName][key];
+        if (!singleFile) {
+            if (error) {
+                *error = RevenantCKError(CKErrorInvalidArguments,
+                                         [NSString stringWithFormat:@"The asset %@ of %@ is not uploaded", key, record.recordID.recordName], nil);
+            }
+            return nil;
+        }
+        all[key] = @{@"value": singleFile};
+    }
+    return all;
+}
+
+static NSDictionary *RevenantCKSentFields(CKRecord *record, CKRecordSavePolicy policy, NSDictionary *uploaded, NSError **error)
+{
+    NSDictionary *all = RevenantCKRecordFieldsDocument(record, uploaded, error);
+    if (!all) {
+        return nil;
+    }
     NSMutableDictionary *sent = policy == CKRecordSaveAllKeys || !record.recordChangeTag ? [all mutableCopy] : [NSMutableDictionary dictionary];
     for (NSString *key in record.changedKeys) {
         sent[key] = all[key] ?: @{@"value": [NSNull null]};
@@ -364,7 +395,7 @@ static NSDictionary *RevenantCKSentFields(CKRecord *record, CKRecordSavePolicy p
     return sent;
 }
 
-static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecordSavePolicy policy, NSError **error)
+static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecordSavePolicy policy, NSDictionary *uploaded, NSError **error)
 {
     NSString *name = record.recordID.recordName;
     if (RevenantCKRecordEncryptedKeys(record).count) {
@@ -379,9 +410,13 @@ static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecor
                                  nil);
         return nil;
     }
+    NSDictionary *fields = RevenantCKSentFields(record, policy, uploaded, error);
+    if (!fields) {
+        return nil;
+    }
     NSMutableDictionary *document = [NSMutableDictionary dictionary];
     document[@"recordName"] = name;
-    document[@"fields"] = RevenantCKSentFields(record, policy);
+    document[@"fields"] = fields;
     NSString *operationType;
     if (policy != CKRecordSaveIfServerRecordUnchanged) {
         operationType = @"forceUpdate";
@@ -399,6 +434,12 @@ static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecor
 NSDictionary *RevenantCKModifyRecordsDocument(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
                                               CKRecordSavePolicy policy, BOOL atomic, NSError **error)
 {
+    return RevenantCKModifyRecordsDocumentWithAssets(saves, deletes, policy, atomic, @{}, error);
+}
+
+NSDictionary *RevenantCKModifyRecordsDocumentWithAssets(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
+                                                        CKRecordSavePolicy policy, BOOL atomic, NSDictionary *uploaded, NSError **error)
+{
     CKRecordZoneID *zone = nil;
     NSMutableArray *operations = [NSMutableArray array];
     NSMutableDictionary *refused = [NSMutableDictionary dictionary];
@@ -410,7 +451,7 @@ NSDictionary *RevenantCKModifyRecordsDocument(NSArray<CKRecord *> *saves, NSArra
             return nil;
         }
         NSError *itemError = nil;
-        NSDictionary *operation = RevenantCKRecordOperationDocument(record, policy, &itemError);
+        NSDictionary *operation = RevenantCKRecordOperationDocument(record, policy, uploaded, &itemError);
         if (operation) {
             [operations addObject:operation];
         } else {

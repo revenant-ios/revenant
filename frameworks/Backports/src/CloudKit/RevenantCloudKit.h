@@ -41,6 +41,7 @@ typedef void (^RevenantCKCompletion)(id _Nullable body, NSError *_Nullable error
                     path:(NSString *)path
                     body:(nullable NSDictionary *)body
               completion:(RevenantCKCompletion)completion;
+- (void)send:(NSURLRequest *)request completion:(RevenantCKCompletion)completion;
 - (NSString *)environmentForContainer:(CKContainer *)container;
 - (void)setContainer:(CKContainer *)container forDatabase:(CKDatabase *)database environment:(NSString *)environment;
 - (NSMapTable *)containerForDatabase;
@@ -61,6 +62,14 @@ extern NSDictionary *RevenantCKAnswerInZone(NSDictionary *document, CKRecordZone
 extern NSDictionary *RevenantCKFieldsSnapshot(CKRecord *record);
 extern NSDictionary *_Nullable RevenantCKModifyRecordsDocument(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
                                                                CKRecordSavePolicy policy, BOOL atomic, NSError **error);
+extern NSDictionary *_Nullable RevenantCKModifyRecordsDocumentWithAssets(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
+                                                                        CKRecordSavePolicy policy, BOOL atomic, NSDictionary *uploaded, NSError **error);
+extern NSArray<NSString *> *_Nullable RevenantCKRecordAssetKeys(CKRecord *record, NSError **error);
+extern NSArray *_Nullable RevenantCKAssetTokens(NSArray<CKRecord *> *records, NSError **error);
+extern NSString *_Nullable RevenantCKAssetUploadURL(NSDictionary *answer, NSString *recordName, NSString *fieldName);
+extern void RevenantCKUploadAssetFile(NSURL *file, NSURL *destination, void (^completion)(NSDictionary *_Nullable singleFile, NSError *_Nullable error));
+extern void RevenantCKUploadAssets(CKContainer *_Nullable container, CKDatabase *_Nullable database, NSArray<CKRecord *> *records,
+                                   void (^completion)(NSDictionary *_Nullable uploaded, NSError *_Nullable error));
 extern NSData *_Nullable RevenantCKSystemFieldsSnapshotToken(CKServerChangeToken *_Nullable token);
 extern CKServerChangeToken *_Nullable RevenantCKServerTokenFromData(NSData *data);
 extern NSDictionary *RevenantCKSystemFieldsSnapshot(CKRecord *record);

@@ -225,29 +225,36 @@
 - (void)saveRecord:(CKRecord *)record
  completionHandler:(void (^)(CKRecord *record, NSError *error))completionHandler
 {
-    NSError *requestError = nil;
-    NSDictionary *request = RevenantCKModifyRecordsDocument(@[record], @[], CKRecordSaveIfServerRecordUnchanged, YES, &requestError);
-    if (!request) {
-        completionHandler(nil, requestError);
-        return;
-    }
-    [self perform:@"POST" path:@"records/modify"
-            body:request
-       completion:^(id body, NSError *error) {
-        if (error) {
-            completionHandler(nil, error);
+    RevenantCKUploadAssets(self.ck_container, self, @[record], ^(NSDictionary *uploaded, NSError *uploadError) {
+        if (uploadError) {
+            completionHandler(nil, uploadError);
             return;
         }
-        NSArray *records = [body[@"records"] isKindOfClass:[NSArray class]] ? body[@"records"] : nil;
-        NSDictionary *document = RevenantCKAnswerInZone(records.firstObject, record.recordID.zoneID);
-        NSError *itemError = RevenantCKItemError(document);
-        if (itemError) {
-            completionHandler(nil, itemError);
+        NSError *requestError = nil;
+        NSDictionary *request = RevenantCKModifyRecordsDocumentWithAssets(@[record], @[], CKRecordSaveIfServerRecordUnchanged, YES,
+                                                                          uploaded, &requestError);
+        if (!request) {
+            completionHandler(nil, requestError);
             return;
         }
-        CKRecord *saved = RevenantCKRecordFromResult(document, nil);
-        completionHandler(saved, saved ? nil : RevenantCKError(CKErrorInternalError, @"The save answered nothing", nil));
-    }];
+        [self perform:@"POST" path:@"records/modify"
+                body:request
+           completion:^(id body, NSError *error) {
+            if (error) {
+                completionHandler(nil, error);
+                return;
+            }
+            NSArray *records = [body[@"records"] isKindOfClass:[NSArray class]] ? body[@"records"] : nil;
+            NSDictionary *document = RevenantCKAnswerInZone(records.firstObject, record.recordID.zoneID);
+            NSError *itemError = RevenantCKItemError(document);
+            if (itemError) {
+                completionHandler(nil, itemError);
+                return;
+            }
+            CKRecord *saved = RevenantCKRecordFromResult(document, nil);
+            completionHandler(saved, saved ? nil : RevenantCKError(CKErrorInternalError, @"The save answered nothing", nil));
+        }];
+    });
 }
 
 - (void)deleteRecordWithID:(CKRecordID *)recordID

@@ -104,6 +104,36 @@ The body of `records/modify` is `operations`, `zoneID` and `atomic`, and each op
 `atomic` for custom zones. A record with encrypted values, a parent or a share is refused, as the reference documents no way to
 send them.
 
+## Assets
+
+An asset is uploaded in the three steps of the reference's "Uploading Assets" page, and the backport runs them for each save
+of a record with a `CKAsset` field, before the `records/modify` of the save:
+
+1. `assets/upload` with `zoneID` and `tokens`, one token per asset field: `{recordName, recordType, fieldName}`. The answer
+   gives `tokens`, each with the `url` to upload to.
+2. The file is sent to that URL as a `POST` whose body is the file itself. The body is streamed from the file on disk with
+   an input stream and a `Content-Length` of the file's size, so the file is not read into memory. The `Content-Type` is
+   `application/x-www-form-urlencoded`, which the reference's `curl -d@file` example sends. The answer holds `singleFile`,
+   with `wrappingKey`, `fileChecksum`, `receipt`, `referenceChecksum` and `size`.
+3. The `singleFile` dictionary is the `value` of the asset's field in `records/modify`, without the `singleFile` wrapper,
+   as the reference's example shows.
+
+The reference says an upload URL is valid for 15 minutes and that a file is at most 15 MB. The backport does not check the
+size itself: the SDK has no error for a file that is too large, and the server's answer is returned as it is.
+
+A list of assets has no upload step in the reference that the backport can follow, so a record with one is refused with
+`CKErrorInvalidArguments`. An asset that is read back from an answer is not downloaded; the reference's `downloadURL` is not read.
+
+Tested on the host: the upload runs against a local HTTP server, in-process, that checks the method, the `Content-Length` and
+the MD5 of the bytes it receives. A 64 MB file is uploaded, and the test fails if the peak memory grows by 32 MB or more. No
+upload has been made to Apple's service.
+
+## Transport
+
+The requests are sent with `NSURLConnection sendAsynchronousRequest:queue:`. Before, each request was scheduled on the run
+loop of the thread that started it; an operation runs on a queue thread whose run loop is not run, so the answers of those
+requests could not arrive. This is not proved on a device.
+
 ## Not compared or not done
 
 - `zones/lookup` and `users/*`, `shares/*`, `tokens/*` are not compared with the reference.
@@ -111,5 +141,4 @@ send them.
   databases. A deletion in `changes/zone` is a record with `deleted`, and the reference gives no type for it; the backport
   passes the record's `recordType` when it has one, and an empty string otherwise.
 - `fetchAllChanges` has no form in the reference and is refused.
-- The backport does not download assets: the reference's `downloadURL` is not read.
 - Swift names: see `api-gaps.txt`.
