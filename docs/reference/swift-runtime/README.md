@@ -23,8 +23,13 @@ resource `foundation` of the package and compiled with `FOUNDATION_OVERLAY`:
 - `SortComparator`, `SortDescriptor`, `KeyPathComparator`, `ComparableComparator`, `String.StandardComparator` and `String.Comparator`, with the
   conversion to and from `NSSortDescriptor`.
 
-Not carried, because swift-foundation builds them only inside Apple's Foundation, against private headers: `Codable` for `Predicate` and
-`Expression`, and the initializer of `NSPredicate` that takes a `Predicate`.
+Predicates and expressions are `Codable`, with `PredicateCodableConfiguration` and the `CodableWithConfiguration` protocols, in the
+format of Apple's Foundation. Swift-foundation does this through a private module of Apple; the fork's `GenericTypes.swift` does it
+through the type metadata of the Swift runtime: it takes a generic type apart into its declaration and arguments, and has the runtime
+build and check the type again when a predicate is read.
+
+Not carried: the initializer of `NSPredicate` that takes a `Predicate`, which swift-foundation builds only inside Apple's Foundation,
+against private headers.
 
 `LocalizedStringResource`, `String.LocalizationValue` and `String(localized:)` are this component's own
 (`src/swift-runtime/overlay/Foundation/LocalizedStringResource.swift`).
