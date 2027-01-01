@@ -1,0 +1,1 @@
+{"id":"s1","type":"stations","attributes":{"name":"Station S","durationInMillis":3600000,"isLive":true,"url":"https://u/s","editorialNotes":{"short":"st"},"episodeNumber":7,"stationProviderName":"Prov","playParams":{"id":"s1","kind":"station"},"artwork":{"width":1,"height":1,"url":"https://x/{w}x{h}.jpg"}}}

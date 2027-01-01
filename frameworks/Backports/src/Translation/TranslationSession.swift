@@ -6,6 +6,22 @@ public class LanguageAvailability {
         case installed
         case supported
         case unsupported
+
+        public static func == (lhs: Status, rhs: Status) -> Bool {
+            lhs.index == rhs.index
+        }
+
+        private var index: Int {
+            switch self {
+            case .installed: return 0
+            case .supported: return 1
+            case .unsupported: return 2
+            }
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(index)
+        }
     }
 
     public var supportedLanguages: [Locale.Language] {
@@ -20,7 +36,7 @@ public class LanguageAvailability {
 
     public func status(for text: String, to target: Locale.Language?) async throws -> Status {
         if text.isEmpty {
-            throw TranslationError.nothingToTranslate
+            throw TranslationError.unableToIdentifyLanguage
         }
         return .unsupported
     }
@@ -71,43 +87,31 @@ public struct TranslationError: LocalizedError {
 
     public var errorDescription: String? {
         switch kind {
-        case .unsupportedSourceLanguage:
-            return "Unsupported source language"
-        case .unsupportedTargetLanguage:
-            return "Unsupported target language"
-        case .unsupportedLanguagePairing:
-            return "Unsupported language pairing"
-        case .unableToIdentifyLanguage:
-            return "Unable to identify the language"
         case .nothingToTranslate:
-            return "Nothing to translate"
-        case .alreadyCancelled:
-            return "The translation was already cancelled"
-        case .notInstalled:
-            return "The language is not installed"
-        case .internalError:
-            return "Internal translation error"
+            return "Translation Request Empty"
+        default:
+            return "Unable to Translate"
         }
     }
 
     public var failureReason: String? {
         switch kind {
         case .unsupportedSourceLanguage:
-            return "This system has no translation model for the source language."
+            return "Translation from this language is not supported. Please try another language."
         case .unsupportedTargetLanguage:
-            return "This system has no translation model for the target language."
+            return "Translation into this language is not supported. Please try another language."
         case .unsupportedLanguagePairing:
-            return "This system has no translation service, so it translates between no pair of languages."
+            return "This language pairing is not supported."
         case .unableToIdentifyLanguage:
-            return "The language of the text could not be identified."
+            return "The language could not be automatically detected."
         case .nothingToTranslate:
-            return "The text to translate is empty."
+            return "Please provide text to translate and try again."
         case .alreadyCancelled:
-            return "The session was cancelled before the request."
+            return "Translation was already cancelled."
         case .notInstalled:
-            return "The language assets are not installed on this system."
+            return "Languages must be downloaded on-device."
         case .internalError:
-            return "The translation service failed."
+            return "Something went wrong. Please try again later."
         }
     }
 }
@@ -196,6 +200,10 @@ public class TranslationSession {
 
         public mutating func invalidate() {
             version += 1
+        }
+
+        public static func == (lhs: Configuration, rhs: Configuration) -> Bool {
+            lhs.source == rhs.source && lhs.target == rhs.target && lhs.version == rhs.version
         }
 
         public init(source: Locale.Language? = nil, target: Locale.Language? = nil) {

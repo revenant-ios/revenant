@@ -20,31 +20,38 @@ public enum RevenantNames {
     }
 }
 
-public protocol _SupportsAppDependencies {
-    associatedtype Dependency
+public protocol _SupportsAppDependencies {}
+
+extension _SupportsAppDependencies {
+    public typealias Dependency = AppDependency
 }
 
-public final class AppDependency<Dependency> {
+@propertyWrapper
+public final class AppDependency<Value>: @unchecked Sendable where Value: Sendable {
     private let key: String
     private let manager: AppDependencyManager
+    private let defaultValue: (() -> Value)?
 
-    public init(key: String, manager: AppDependencyManager) {
-        self.key = key
-        self.manager = manager
+    public convenience init(key: String? = nil, manager: AppDependencyManager = .shared) {
+        self.init(key: key, manager: manager, defaultValue: nil)
     }
 
-    public init(key: String, manager: AppDependencyManager, default defaultValue: Dependency) {
-        self.key = key
-        self.manager = manager
-        manager.add(key: key, dependency: defaultValue)
+    public convenience init(key: String? = nil, manager: AppDependencyManager = .shared, default defaultValue: @autoclosure @escaping () -> Value) {
+        self.init(key: key, manager: manager, defaultValue: defaultValue)
     }
 
-    public var wrappedValue: Dependency {
-        get { manager.value(for: key) }
+    private init(key: String?, manager: AppDependencyManager, defaultValue: (() -> Value)?) {
+        self.key = key ?? String(reflecting: Value.self)
+        self.manager = manager
+        self.defaultValue = defaultValue
+    }
+
+    public var wrappedValue: Value {
+        get { manager.value(for: key, default: defaultValue) }
         set { manager.add(key: key, dependency: newValue) }
     }
 
-    public var projectedValue: AppDependency<Dependency> { return self }
+    public var projectedValue: AppDependency<Value> { return self }
 }
 
 public final class AppDependencyManager {
@@ -76,13 +83,18 @@ public final class AppDependencyManager {
         storage[key] = dependency
     }
 
-    func value<Dependency>(for key: String) -> Dependency {
+    func value<Dependency>(for key: String, default makeDefault: (() -> Dependency)?) -> Dependency {
         lock.lock()
         defer { lock.unlock() }
-        guard let found = storage[key] as? Dependency else {
+        if let found = storage[key] as? Dependency {
+            return found
+        }
+        guard let makeDefault else {
             RevenantUnset.fatal("the dependency \(key) was never added")
         }
-        return found
+        let made = makeDefault()
+        storage[key] = made
+        return made
     }
 
     public func dependency<Dependency>(for key: String) throws -> Dependency {
@@ -348,6 +360,7 @@ extension AppIntent {
 
     public static var openAppWhenRun: Bool { return false }
     public static var supportedModes: IntentModes { return IntentModes.background }
+    public static var parameterSummary: some ParameterSummary { IntentParameterSummary<Self>() }
     public static var authenticationPolicy: IntentAuthenticationPolicy { return .alwaysAllowed }
     public static var isDiscoverable: Bool { return true }
     public static var description: IntentDescription? { return nil }

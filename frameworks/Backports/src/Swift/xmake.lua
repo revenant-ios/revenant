@@ -8,23 +8,8 @@ add_requires("revenant@boringssl", {alias = "boringssl"})
 local SRC = path.directory(os.scriptdir())
 local add_flags = overlay_flags()
 
-add_requires("revenant@micro-ecc", {alias = "micro-ecc"})
 add_requires("revenant@swift-crypto", {alias = "swift-crypto"})
-
-local LOCALIZED_STRING = "import Foundation\npublic func probe() -> LocalizedStringResource { return LocalizedStringResource(\"\") }"
-
-local APPINTENTS_PROBES = {
-    {flag = "REVENANT_APPINTENTS_ATTRIBUTED_STRING",
-     body = "import Foundation\npublic func probe() -> AttributedString { return AttributedString(\"x\") }"},
-    {flag = "REVENANT_APPINTENTS_MEASUREMENT",
-     body = "import Foundation\npublic func probe() -> Measurement { return Measurement(value: 1, unit: UnitLength.meters) }"},
-    {flag = "REVENANT_APPINTENTS_RECURRENCE_RULE",
-     body = "import Foundation\npublic func probe() -> Calendar.RecurrenceRule { return Calendar.RecurrenceRule(weekOfMonth: 1, weekOfYear: 2, month: 3, dayOfWeek: 4) }"}
-}
-
-local CORESPOTLIGHT = "import CoreSpotlight\npublic func probe() -> CSSearchableItem {\n"
-    .. "    return CSSearchableItem(uniqueIdentifier: \"x\", domainIdentifier: nil, attributeSet: CSSearchableItemAttributeSet(contentType: \"public.item\"))\n}\n"
-    .. "public func probeIndex() -> CSSearchableIndex { return CSSearchableIndex.default() }\n"
+add_requires("revenant@combine", {alias = "combine"})
 
 local SWIFT_DIR = os.scriptdir()
 local OVERLAY_DIRS = {[SWIFT_DIR] = true, [path.join(SRC, "SwiftUIOverlays")] = true}
@@ -36,51 +21,17 @@ swift_target("AppIntents", "static")
     on_load(function (target)
         target:add("files", path.join(SRC, "AppIntents", "*.swift"))
     end)
-    on_config(function (target)
-        local swift = import("revenant.apple.swift", {anonymous = true})
-        local flags = {}
-        if swift.probe(target, LOCALIZED_STRING) then
-            table.insert(flags, "-DREVENANT_APPINTENTS_CARRIES_LOCALIZED_STRING")
-        end
-        for _, probe in ipairs(APPINTENTS_PROBES) do
-            if swift.probe(target, probe.body) then
-                table.insert(flags, "-D" .. probe.flag)
-            end
-        end
-        if swift.probe(target, CORESPOTLIGHT) then
-            table.insert(flags, "-DREVENANT_APPINTENTS_CORESPOTLIGHT")
-        end
-        add_flags(target, flags)
-    end)
 
 swift_target("ActivityKit", "static")
-    add_deps("AppIntents")
     add_frameworks("Foundation", "CoreFoundation")
     on_load(function (target)
         target:add("files", path.join(SRC, "ActivityKit", "*.swift"))
     end)
-    on_config(function (target)
-        local swift = import("revenant.apple.swift", {anonymous = true})
-        if swift.probe(target, LOCALIZED_STRING) then
-            add_flags(target, {"-DREVENANT_PLATFORM_LOCALIZED_STRING"})
-        else
-            add_flags(target, {"-DREVENANT_CARRIES_LOCALIZED_STRING"})
-        end
-    end)
 
 swift_target("TipKit", "static")
-    add_deps("AppIntents")
     add_frameworks("Foundation", "CoreFoundation")
     on_load(function (target)
         target:add("files", path.join(SRC, "TipKit", "*.swift"))
-    end)
-    on_config(function (target)
-        local swift = import("revenant.apple.swift", {anonymous = true})
-        if swift.probe(target, LOCALIZED_STRING) then
-            add_flags(target, {"-DREVENANT_PLATFORM_LOCALIZED_STRING"})
-        else
-            add_flags(target, {"-DREVENANT_CARRIES_LOCALIZED_STRING"})
-        end
     end)
 
 swift_target("UniformTypeIdentifiers", "static")
@@ -89,14 +40,6 @@ swift_target("UniformTypeIdentifiers", "static")
     on_load(function (target)
         target:add("files", path.join(SRC, "UniformTypeIdentifiers", "*.swift"))
     end)
-
-local function open_gap(name, cause)
-    before_build(function (target)
-        local toolchain = target:toolchain("apple-ios")
-        toolchain:load()
-        raise("%s is not yet backported to iOS %s: %s; see the open gaps in frameworks/Backports/README.md", name, toolchain:config("deployment"), cause)
-    end)
-end
 
 swift_target("WidgetKit", "static")
     add_deps("AppIntents", "ActivityKit")
@@ -147,18 +90,11 @@ createml("CreateMLComponents", "CreateMLComponents", {"TabularData", "CoreML"}, 
 createml("CreateML", "CreateML", {"CreateMLComponents", "TabularData", "CoreML"}, {})
 
 swift_target("MusicKit", "static")
-    add_packages("micro-ecc")
-    add_frameworks("Foundation", "CoreGraphics")
+    add_packages("combine")
+    add_frameworks("Foundation", "CoreGraphics", "MediaPlayer")
     on_load(function (target)
         target:add("files", path.join(SRC, "MusicKit", "*.swift"))
-        target:add("files", path.join(SRC, "MusicKit", "RevenantC.c"))
-        target:add("includedirs", path.join(SRC, "MusicKit", "include"), {public = true})
-        target:add("cflags", "-Os", "-fvisibility=hidden")
     end)
-    on_config(function (target)
-        add_flags(target, {"-import-objc-header", path.join(SRC, "MusicKit", "include", "MusicKitC.h"), "-I", path.join(SRC, "MusicKit", "include")})
-    end)
-    open_gap("MusicKit", "Catalog.swift uses URLComponents, which needs iOS 7, and URLQueryItem, which needs iOS 8")
     target_end()
 
 swift_target("SwiftData", "static")
@@ -166,7 +102,6 @@ swift_target("SwiftData", "static")
     on_load(function (target)
         target:add("files", path.join(SRC, "SwiftData", "*.swift"))
     end)
-    open_gap("SwiftData", "DefaultStore.swift imports FoundationEssentials, which the iOS 6 SDK does not provide")
     target_end()
 
 local function generate_spatial(spatial, folder)
@@ -175,11 +110,11 @@ end
 
 local FOUNDATION_LINKS = {"swiftDarwin", "swiftObjectiveC", "swiftDispatch", "swiftCoreFoundation", "swiftCoreGraphics", "swiftFoundation"}
 
-swift_overlay("swiftRealityFoundation", "RealityFoundation", {concurrency = true, scenekit = true, minimum = "8.0",
+swift_overlay("swiftRealityFoundation", "RealityFoundation", {concurrency = true, scenekit = true, stub = "scenekit_stub",
     frameworks = {"Foundation", "CoreFoundation", "QuartzCore", "SceneKit"},
     links = table.join(FOUNDATION_LINKS, {"swiftQuartzCore"})})
 
-swift_overlay("swiftRealityKit", "RealityKit", {concurrency = true, scenekit = true, minimum = "8.0", deps = {"swiftRealityFoundation"},
+swift_overlay("swiftRealityKit", "RealityKit", {concurrency = true, scenekit = true, stub = "scenekit_stub", deps = {"swiftRealityFoundation"},
     frameworks = {"Foundation", "CoreFoundation", "QuartzCore", "SceneKit", "UIKit"},
     links = table.join(FOUNDATION_LINKS, {"swiftQuartzCore"})})
 
@@ -195,9 +130,9 @@ swift_overlay("swiftCryptoKit", "CryptoKit", {packages = {"swift-crypto"}})
 
 swift_overlay("swiftNetwork", "Network", {frameworks = {"SystemConfiguration", "Security"}, cmodule = {"../TLS/RevenantTLS", "RevenantNetworkC"}, stub = "network_stub"})
 
-swift_overlay("swiftStoreKit", "StoreKit", {concurrency = true, underlying = true, frameworks = {"UIKit", "Foundation"}})
+swift_overlay("swiftStoreKit", "StoreKit", {concurrency = true, underlying = true, frameworks = {"StoreKit", "UIKit", "Foundation"}})
 
-swift_overlay("swiftAuthenticationServices", "AuthenticationServices/Updater", {concurrency = true, underlying = true, frameworks = {"Foundation"}})
+swift_overlay("swiftAuthenticationServices", "AuthenticationServices/Updater", {concurrency = true, underlying = true, frameworks = {"Foundation"}, packages = {"swift-crypto"}, cmodule = {"RevenantASBridge"}})
 
 target("swift_backports_tests")
     set_kind("phony")

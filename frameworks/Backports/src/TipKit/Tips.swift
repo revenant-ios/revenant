@@ -1,7 +1,4 @@
 import Foundation
-#if REVENANT_CARRIES_LOCALIZED_STRING
-import AppIntents
-#endif
 
 public protocol Tip {
     var title: Title { get }
@@ -297,7 +294,7 @@ public enum Tips {
 
         public init(_ enclosingInstance: (some Any).Type, _ name: String, _ initialValue: Value,
                     _ options: ParameterOption...) {
-            self.id = "\(enclosingInstance).\(name)"
+            self.id = "\(Value.self).\(enclosingInstance)\(name)"
             self.wrappedValue = initialValue
             self.isTransient = options.contains(.transient)
         }

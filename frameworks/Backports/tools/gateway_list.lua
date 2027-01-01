@@ -11,7 +11,7 @@ local INSTALLED = {
 }
 
 local IN_IOS_6 = {
-    "System", "objc", "sqlite3", "IOKit", "Accelerate", "Accounts", "AddressBookUI", "AudioToolbox", "AVFoundation", "CFNetwork", "CoreBluetooth",
+    "System", "objc", "sqlite3", "IOKit", "Accelerate", "Accounts", "AddressBook", "AddressBookUI", "AudioToolbox", "AVFoundation", "CFNetwork", "CoreBluetooth",
     "CoreData", "CoreFoundation", "CoreGraphics", "CoreImage", "CoreLocation", "CoreMedia", "CoreMIDI", "CoreMotion", "CoreTelephony", "CoreText",
     "CoreVideo", "Foundation", "GameKit", "ImageIO", "MapKit", "MediaPlayer", "MediaToolbox", "MessageUI", "MobileCoreServices", "OpenGLES", "PassKit", "QuartzCore",
     "Security", "Social", "StoreKit", "UIKit", "VideoToolbox",
@@ -41,6 +41,7 @@ local PROVIDES = {
     MetalKit = {"MetalKit", "ModelIO"},
     Photos = {"Photos", "PhotosUI"},
     HealthKit = {"HealthKit", "HealthKitUI"},
+    Contacts = {"Contacts", "AddressBook"},
     MPS = {"MetalPerformanceShaders"},
     MPSGraph = {"MetalPerformanceShadersGraph"},
     FileProvider = {"FileProvider", "UIKit"},

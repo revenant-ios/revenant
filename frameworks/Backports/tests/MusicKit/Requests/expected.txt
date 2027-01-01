@@ -1,0 +1,33 @@
+  request GET /v1/catalog/{storefront}/search?term=rock&types=songs,albums&limit=5&offset=2&with=topResults auth=Bearer dev-token user=none
+search: songs=1 albums=1 top=3
+  request GET /v1/catalog/{storefront}/songs?ids=1469 auth=Bearer dev-token user=none
+by id: ["Song One"]
+  request GET /v1/catalog/{storefront}/songs?filter%5Bisrc%5D=USABC1234567 auth=Bearer dev-token user=none
+by isrc: 1
+  request GET /v1/catalog/{storefront}/songs?ids=1,2 auth=Bearer dev-token user=none
+member of: 1
+  request GET /v1/catalog/{storefront}/songs?ids=missing auth=Bearer dev-token user=none
+missing: MusicDataRequest.Error status=404 code=404 title=Resource not found detail=The requested resource could not be found. id=RESOURCE_NOT_FOUND source=parameter ids
+  request GET /v1/catalog/{storefront}/search?offset=5&term=x&types=songs&limit=2 auth=Bearer dev-token user=none
+next batch: ["Third"]  hasNextBatch=false
+default provider: MusicTokenRequestError.developerTokenRequestFailed
+no user account: MusicTokenRequestError.userNotSignedIn
+  request GET /v1/catalog/{storefront}/songs?ids=1469&include=albums,artists,station auth=Bearer dev-token user=none
+properties: 1
+  request GET /v1/catalog/{storefront}/songs/1469?include=albums,artists auth=Bearer dev-token user=none
+with albums: Song One
+  request GET /v1/catalog/{storefront}/songs/1469?include=genres auth=Bearer dev-token user=none
+with genres: Song One
+with: MusicTokenRequestError.userNotSignedIn
+  request GET /v1/catalog/{storefront}/artists/r1?views=top-songs,latest-release auth=Bearer dev-token user=none
+with views: Song One
+  request GET /v1/catalog/{storefront}/albums/a1?extend=audioVariants,artistUrl auth=Bearer dev-token user=none
+with extended: Al
+  request GET /v1/catalog/{storefront}/charts?types=songs,albums&chart=most-played,city-top&genre=34&limit=3 auth=Bearer dev-token user=none
+charts: songs=1 albums=1 kinds=[".mostPlayed"]
+  request GET /v1/catalog/{storefront}/search/suggestions?term=rock&kinds=terms,topResults&types=songs&limit=4 auth=Bearer dev-token user=none
+suggestions: ["rock", "rock band"] top=1
+  request GET /v1/catalog/{storefront}/search/suggestions?term=rock&kinds=terms auth=Bearer dev-token user=none
+suggestions without top results: 2 top=1
+recent played: MusicTokenRequestError.userNotSignedIn
+recommendations: MusicTokenRequestError.userNotSignedIn

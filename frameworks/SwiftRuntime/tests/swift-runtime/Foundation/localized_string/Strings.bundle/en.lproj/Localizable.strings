@@ -1,0 +1,5 @@
+"Hello %@" = "Hi there, %@";
+"plain" = "Plain value";
+"%lld files" = "%lld file(s)";
+"100%" = "hundred";
+"swap %@ %@" = "%2$@ then %1$@";

@@ -1,0 +1,1 @@
+TypeAlias __*	The compiler's own vector and builtin typedefs (__Float16x4_t and the like, __NSConstantString, __builtin_ms_va_list). The SDK's clang import of the ActivityKit Objective-C module declares them in every module that imports it, so they are not ActivityKit API and an ActivityKit module on iOS 6 has no reason to carry them.

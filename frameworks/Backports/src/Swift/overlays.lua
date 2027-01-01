@@ -38,6 +38,7 @@ function swift_target(name, kind)
         set_default(false)
         add_rules("revenant::swift")
         set_values("swift.cxx_interop", "off")
+        set_values("swift.flags", "-disable-availability-checking")
         set_optimize("fastest")
         if kind == "static" then
             add_values("swift.flags", "-module-link-name", name)

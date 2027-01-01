@@ -114,11 +114,15 @@ extension Component {
     }
 
     static func __decompose(_ matrix: float4x4) -> Transform {
-        let translation = SIMD3<Float>(matrix.columns.3.x, matrix.columns.3.y, matrix.columns.3.z)
-        let scale = SIMD3<Float>(simd_length(matrix.columns.0), simd_length(matrix.columns.1), simd_length(matrix.columns.2))
-        let basis = simd_float3x3(columns: (__re3(matrix.columns.0) / scale.x,
-                                            __re3(matrix.columns.1) / scale.y,
-                                            __re3(matrix.columns.2) / scale.z))
+        let translation = __re3(matrix.columns.3)
+        let columns = [__re3(matrix.columns.0), __re3(matrix.columns.1), __re3(matrix.columns.2)]
+        let sign: Float = simd_dot(columns[0], simd_cross(columns[1], columns[2])) < 0 ? -1 : 1
+        let lengths = SIMD3<Float>(simd_length(columns[0]), simd_length(columns[1]), simd_length(columns[2]))
+        let scale = sign * lengths
+        let first = columns[0] / lengths.x
+        let second = simd_normalize(columns[1] - simd_dot(columns[1], first) * first)
+        let third = simd_cross(first, second)
+        let basis = simd_float3x3(columns: (sign * first, sign * second, third))
         return Transform(scale: scale, rotation: simd_quatf(basis), translation: translation)
     }
 
