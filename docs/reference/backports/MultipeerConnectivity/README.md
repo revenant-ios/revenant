@@ -3,21 +3,22 @@
 MultipeerConnectivityBackports supplies the classes of the MultipeerConnectivity framework that iOS 7 programs use:
 `MCPeerID`, `MCSession`, `MCNearbyServiceAdvertiser`, `MCNearbyServiceBrowser`, `MCAdvertiserAssistant` and
 `MCBrowserViewController`, with the constants and `MCErrorDomain`. The framework is absent from the iOS 6.1.3 image
-(checked), so these classes are ours. They carry peers over Bonjour discovery and TCP connections of our own protocol.
+(checked), so these classes are ours. They find peers over Bonjour and carry data over TCP connections of our own
+protocol.
 
 ## What iOS 6 can carry
 
-iOS 6 has Bonjour over infrastructure Wi-Fi and over Bluetooth PAN. It has no peer-to-peer Wi-Fi (AWDL): the peer-to-peer
-link that Apple's framework uses on iOS 7 and later is not there. Two iOS 6 devices find each other only when Bonjour
-reaches them, so they must share an infrastructure network or a PAN. Nothing here works over Bluetooth alone.
+iOS 6 has Bonjour over infrastructure Wi-Fi and over Bluetooth PAN. It has no peer-to-peer Wi-Fi (AWDL), which Apple's
+framework uses on iOS 7 and later. Two iOS 6 devices find each other only when Bonjour reaches them, so they must share
+an infrastructure network or a PAN. Bluetooth alone is not enough.
 
 ## Wire compatibility with Apple
 
-Not achieved, and it is not achievable from what is public. Apple publishes the API, not the protocol: the invitation,
-handshake and data formats are not documented. The measurements below show the Bonjour side only, and no session was
-ever established between Apple peers in this work, so there is no traffic to study. Our peers speak protocol version 1
-of our own, announced in the discovery record as `_rvv=1`, so a future version can be told apart. An iOS 7 peer running
-Apple's framework will not talk to these classes.
+Not achieved, and not achievable from what is public. Apple publishes the API, not the protocol: the invitation,
+handshake and data formats are not documented, and the measurements below were made on Apple's framework running on
+macOS, where no session between two Apple peers was ever established. So there is no traffic to study. Our peers speak
+protocol version 1 of our own, announced in the discovery record as `_rvv=1`. An iOS 7 peer running Apple's framework
+does not talk to these classes.
 
 ## MCPeerID
 
@@ -27,10 +28,9 @@ be from 1 to 63 UTF-8 bytes. A nil name, an empty name, a name of 64 bytes or mo
 identity that equality and hashing follow: two peers with the same name are not equal, and a decoded peer equals the
 peer it was encoded from. `copy` returns the same object. The class is secure-coding compliant.
 
-## Measured on macOS
+## Measured on Apple's framework (macOS)
 
-These facts come from Apple's framework on macOS 27, with programs of ours on this Mac. They are the oracle for the
-host tests.
+These facts come from Apple's framework on macOS 27, used from programs of ours. They are the oracle for the host tests.
 
 - Bonjour: the service type is published as `_<type>._tcp.`. The instance name is a random 13-character string of
   lowercase letters and digits, not the display name. The host is a random `.local` name and the port is random. The TXT
@@ -42,12 +42,10 @@ host tests.
 - Discovery info: each entry, key plus `=` plus value, must be at most 254 bytes (a key of 252 bytes with a one-byte value
   passes, 253 fails; the same for the value). Over-long entries raise. A total size of 300 entries of 100 bytes is not
   refused when advertising starts.
-- Peer names: 1 to 63 bytes (see `MCPeerID` below). Two peers with the same name are not equal.
 - Constants: `kMCSessionMinimumNumberOfPeers` is 2 and `kMCSessionMaximumNumberOfPeers` is 8. `MCErrorDomain` is the string
   `MCSession`. Send modes: reliable 0, unreliable 1. Encryption preferences: optional 0, required 1, none 2. Error codes:
   unknown 0, not connected 1, invalid parameter 2, unsupported 3, timed out 4, cancelled 5, unavailable 6.
-- `initWithPeer:` uses the encryption preference required (1). `initWithPeer:securityIdentity:encryptionPreference:` keeps
-  the preference given.
+- `initWithPeer:` uses the encryption preference required (1), with no identity.
 - Errors without a connection: `sendData` to an unconnected peer fails with code 1 and the description
   `Peers (` then the quoted names then `) not connected`. `sendData` to no peers, or with an empty peer list, fails with
   code 2 and `Invalid peerIDs parameter.`. `startStreamWithName:toPeer:error:` to an unconnected peer returns nil with
@@ -57,8 +55,8 @@ host tests.
   thread when the main run loop drives them. The session's state callback ran on a background thread (one measurement,
   when an invitation timed out).
 - Invitation timeout: one run with a 60-second timeout reported the disconnection at about 64 seconds.
-- Two processes on this Mac (and one process holding both sides): discovery works, the invitation is sent, and no
-  invitation reaches the advertiser; nothing connects. The same holds for a bundled app.
+- Two processes on one macOS machine, and one process holding both sides: discovery works and the invitation is sent, but
+  no invitation reaches the advertiser and nothing connects.
 
 Not measured: Apple's message size limit, its peer count enforcement beyond the constants, its encryption handshake and
 certificate callback timing, and the sequence of state changes during a real session. Those need two devices.
@@ -69,73 +67,135 @@ Discovery: the TXT record carries the discovery info, `_d` (the display name), `
 `_rvv` (the protocol version, `1`). A browser ignores a record with another version or without an identifier, and it
 does not list its own identifier.
 
-Connection: a TCP connection to the advertiser's listening port. Every frame is a 4-byte big-endian length, then one
-type byte, then the payload. The payload limit is 16 MiB. Control payloads are binary property lists.
+Each session also listens on its own port, for mesh connections. Its port travels in the hello of an invitation and in
+the accept that answers it, so the other side knows where to reach the session.
 
-- Hello (1): version, peer display name and identifier, encryption preference, whether the sender has an identity.
-- Invite (2): the invitation context (empty if none). The timeout is the browser's own; nothing is sent for it.
-- Accept (3): whether the connection is secure, and the advertiser's encryption preference.
+Connection: a TCP connection over IPv4 or IPv6. The advertiser listens on one dual-stack socket. Every frame is a 4-byte
+big-endian length, then one type byte, then the payload. The payload limit is 16 MiB. Control payloads are binary
+property lists.
+
+- Hello (1): version, peer display name and identifier, encryption preference, whether the sender has an identity, and
+  the sender's mesh port.
+- Invite (2): the invitation context (empty if none) and whether this is a mesh connection.
+- Accept (3): whether the connection is secure, the answering side's encryption preference and its mesh port.
 - Decline (4).
 - Reliable data (5) and unreliable data (6): raw bytes.
 - Stream open (7, a property list with an identifier and a name), stream data (8), stream close (9): identifier then bytes.
 - Resource begin (10, identifier, name, size), resource data (11, identifier then bytes), resource end (12, identifier).
 - Goodbye (13).
+- Introduce (14): the other connected peers, each with its identifier, name, host and mesh port.
+- Resource acknowledgement (15, identifier).
 
 ## Encryption
 
-The decision is made from both preferences and whether the advertiser (the TLS server) has an identity, in
-`RevenantMCDecideSecurity`:
+`MCEncryptionRequired` and `MCEncryptionOptional` use TLS through `TLSBackports`; `MCEncryptionNone` does not. The decision
+from both preferences, in `RevenantMCDecideSecurity`:
 
 - If either side is none, the connection is plain unless the other side requires encryption, in which case it is refused.
-- If either side requires encryption, the connection is TLS when the advertiser has an identity and is refused otherwise.
-- If both are optional, the connection is TLS when the advertiser has an identity and plain otherwise.
+- Otherwise the connection is TLS.
 
-The browser checks the advertiser's answer against its own preference, so a required side never accepts plain traffic.
-TLS runs on the project's TLS engine (`TLSBackports`). The advertiser presents its identity from `securityIdentity`; the
-browser's identity is not used. The browser pauses the handshake when the server's chain arrives, and the session calls
-`session:didReceiveCertificate:fromPeer:certificateHandler:` with the chain. The handshake completes only when the handler
-accepts; a refusal closes the connection. Without encryption the handler receives nil, as Apple's header says. If the
-handler is not implemented the connection is accepted.
+A side that requires encryption never accepts plain traffic: the browser checks the advertiser's answer against its own
+preference.
+
+The identities:
+
+- The server side of the TLS connection (the advertiser, or the side that accepted a mesh connection) presents its
+  session's identity. With no identity it presents an ephemeral self-signed P-256 certificate, made in memory for that one
+  handshake: no keychain, no file. So a session made with `initWithPeer:` encrypts without authenticating. Apple's
+  framework is described as behaving the same way; that is not measured here.
+- The client side presents its session's identity when it has one. The server requests the client's certificate without
+  requiring it, so a session without an identity sends none.
+- The handshake pauses when the peer's chain arrives. The session then calls
+  `session:didReceiveCertificate:fromPeer:certificateHandler:` on both sides with the peer's chain, or with nil when the
+  peer sent no certificate. The handshake completes only when the handler accepts; a refusal closes the connection. If the
+  handler is not implemented, the connection is accepted.
+
+TLS runs on the project's engine in `TLSBackports`, which can now generate the ephemeral identity and request the peer's
+certificate (see the TLS reference).
+
+## Mesh
+
+When a session's peers are connected to it, the session introduces them to each other. A peer that receives an
+introduction for a peer it is not connected to connects to that peer's session port, with an invitation marked as a mesh
+connection. The session that receives it accepts without asking its delegate, using the same encryption rules. Two
+connections between the same pair of peers can form at once; the one initiated by the peer with the smaller identifier is
+kept on both sides, and the other is closed.
+
+The introduction is sent to each new peer, so a peer joined through another peer still reaches everyone.
+
+## Resources
+
+`sendResourceAtURL:withName:toPeer:withCompletionHandler:` calls its completion handler when the receiver has written the
+whole file and acknowledged it. If the peer leaves before the acknowledgement, the handler gets `MCErrorNotConnected`.
+Progress counts the bytes queued for sending. If a connection is replaced by a duplicate (see Mesh), its pending resources
+fail the same way.
+
+## Invitations and timeouts
+
+The invitation's timeout bounds the whole exchange on the browser side: the connection, the hello and invitation, the
+reply, and the encryption handshake. When it runs out, the peer is reported as not connected. An invitation to a peer the
+browser has not found is ignored.
+
+The browser tries every resolved address of the peer in the order Bonjour gives them, IPv4 and IPv6 alike; a refused
+address is followed by the next one.
 
 ## Delegate queues
 
 Advertiser, browser and the browser view controller callbacks run on the main queue. Session callbacks run on a private
-serial queue, as measured for the state callback. `MCAdvertiserAssistant` shows one invitation at a time and declines
-another that arrives while one is shown.
+serial queue. `MCAdvertiserAssistant` shows one invitation at a time and declines another that arrives while one is shown.
 
 ## Limits and choices
 
 - Unreliable data is sent on the same TCP stream as reliable data, so it is ordered and never dropped. Apple's unreliable
   mode may drop; that difference is visible to a program.
-- IPv4 only. The listener binds every IPv4 address; the browser connects to the first IPv4 address of a resolved service.
 - A peer that connects again replaces its earlier connection. An invitation accepted with a nil session is declined.
-- The resource completion handler fires when the last chunk is queued, not when the peer has it.
-- Stopping the advertiser closes the listener on a best-effort basis.
-- Invitations have no timeout on the advertiser side.
+- Invitations have no timeout on the advertiser side; a held invitation stays open until its handler is called.
+- Stopping the advertiser closes its listener when the accept loop next returns.
 - The view controller's defaults are 1 and 8 peers, and its invitations time out after 30 seconds. Apple's defaults and
   the alert text of `MCAdvertiserAssistant` are not measured.
-- `invitePeer:` for a peer the browser has not found is ignored; Apple's behaviour there is not measured.
 - `REVENANT_SETUP` hooks are not needed: the classes are ordinary Objective-C and install nothing at load.
 
-## Measured on this Mac: what the tests show
+## Tests
 
 - `tests/multipeerconnectivity_api_test.lua` compiles `tests/MultipeerConnectivity/api_main.m` against the macOS framework
   and against the backport. The 45 lines agree: the service-type rules, the discovery-info limits, the constants and
   defaults, and the unconnected send, stream and resource errors.
-- `tests/multipeerconnectivity_session_test.lua` runs two processes of the backport on this Mac (`session_main.m`). Discovery
-  is through Bonjour, and the invitation goes to the advertiser's port over loopback, because on this Mac a connection to
-  the machine's own LAN address completes but never reaches the accepting listener (measured with a plain C listener:
-  loopback accepts, the LAN address does not). The four modes agree with the expected lines: plain, encrypted with an
-  identity (the browser sees the server's one certificate), rejected by the browser's certificate handler (the
-  advertiser never connects), and refused (required encryption without an identity: the browser sees a decline and no
-  plain fallback).
-- `MCPeerID` is checked by `tests/multipeerconnectivity_peer_test.lua` (45 lines, see the section above).
+- `tests/multipeerconnectivity_session_test.lua` runs our processes on the test host: `session_main.m` in the advertiser and
+  browser roles. Discovery is through Bonjour. Each invitation is sent to the loopback address with the advertiser's port,
+  and an IPv4 address that refuses is tried before the IPv6 loopback address. The cases:
+  - plain;
+  - the default session (`initWithPeer:`) both sides, encrypted, with the bytes that cross a relay between the processes
+    checked: the payload words are absent and a TLS handshake record is present;
+  - identities on both sides (each side's certificate handler receives one certificate);
+  - the browser rejecting the advertiser's certificate;
+  - required encryption against none, refused;
+  - the IPv6 case;
+  - a three-process mesh: the advertiser and two browsers; the two browsers connect to each other and exchange data.
+- `tests/multipeerconnectivity_peer_test.lua` checks `MCPeerID` against the framework (45 lines, see above).
+
+## Verified, and where
+
+- Host, macOS: the API oracle against Apple's framework (45 lines), the `MCPeerID` oracle (45 lines), and the session
+  suite (the plain, default encrypted with the wire check, identities on both sides, rejected, refused and three-process
+  mesh cases) on the test host.
+- Armv7 (iOS 6 deployment): `MultipeerConnectivityBackports` builds.
+
+## Emulated iOS 6.1.3 runtime
+
+Both cases run in the emulator's guest. Neither passes yet.
+
+- `multipeer_session`: the guest's advertiser listens on a port. Its invitation cannot connect: the guest refuses
+  connections to both the IPv4 and the IPv6 loopback address with `ENETUNREACH` (errno 51), while its listening sockets
+  bind. The guest's network is isolated and has no loopback route, so two sessions cannot reach each other there; the
+  case needs a guest with a loopback route, or a second guest. The negative control fails as designed.
+- `multipeer_ui`: the browser view controller aborts in its navigation bar before the first check. The abort is
+  `__builtin_trap()` in `CFAutorelease` (`frameworks/Backports/src/CoreFoundation/CFAutorelease.m`), called while the
+  navigation bar takes its first item (`setItems:` and `pushNavigationItem:animated:` both reach it). The UIKit backport
+  path of `UINavigationBar` on the guest is the next thing to fix; the view controller is not at fault.
 
 ## Not verified
 
-- The iOS 6.1.3 emulator run with a negative control: not done. The emulator checkout is not on this Mac, and it has to be
-  built first. The plan is the same two-process test over loopback inside the guest, with a negative case.
-- Any device. The armv7 build of `MultipeerConnectivityBackports` succeeds; the TLS path, Bonjour on infrastructure Wi-Fi
-  and Bluetooth PAN, and the UI classes have not run on iOS 6.
-- The UI classes have no test. They are compiled for armv7 only.
-- Invitation over the resolved Bonjour address: the session test passes its address explicitly, for the reason above.
+- Two real devices over Wi-Fi or Bluetooth PAN: no device was used.
+- A peer running Apple's own framework: not possible here (see above); no session with Apple's framework was ever made.
+- The resource completion path when the peer leaves, the connect-phase timeout, and mesh duplicates under load: not tested.
+- The UI classes on a device, and the assistant's alert in the emulator: not run to completion.
