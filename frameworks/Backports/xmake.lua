@@ -407,11 +407,13 @@ else
         constant_values = "constant_values_test.lua",
         constants = "constants_test.lua",
         coretelephony = "coretelephony_test.lua",
+        cryptotokenkit_tlv_atr = "cryptotokenkit_tlv_atr_test.lua",
         data_classes = "data_classes_test.lua",
         facts_folder = "facts_folder_test.lua",
         forwarders = "forwarders_test.lua",
         foundation_base64 = "foundation_base64_test.lua",
         foundation_url_resource_values = "foundation_url_resource_values_test.lua",
+        imagecapture_constants = "imagecapture_constants_test.lua",
         imageio_destination = "imageio_destination_test.lua",
         imageio_metadata = "imageio_metadata_test.lua",
         imageio_source = "imageio_source_test.lua",
@@ -489,9 +491,11 @@ local RUNTIME_DIRECT = {
     "CoreMLBackports",
     "CoreMediaBackports",
     "CoreTextBackports",
+    "CryptoTokenKitBackports",
     "FoundationBackports",
     "HealthKitBackports",
     "IOSurfaceBackports",
+    "ImageCaptureCoreBackports",
     "OpenGLESBackports",
     "PhotosBackports",
     "SceneKitBackports",
@@ -645,6 +649,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("imageio_metadata")
         add_tests("video_subscriber_account")
         add_tests("watch_connectivity")
+        add_tests("imagecapture_constants")
+        add_tests("cryptotokenkit_tlv_atr")
         add_tests("protocol_ck_key_value_setting")
         add_tests("secure_collections")
         add_tests("contacts_ui")

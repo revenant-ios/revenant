@@ -96,6 +96,8 @@ local LIBRARIES = {
     {name = "NetworkExtensionBackports", folder = "NetworkExtension", frameworks = {"NetworkExtension", "Foundation", "SystemConfiguration"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "WatchConnectivityBackports", folder = "WatchConnectivity", frameworks = {"WatchConnectivity", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "VideoSubscriberAccountBackports", folder = "VideoSubscriberAccount", frameworks = {"VideoSubscriberAccount", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
+    {name = "ImageCaptureCoreBackports", folder = "ImageCaptureCore", frameworks = {"ImageCaptureCore", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
+    {name = "CryptoTokenKitBackports", folder = "CryptoTokenKit", frameworks = {"CryptoTokenKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "MultipeerConnectivityBackports", folder = "MultipeerConnectivity", frameworks = {"UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
 }
 
