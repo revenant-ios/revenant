@@ -79,6 +79,31 @@ public enum PhysicsShape {
     }
 
     public var boxCorners: [SIMD3<Float>] { bounds.corners }
+
+    func bounds(transformedBy matrix: float4x4) -> BoundingBox {
+        switch self {
+        case .box(let halfExtents):
+            return BoundingBox(min: -halfExtents, max: halfExtents).transformed(by: matrix)
+        case .sphere(let radius):
+            let centre = SIMD3<Float>(matrix.columns.3.x, matrix.columns.3.y, matrix.columns.3.z)
+            return BoundingBox(min: centre - radius, max: centre + radius)
+        case .capsule(let radius, let halfHeight):
+            let segment = Swift.max(halfHeight - radius, 0)
+            var ends = BoundingBox()
+            for end in [SIMD3<Float>(0, -segment, 0), SIMD3<Float>(0, segment, 0)] {
+                let placed = matrix * SIMD4<Float>(end, 1)
+                ends.formUnion(SIMD3<Float>(placed.x, placed.y, placed.z))
+            }
+            return BoundingBox(min: ends.min - radius, max: ends.max + radius)
+        case .convex(let points):
+            var box = BoundingBox()
+            for point in points {
+                let placed = matrix * SIMD4<Float>(point, 1)
+                box.formUnion(SIMD3<Float>(placed.x, placed.y, placed.z))
+            }
+            return box
+        }
+    }
 }
 
 @MainActor
@@ -93,7 +118,9 @@ open class ShapeResource {
         self.offsetTranslation = offsetTranslation
     }
 
-    public var bounds: BoundingBox { shape.bounds }
+    public var bounds: BoundingBox {
+        shape.bounds(transformedBy: Transform(rotation: offset, translation: offsetTranslation).matrix)
+    }
 
     public func offsetBy(rotation: simd_quatf) -> ShapeResource {
         ShapeResource(shape: shape, offset: offset * rotation, offsetTranslation: offsetTranslation)
