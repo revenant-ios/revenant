@@ -377,6 +377,16 @@ if is_plat("iphoneos") and not SELECTED then
         set_values("app.plist-file", "tests/SpriteKit/physics-benchmark-Info.plist")
     target_end()
 
+    target("AVFoundationCompositingBenchmark")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("AVFoundationBackports")
+        add_files("tests/AVFoundation/compositing_benchmark.m")
+        add_frameworks("Foundation", "AVFoundation", "CoreMedia", "CoreVideo", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/AVFoundation/compositing-benchmark-Info.plist")
+    target_end()
+
     target("SpriteKitConstraintsDisplayLink")
         add_rules("revenant::app")
         set_default(false)
@@ -397,14 +407,20 @@ if is_plat("iphoneos") and not SELECTED then
     backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua"}, built)
 else
     backports_tests("backports", {
+        archived_settings = "archived_settings_test.lua",
         alias_protocols = "alias_protocols_test.lua",
         assetimage = "asset_image_backport_test.lua",
         ast_names = "ast_names_test.lua",
         attachment = "attachment_bounds_test.lua",
+        audiotoolbox_event_listeners = "audiotoolbox_event_listeners_test.lua",
         audiotoolbox_listeners = "audiotoolbox_listeners_test.lua",
         audiotoolbox_listeners_interval = "audiotoolbox_listeners_interval_test.lua",
         audiotoolbox_listeners_race = "audiotoolbox_listeners_race_test.lua",
-        audiotoolbox_event_listeners = "audiotoolbox_event_listeners_test.lua",
+        avfoundation_compositing_export = "avfoundation_compositing_export_test.lua",
+        avfoundation_compositing_export_defects = "avfoundation_compositing_export_defects_test.lua",
+        avfoundation_content_information = "avfoundation_content_information_test.lua",
+        avfoundation_legible_output = "avfoundation_legible_output_test.lua",
+        avfoundation_legible_tracks = "avfoundation_legible_tracks_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
         compression = "compression_roundtrip_test.lua",
@@ -427,6 +443,7 @@ else
         libsystem = "libsystem_test.lua",
         libsystem_at = "libsystem_at_test.lua",
         libsystem_dispatch = "libsystem_dispatch_test.lua",
+        libsystem_simd = "libsystem_simd_test.lua",
         libsystem_unfair = "libsystem_unfair_test.lua",
         lowered_import = "lowered_import_test.lua",
         lowering = "lowering_test.lua",
@@ -634,6 +651,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("scenekit_members")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
+        add_tests("libsystem_simd")
         add_tests("cf_mutable_cast")
         add_tests("gesture_failure")
         add_tests("popover_controller_background_color")

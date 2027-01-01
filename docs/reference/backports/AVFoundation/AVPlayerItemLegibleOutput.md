@@ -1,0 +1,82 @@
+# AVPlayerItemLegibleOutput on iOS 6
+
+iOS 6.1.3 has no `AVPlayerItemLegibleOutput` class (it is an iOS 7 API, and the class name is not in the 6.1.3 runtime). The Backports
+library defines it, and adds the `AVPlayerItem` methods that attach it. Sources:
+
+| File | What it does |
+| --- | --- |
+| `src/AVFoundation/AVPlayerItemLegibleOutput7.m` | the class: `initWithMediaSubtypesForNativeRepresentation:`, `setDelegate:queue:` (the delegate is held weakly, as on macOS), `advanceIntervalForDelegateInvocation`, `suppressesPlayerRendering`; the wake-up schedule that delivers the cues |
+| `src/AVFoundation/AVPlayerItemLegibleCues7.m` | reads the cues of one subtitle track with `AVAssetReader` (nil output settings), and decodes the text |
+| `src/AVFoundation/AVPlayerItem+LegibleOutput7.m` | exchanges `addOutput:`, `removeOutput:` and `outputs` on `AVPlayerItem`; other outputs go to the system |
+| `src/AVFoundation/RevenantLegibleOutput.h` | the cue type and the functions and internal methods the three files share |
+
+## Which track
+
+The output delivers the track of the item's selected legible option. The option's own track id (`trackID` of the
+`AVMediaSelectionOption`) names the subtitle track, and the cues are read from that track by id. An option that names no track
+delivers nothing, and so does an item with no selected option, as Apple's does. A change of selection made with
+`selectMediaOption:inMediaSelectionGroup:` or `selectMediaOptionAutomaticallyInMediaSelectionGroup:` runs a delivery check at once;
+other changes are seen at the next wake-up.
+
+The track is never chosen by position. On the host, the options of an asset with three subtitle tracks (each with a normal and a
+forced option) follow the track order of the file, so a test cannot show the mapping by reordering; it shows that each option
+delivers the text of its own track.
+
+## What is delivered
+
+- A `tx3g` sample is a 2-byte big-endian length and the text. The text is UTF-8, or UTF-16 when it starts with a byte order mark
+  (`FE FF` big endian, `FF FE` little endian); the mark is removed. The sample's style records are not applied.
+- A cue is delivered when the item's time reaches its start, and the message's `itemTime` is that start. The delivery is early by
+  `advanceIntervalForDelegateInvocation`.
+- A sample is delivered only when its text differs from the previous text, so a run of empty samples gives one message.
+  The first sample is always delivered, even when empty.
+- The delegate is called on the queue given to `setDelegate:queue:`, with `legibleOutput:didOutputAttributedStrings:nativeSampleBuffers:forItemTime:`.
+  `nativeSampleBuffers` carries the sample when the output was created with a subtype list, and is empty otherwise.
+- A backward jump of the item's time (a seek) moves the next cue to the first one that starts after the new time.
+
+## When it wakes up
+
+The output does not poll at a fixed rate. After a delivery it arms one timer for the next cue: the wake-up is the cue's start
+minus the advance interval, measured from the item's current time. If the item's time did not move since the last wake-up (the item
+is paused, or waiting for data), it checks again in 0.5 s. When the last cue has been delivered it checks the selection every 2 s.
+A cue that starts while the item is paused is delivered within 0.5 s of the item resuming.
+
+## What is not the same as Apple's
+
+| Apple | Backport |
+| --- | --- |
+| `suppressesPlayerRendering` stops the player from drawing the media | the property is kept; the player does not draw subtitles here either, so nothing changes |
+| styles and positions from `tx3g` | the text only |
+| the flush on a seek | not verified; the backport delivers nothing for the cues it passed |
+| prompt delivery on resume | within 0.5 s of resuming, see above |
+| the selection is observed by the system | read on each wake-up, so a change is seen within 2 s when no cue is pending |
+
+The host cannot select an option of a subtitle-only asset: on macOS, selecting it makes the item fail (`AVFoundationErrorDomain
+-11800`, underlying `-12710`). So the host suite checks that no callback arrives without a selection, and the delivery with a
+selection is checked on the device (see the explanation page).
+
+## Host suite
+
+`frameworks/Backports/tests/avfoundation_legible_tracks_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_tracks_main.m`
+with three subtitle tracks (`deu`, `eng`, `fra`), each with a normal and a forced option, and checks the option-to-track mapping.
+
+`frameworks/Backports/tests/avfoundation_legible_output_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_output_main.m`
+and requires:
+
+| Check | Requirement | Before the fixes |
+| --- | --- | --- |
+| weak delegate | the delegate is deallocated after release and the output reports nil | 0 deallocations, delegate held |
+| byte order mark | the UTF-16 big and little endian samples decode to `Héllo` | both empty |
+| no selection | 0 callbacks while a subtitle-only item plays | 4 callbacks |
+| wake-ups playing | fewer than 2 a second | 50 a second |
+| wake-ups paused | fewer than 2 a second | 50 a second |
+| option to track | each of six options (three subtitle tracks) delivers the text of its own track | every option delivers `Cue deu` |
+
+The measured wake-ups on the host are 0.3 a second playing and 0.7 a second paused. The test writes its subtitle movie itself. Its track
+language is `und`: with `eng`, the same movie fails to play on macOS (`-12710`), for a reason not found.
+
+## Not implemented: AVPlayerItemMetadataOutput
+
+`AVPlayerItem.timedMetadata` exists on iOS 6.1.3, so the metadata of an HTTP Live Streaming item can reach an application. The output
+class is not implemented: no iOS 6 source of timed metadata was available to test with, and a class that delivers nothing in a test
+would be a silent no-op.
