@@ -1,12 +1,15 @@
 import Foundation
+import Combine
 import MediaPlayer
 
 public class MusicPlayer {
 
     let controller: MPMusicPlayerController
+    public let state: MusicPlayer.State
 
     init(controller: MPMusicPlayerController) {
         self.controller = controller
+        self.state = State(controller: controller)
     }
 
     func queuedEntries() -> [Queue.Entry] {
@@ -68,11 +71,15 @@ public class MusicPlayer {
 
 extension MusicPlayer {
 
-    public class Queue: ExpressibleByArrayLiteral {
+    public class Queue: ExpressibleByArrayLiteral, ObservableObject {
 
         public typealias ArrayLiteralElement = any PlayableMusicItem
 
-        var storedEntries: [Entry]
+        var storedEntries: [Entry] {
+            willSet { changes.send() }
+        }
+
+        private let changes = PassthroughSubject<Void, Never>()
 
         init(storedEntries: [Entry] = []) {
             self.storedEntries = storedEntries
@@ -93,6 +100,12 @@ extension MusicPlayer {
         public var entries: Entries {
             get { Entries(storedEntries) }
             set { storedEntries = Array(newValue) }
+        }
+
+        public typealias ObjectWillChangePublisher = AnyPublisher<Void, Never>
+
+        public var objectWillChange: AnyPublisher<Void, Never> {
+            changes.eraseToAnyPublisher()
         }
 
         public var currentEntry: Entry? {
@@ -229,6 +242,8 @@ public class ApplicationMusicPlayer: MusicPlayer {
 
     private var applicationQueue = ApplicationMusicPlayer.Queue()
 
+    public var transition: MusicPlayer.Transition = .none
+
     private init() {
         super.init(controller: MPMusicPlayerController.applicationMusicPlayer)
     }
@@ -263,5 +278,126 @@ public class SystemMusicPlayer: MusicPlayer {
     public var queue: MusicPlayer.Queue {
         get { systemQueue }
         set { systemQueue = newValue }
+    }
+}
+
+extension MusicPlayer {
+
+    public class State: ObservableObject {
+
+        public typealias ObjectWillChangePublisher = AnyPublisher<Void, Never>
+
+        private let changes = PassthroughSubject<Void, Never>()
+        private let controller: MPMusicPlayerController
+        private var observer: NSObjectProtocol?
+
+        init(controller: MPMusicPlayerController) {
+            self.controller = controller
+            controller.beginGeneratingPlaybackNotifications()
+            observer = NotificationCenter.default.addObserver(forName: NSNotification.Name.MPMusicPlayerControllerPlaybackStateDidChange,
+                                                              object: controller, queue: nil) { [weak self] _ in
+                self?.changes.send()
+            }
+        }
+
+        deinit {
+            if let observer {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            controller.endGeneratingPlaybackNotifications()
+        }
+
+        public var objectWillChange: AnyPublisher<Void, Never> {
+            changes.eraseToAnyPublisher()
+        }
+
+        public var playbackStatus: PlaybackStatus {
+            PlaybackStatus(controller.playbackState)
+        }
+
+        public var playbackRate: Float {
+            controller.playbackState == .playing ? 1 : 0
+        }
+
+        public var repeatMode: RepeatMode? {
+            RepeatMode(controller.repeatMode)
+        }
+
+        public var shuffleMode: ShuffleMode? {
+            ShuffleMode(controller.shuffleMode)
+        }
+
+        public var audioVariant: AudioVariant? {
+            nil
+        }
+    }
+
+    public enum PlaybackStatus: Equatable, Hashable, Sendable {
+        case stopped
+        case playing
+        case paused
+        case interrupted
+        case seekingForward
+        case seekingBackward
+
+        init(_ state: MPMusicPlaybackState) {
+            switch state {
+            case .playing: self = .playing
+            case .paused: self = .paused
+            case .interrupted: self = .interrupted
+            case .seekingForward: self = .seekingForward
+            case .seekingBackward: self = .seekingBackward
+            default: self = .stopped
+            }
+        }
+    }
+
+    public enum RepeatMode: Sendable {
+        case none
+        case one
+        case all
+
+        init?(_ mode: MPMusicRepeatMode) {
+            switch mode {
+            case .none: self = .none
+            case .one: self = .one
+            case .all: self = .all
+            default: return nil
+            }
+        }
+    }
+
+    public enum ShuffleMode: Sendable {
+        case off
+        case songs
+
+        init?(_ mode: MPMusicShuffleMode) {
+            switch mode {
+            case .off: self = .off
+            case .songs: self = .songs
+            default: return nil
+            }
+        }
+    }
+
+    public enum Transition: Equatable, Hashable, Sendable {
+        case none
+        case crossfade(options: CrossfadeOptions)
+
+        public static var crossfade: Transition {
+            .crossfade(options: CrossfadeOptions())
+        }
+
+        public static func crossfade(duration: TimeInterval?) -> Transition {
+            .crossfade(options: CrossfadeOptions(duration: duration))
+        }
+
+        public struct CrossfadeOptions: Equatable, Hashable, Sendable {
+            let duration: TimeInterval?
+
+            public init(duration: TimeInterval? = nil) {
+                self.duration = duration
+            }
+        }
     }
 }

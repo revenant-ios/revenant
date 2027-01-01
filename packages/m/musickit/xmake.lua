@@ -8,6 +8,7 @@ package("musickit")
 
     on_load("iphoneos", function (package)
         package:add("deps", "revenant@swift-runtime", {alias = "swift-runtime"})
+        package:add("deps", "revenant@combine", {alias = "combine"})
         package:add("links", "MusicKit")
         package:add("frameworks", "Foundation", "CoreGraphics", "MediaPlayer")
     end)

@@ -9,6 +9,7 @@ local SRC = path.directory(os.scriptdir())
 local add_flags = overlay_flags()
 
 add_requires("revenant@swift-crypto", {alias = "swift-crypto"})
+add_requires("revenant@combine", {alias = "combine"})
 
 local APPINTENTS_PROBES = {
     {flag = "REVENANT_APPINTENTS_ATTRIBUTED_STRING",
@@ -115,6 +116,7 @@ createml("CreateMLComponents", "CreateMLComponents", {"TabularData", "CoreML"}, 
 createml("CreateML", "CreateML", {"CreateMLComponents", "TabularData", "CoreML"}, {})
 
 swift_target("MusicKit", "static")
+    add_packages("combine")
     add_frameworks("Foundation", "CoreGraphics", "MediaPlayer")
     on_load(function (target)
         target:add("files", path.join(SRC, "MusicKit", "*.swift"))

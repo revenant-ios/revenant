@@ -53,6 +53,28 @@ public struct MusicSubscription: Equatable, Hashable, Sendable, CustomStringConv
         case permissionDenied
         case privacyAcknowledgementRequired
     }
+
+    public static var subscriptionUpdates: MusicSubscription.Updates {
+        MusicSubscription.Updates()
+    }
+
+    public struct Updates: AsyncSequence, Sendable {
+
+        public typealias Element = MusicSubscription
+
+        public struct Iterator: AsyncIteratorProtocol {
+
+            public mutating func next() async -> MusicSubscription? {
+                nil
+            }
+        }
+
+        public func makeAsyncIterator() -> MusicSubscription.Updates.Iterator {
+            Iterator()
+        }
+
+        init() {}
+    }
 }
 
 public struct MusicTokenRequestOptions: OptionSet, Sendable {
