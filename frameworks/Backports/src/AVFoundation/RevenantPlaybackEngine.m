@@ -134,6 +134,14 @@ static CGColorRef RevenantBlackColor(void)
 @end
 
 @implementation RevenantPlaybackPlan
+
+@synthesize composition = _composition;
+@synthesize track = _track;
+@synthesize range = _range;
+@synthesize compositor = _compositor;
+@synthesize error = _error;
+@synthesize sourceFormat = _sourceFormat;
+@synthesize renderFormat = _renderFormat;
 @end
 
 static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AVAsset *asset)
@@ -233,6 +241,10 @@ static dispatch_queue_t RevenantRenderQueue(void)
 
 @implementation RevenantReadyFrame
 
+@synthesize time = _time;
+@synthesize generation = _generation;
+@synthesize buffer = _buffer;
+
 - (void)dealloc
 {
     if (_buffer)
@@ -249,6 +261,11 @@ static dispatch_queue_t RevenantRenderQueue(void)
 @end
 
 @implementation RevenantPlaybackJob
+
+@synthesize generation = _generation;
+@synthesize time = _time;
+@synthesize source = _source;
+@synthesize request = _request;
 
 - (void)dealloc
 {
