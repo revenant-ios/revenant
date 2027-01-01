@@ -279,7 +279,7 @@ public struct __AABBRef {
     }
 
     public func localMatrix(toward reference: __REEntity?) -> float4x4 {
-        let parentInverse = parent?.transformMatrixInHierarchy.inverted ?? matrix_identity_float4x4
+        let parentInverse = parent?.transformMatrixInHierarchy.inverted ?? simd_float4x4(1)
         guard let reference else { return parentInverse }
         return parentInverse * reference.transformMatrixInHierarchy
     }
@@ -296,7 +296,7 @@ public struct __AABBRef {
 
     public func transformMatrix(relativeTo reference: __REEntity?) -> float4x4 {
         guard let reference else { return transformMatrixInHierarchy }
-        if reference === self { return matrix_identity_float4x4 }
+        if reference === self { return simd_float4x4(1) }
         return reference.transformMatrixInHierarchy.inverted * transformMatrixInHierarchy
     }
 
