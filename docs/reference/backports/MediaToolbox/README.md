@@ -27,10 +27,12 @@ Measured on macOS with `frameworks/Backports/tests/MediaToolbox/names_main.m`:
 - `frameworks/Backports/tests/mediatoolbox_names_test.lua` runs the same 190 calls on the macOS framework and on the backport, and
   the output agrees line for line. The inputs are the four-character types and the type-and-subtype keys of the iOS 6.1.3 English
   table, plus numeric and non-printable codes.
-- The inputs exclude `soun` with `paac`. The iOS 6.1.3 table gives `MPEG-4 AAC` for `sounpaac`, and macOS's function answers
-  `MPEG-4 AAC` too, but the macOS framework's own `MediaAndSubtypes` bundle table gives `AAC (protected)` for that key, so a host
-  run cannot tell which one the backport should read. On the device the backport reads the iOS 6 table, which gives `MPEG-4 AAC`;
-  this has not been run on a device.
+- The host inputs exclude `soun` with `paac`. The iOS Simulator (iOS 27.2) decides: its framework answers `MPEG-4 AAC` for
+  `soun` `paac`, while the `sounpaac` key in the same framework's table says `AAC (protected)`, and the backport reads that key.
+  So on iOS the backport answers `AAC (protected)` where Apple answers `MPEG-4 AAC`. The simulator's framework does not read the
+  table for this key, and the mechanism was not found (the string is not in the MediaToolbox or CoreMedia resources of the
+  runtime). The backport does not special-case the key. This is an open difference.
+- On the simulator, the backport and the framework agree on the 190 inputs of the host test (which exclude `paac`).
 - The gateway checks (`xmake test -P . 'backports_packages/*' 'gateway*/*'`) pass with `MediaToolbox` in the iOS 6 list.
 
 ## Limits
