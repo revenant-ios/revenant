@@ -190,39 +190,86 @@ enum ConvexHull {
         let orientation: simd_quatf
     }
 
+    private struct Plane {
+        var normal: SIMD3<Double>
+        var offset: Double
+
+        func distance(to point: SIMD3<Double>) -> Double { simd_dot(normal, point) - offset }
+    }
+
+    private struct Edge: Hashable {
+        let start: Int
+        let end: Int
+    }
+
     static func faces(of points: [SIMD3<Float>]) -> [[SIMD3<Float>]] {
-        guard points.count >= 4 else { return [] }
         var box = BoundingBox()
         for point in points { box.formUnion(point) }
-        let eps = 1e-6 * Swift.max(1, simd_length(box.extents))
-        var planes: [(normal: SIMD3<Float>, offset: Float)] = []
-        for i in points.indices {
-            for j in points.indices where j > i {
-                for k in points.indices where k > j {
-                    var normal = simd_cross(points[j] - points[i], points[k] - points[i])
-                    let length = simd_length(normal)
-                    if length <= eps { continue }
-                    normal /= length
-                    let offset = simd_dot(normal, points[i])
-                    var above = false
-                    var below = false
-                    for point in points {
-                        let distance = simd_dot(normal, point) - offset
-                        if distance > eps { above = true } else if distance < -eps { below = true }
-                        if above && below { break }
-                    }
-                    if above == below { continue }
-                    if above { normal = -normal }
-                    let planeOffset = above ? -offset : offset
-                    if planes.contains(where: { simd_dot($0.normal, normal) > 1 - 1e-5 && abs($0.offset - planeOffset) <= eps }) { continue }
-                    planes.append((normal, planeOffset))
+        let eps = 1e-6 * Double(Swift.max(1, simd_length(box.extents)))
+        var distinct: [SIMD3<Float>] = []
+        var cloud: [SIMD3<Double>] = []
+        for point in points {
+            let precise = SIMD3<Double>(point)
+            if cloud.contains(where: { simd_distance_squared($0, precise) <= eps * eps }) { continue }
+            distinct.append(point)
+            cloud.append(precise)
+        }
+        guard cloud.count >= 4 else { return [] }
+        guard let first = firstPlane(of: cloud, eps: eps),
+              cloud.contains(where: { first.distance(to: $0) < -eps }) else { return [] }
+        var planes = [first]
+        var polygons = [boundary(of: cloud, on: first, eps: eps)]
+        var walked = Set<Edge>()
+        var visited = 0
+        while visited < polygons.count {
+            let polygon = polygons[visited]
+            visited += 1
+            let edges = polygon.indices.map { Edge(start: polygon[$0], end: polygon[($0 + 1) % polygon.count]) }
+            walked.formUnion(edges)
+            for edge in edges where !walked.contains(Edge(start: edge.end, end: edge.start)) {
+                guard let next = pivot(from: cloud[edge.end], to: cloud[edge.start], over: cloud, eps: eps) else { continue }
+                let known = planes.indices.contains { index in
+                    simd_dot(planes[index].normal, next.normal) > 1 - 1e-5
+                        && polygons[index].allSatisfy { abs(next.distance(to: cloud[$0])) <= eps }
                 }
+                if known { continue }
+                polygons.append(boundary(of: cloud, on: next, eps: eps))
+                planes.append(next)
             }
         }
-        return planes.map { plane in
-            let coplanar = points.filter { abs(simd_dot(plane.normal, $0) - plane.offset) <= eps }
-            return counterclockwise(coplanar, normal: plane.normal)
+        return polygons.map { polygon in polygon.map { distinct[$0] } }
+    }
+
+    private static func firstPlane(of cloud: [SIMD3<Double>], eps: Double) -> Plane? {
+        guard let corner = cloud.min(by: { ($0.x, $0.y, $0.z) < ($1.x, $1.y, $1.z) }),
+              let leaning = pivot(from: corner, to: corner + SIMD3<Double>(0, 1, 0), over: cloud, eps: eps) else { return nil }
+        let touching = boundary(of: cloud, on: leaning, eps: eps)
+        if touching.count >= 3 { return leaning }
+        guard touching.count == 2 else { return nil }
+        return pivot(from: cloud[touching[0]], to: cloud[touching[1]], over: cloud, eps: eps)
+    }
+
+    private static func pivot(from start: SIMD3<Double>, to end: SIMD3<Double>, over cloud: [SIMD3<Double>], eps: Double) -> Plane? {
+        func plane(through point: SIMD3<Double>) -> (plane: Plane, reach: Double)? {
+            let normal = simd_cross(end - start, point - start)
+            let length = simd_length(normal)
+            guard length > eps else { return nil }
+            return (Plane(normal: normal / length, offset: simd_dot(normal / length, start)), length)
         }
+        var best: (plane: Plane, reach: Double)?
+        for point in cloud {
+            guard let current = best else {
+                best = plane(through: point)
+                continue
+            }
+            if current.plane.distance(to: point) > eps, let higher = plane(through: point) { best = higher }
+        }
+        guard let found = best else { return nil }
+        var widest = found
+        for point in cloud where abs(found.plane.distance(to: point)) <= eps {
+            if let candidate = plane(through: point), candidate.reach > widest.reach { widest = candidate }
+        }
+        return widest.plane
     }
 
     static func vertices(of points: [SIMD3<Float>]) -> [SIMD3<Float>] {
@@ -257,82 +304,56 @@ enum ConvexHull {
         let covariance = second - volume * outer(centre)
         let trace = covariance.columns.0.x + covariance.columns.1.y + covariance.columns.2.z
         let tensor = (Double(mass) / volume) * (simd_double3x3(diagonal: SIMD3<Double>(repeating: trace)) - covariance)
-        let (values, vectors) = eigen(tensor)
-        let order = [0, 1, 2].sorted { values[$0] > values[$1] }
-        var columns = order.map { vectors[$0] }
-        if simd_dot(columns[0], simd_cross(columns[1], columns[2])) < 0 {
-            columns[2] = -columns[2]
-        }
-        let basis = simd_float3x3(columns: (SIMD3<Float>(columns[0]), SIMD3<Float>(columns[1]), SIMD3<Float>(columns[2])))
-        return Solid(volume: Float(volume), centre: SIMD3<Float>(centre),
-                     inertia: SIMD3<Float>(Float(values[order[0]]), Float(values[order[1]]), Float(values[order[2]])),
-                     orientation: simd_quatf(basis))
+        let (values, orientation) = principalFrame(of: tensor)
+        return Solid(volume: Float(volume), centre: SIMD3<Float>(centre), inertia: SIMD3<Float>(values),
+                     orientation: simd_quatf(vector: SIMD4<Float>(orientation.vector)))
     }
 
     private static func outer(_ vector: SIMD3<Double>) -> simd_double3x3 {
         simd_double3x3(columns: (vector * vector.x, vector * vector.y, vector * vector.z))
     }
 
-    private static func eigen(_ matrix: simd_double3x3) -> (SIMD3<Double>, [SIMD3<Double>]) {
-        var a = [[matrix.columns.0.x, matrix.columns.1.x, matrix.columns.2.x],
-                 [matrix.columns.0.y, matrix.columns.1.y, matrix.columns.2.y],
-                 [matrix.columns.0.z, matrix.columns.1.z, matrix.columns.2.z]]
-        var r: [[Double]] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
-        for _ in 0..<64 {
-            var off = 0.0
-            for i in 0..<3 { for j in 0..<3 where i != j { off += a[i][j] * a[i][j] } }
-            if off < 1e-30 { break }
-            for p in 0..<3 {
-                for q in (p + 1)..<3 {
-                    if abs(a[p][q]) <= 1e-14 * (abs(a[p][p]) + abs(a[q][q])) { continue }
-                    let theta = (a[q][q] - a[p][p]) / (2 * a[p][q])
-                    let t = (theta >= 0 ? 1.0 : -1.0) / (abs(theta) + (theta * theta + 1).squareRoot())
-                    let c = 1 / (t * t + 1).squareRoot()
-                    let s = t * c
-                    for k in 0..<3 {
-                        let akp = a[k][p], akq = a[k][q]
-                        a[k][p] = c * akp - s * akq
-                        a[k][q] = s * akp + c * akq
-                    }
-                    for k in 0..<3 {
-                        let apk = a[p][k], aqk = a[q][k]
-                        a[p][k] = c * apk - s * aqk
-                        a[q][k] = s * apk + c * aqk
-                    }
-                    for k in 0..<3 {
-                        let rkp = r[k][p], rkq = r[k][q]
-                        r[k][p] = c * rkp - s * rkq
-                        r[k][q] = s * rkp + c * rkq
-                    }
-                }
-            }
+    private static func principalFrame(of tensor: simd_double3x3) -> (values: SIMD3<Double>, orientation: simd_quatd) {
+        var orientation = simd_quatd(ix: 0, iy: 0, iz: 0, r: 1)
+        var turned = tensor
+        for _ in 0..<32 {
+            let axes = simd_double3x3(orientation)
+            turned = axes.transpose * tensor * axes
+            let coupling = SIMD3<Double>(abs(turned[1][2]), abs(turned[0][2]), abs(turned[0][1]))
+            let axis = coupling.x > coupling.y && coupling.x > coupling.z ? 0 : coupling.y > coupling.z ? 1 : 2
+            let first = (axis + 1) % 3, second = (axis + 2) % 3
+            let scale = abs(turned[first][first]) + abs(turned[second][second])
+            if coupling[axis] <= 1e-14 * scale { break }
+            let cotangent = (turned[first][first] - turned[second][second]) / (2 * turned[first][second])
+            let tangent = (cotangent < 0 ? -1.0 : 1.0) / (abs(cotangent) + (cotangent * cotangent + 1).squareRoot())
+            var direction = SIMD3<Double>.zero
+            direction[axis] = 1
+            orientation = simd_normalize(orientation * simd_quatd(angle: atan(tangent), axis: direction))
         }
-        let values = SIMD3<Double>(a[0][0], a[1][1], a[2][2])
-        let vectors = (0..<3).map { column in SIMD3<Double>(r[0][column], r[1][column], r[2][column]) }
-        return (values, vectors)
+        return (SIMD3<Double>(turned[0][0], turned[1][1], turned[2][2]), orientation)
     }
 
-    private static func counterclockwise(_ points: [SIMD3<Float>], normal: SIMD3<Float>) -> [SIMD3<Float>] {
-        let helper: SIMD3<Float> = abs(normal.x) < 0.9 ? SIMD3<Float>(1, 0, 0) : SIMD3<Float>(0, 1, 0)
-        let u = simd_normalize(simd_cross(normal, helper))
-        let v = simd_cross(normal, u)
-        let planar = points.map { (point: $0, x: simd_dot($0, u), y: simd_dot($0, v)) }
-            .sorted { $0.x != $1.x ? $0.x < $1.x : $0.y < $1.y }
-        func turn(_ o: (point: SIMD3<Float>, x: Float, y: Float), _ a: (point: SIMD3<Float>, x: Float, y: Float),
-                  _ b: (point: SIMD3<Float>, x: Float, y: Float)) -> Float {
-            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+    private static func boundary(of cloud: [SIMD3<Double>], on plane: Plane, eps: Double) -> [Int] {
+        let helper = abs(plane.normal.x) < 0.9 ? SIMD3<Double>(1, 0, 0) : SIMD3<Double>(0, 1, 0)
+        let u = simd_normalize(simd_cross(plane.normal, helper))
+        let v = simd_cross(plane.normal, u)
+        let planar = cloud.indices.filter { abs(plane.distance(to: cloud[$0])) <= eps }
+            .map { (index: $0, x: simd_dot(cloud[$0], u), y: simd_dot(cloud[$0], v)) }
+            .sorted { ($0.x, $0.y) < ($1.x, $1.y) }
+        func chain(_ items: [(index: Int, x: Double, y: Double)]) -> [Int] {
+            var kept: [(index: Int, x: Double, y: Double)] = []
+            for item in items {
+                while kept.count >= 2 {
+                    let o = kept[kept.count - 2], a = kept[kept.count - 1]
+                    let reach = ((item.x - o.x) * (item.x - o.x) + (item.y - o.y) * (item.y - o.y)).squareRoot()
+                    if (a.x - o.x) * (item.y - o.y) - (a.y - o.y) * (item.x - o.x) > eps * reach { break }
+                    kept.removeLast()
+                }
+                kept.append(item)
+            }
+            return kept.dropLast().map { $0.index }
         }
-        var lower: [(point: SIMD3<Float>, x: Float, y: Float)] = []
-        for item in planar {
-            while lower.count >= 2 && turn(lower[lower.count - 2], lower[lower.count - 1], item) <= 0 { lower.removeLast() }
-            lower.append(item)
-        }
-        var upper: [(point: SIMD3<Float>, x: Float, y: Float)] = []
-        for item in planar.reversed() {
-            while upper.count >= 2 && turn(upper[upper.count - 2], upper[upper.count - 1], item) <= 0 { upper.removeLast() }
-            upper.append(item)
-        }
-        return (lower.dropLast() + upper.dropLast()).map { $0.point }
+        return planar.count < 2 ? planar.map { $0.index } : chain(planar) + chain(planar.reversed())
     }
 }
 
