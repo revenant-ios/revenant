@@ -42,11 +42,20 @@ NSString *const BACKPORT_IMPL(WKErrorDomain) = @"WKErrorDomain";
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    return [self init];
+    self = [self init];
+    if (self) {
+        _minimumFontSize = [coder decodeDoubleForKey:@"minimumFontSize"];
+        _javaScriptCanOpenWindowsAutomatically = [coder decodeBoolForKey:@"javaScriptCanOpenWindowsAutomatically"];
+        _javaScriptEnabled = [coder decodeBoolForKey:@"javaScriptEnabled"];
+    }
+    return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
+    [coder encodeDouble:_minimumFontSize forKey:@"minimumFontSize"];
+    [coder encodeBool:_javaScriptCanOpenWindowsAutomatically forKey:@"javaScriptCanOpenWindowsAutomatically"];
+    [coder encodeBool:_javaScriptEnabled forKey:@"javaScriptEnabled"];
 }
 
 - (CGFloat)minimumFontSize
@@ -120,11 +129,44 @@ NSString *const BACKPORT_IMPL(WKErrorDomain) = @"WKErrorDomain";
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    return [self init];
+    self = [self init];
+    if (self) {
+        _processPool = [coder decodeObjectOfClass:[WKProcessPool class] forKey:@"processPool"] ?: _processPool;
+        _preferences = [coder decodeObjectOfClass:[WKPreferences class] forKey:@"preferences"] ?: _preferences;
+        _userContentController = [coder decodeObjectOfClass:[WKUserContentController class] forKey:@"userContentController"] ?: _userContentController;
+        _websiteDataStore = [coder decodeObjectOfClass:[WKWebsiteDataStore class] forKey:@"websiteDataStore"] ?: _websiteDataStore;
+        _suppressesIncrementalRendering = [coder decodeBoolForKey:@"suppressesIncrementalRendering"];
+        if ([coder containsValueForKey:@"applicationNameForUserAgent"])
+            _applicationNameForUserAgent = [[coder decodeObjectOfClass:[NSString class] forKey:@"applicationNameForUserAgent"] copy];
+        _allowsAirPlayForMediaPlayback = [coder decodeBoolForKey:@"allowsAirPlayForMediaPlayback"];
+        _dataDetectorTypes = (WKDataDetectorTypes)[coder decodeIntegerForKey:@"dataDetectorTypes"];
+        _allowsInlineMediaPlayback = [coder decodeBoolForKey:@"allowsInlineMediaPlayback"];
+        _mediaTypesRequiringUserActionForPlayback = [coder decodeBoolForKey:@"mediaTypesRequiringUserActionForPlayback"];
+        NSInteger granularity = [coder decodeIntegerForKey:@"selectionGranularity"];
+        if (granularity == WKSelectionGranularityDynamic || granularity == WKSelectionGranularityCharacter)
+            _selectionGranularity = granularity;
+        _allowsPictureInPictureMediaPlayback = [coder decodeBoolForKey:@"allowsPictureInPictureMediaPlayback"];
+        _ignoresViewportScaleLimits = [coder decodeBoolForKey:@"ignoresViewportScaleLimits"];
+    }
+    return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
+    [coder encodeObject:_processPool forKey:@"processPool"];
+    [coder encodeObject:_preferences forKey:@"preferences"];
+    [coder encodeObject:_userContentController forKey:@"userContentController"];
+    [coder encodeObject:_websiteDataStore forKey:@"websiteDataStore"];
+    [coder encodeBool:_suppressesIncrementalRendering forKey:@"suppressesIncrementalRendering"];
+    if (_applicationNameForUserAgent)
+        [coder encodeObject:_applicationNameForUserAgent forKey:@"applicationNameForUserAgent"];
+    [coder encodeBool:_allowsAirPlayForMediaPlayback forKey:@"allowsAirPlayForMediaPlayback"];
+    [coder encodeInteger:_dataDetectorTypes forKey:@"dataDetectorTypes"];
+    [coder encodeBool:_allowsInlineMediaPlayback forKey:@"allowsInlineMediaPlayback"];
+    [coder encodeBool:_mediaTypesRequiringUserActionForPlayback != WKAudiovisualMediaTypeNone forKey:@"mediaTypesRequiringUserActionForPlayback"];
+    [coder encodeInteger:_selectionGranularity forKey:@"selectionGranularity"];
+    [coder encodeBool:_allowsPictureInPictureMediaPlayback forKey:@"allowsPictureInPictureMediaPlayback"];
+    [coder encodeBool:_ignoresViewportScaleLimits forKey:@"ignoresViewportScaleLimits"];
 }
 
 - (id)copyWithZone:(NSZone *)zone
