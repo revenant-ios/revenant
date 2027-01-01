@@ -250,13 +250,6 @@ extension Entity {
     }
 }
 
-@MainActor
-@inline(__always)
-internal func __reBasis(_ reference: __REEntity, _ entity: __REEntity) -> simd_float3x3 {
-    let relative = reference.transformMatrixInHierarchy.inverted * entity.transformMatrixInHierarchy
-    return simd_float3x3(columns: (__re3(relative.columns.0), __re3(relative.columns.1), __re3(relative.columns.2)))
-}
-
 extension Entity: Hashable {
     public static func == (lhs: Entity, rhs: Entity) -> Bool {
         lhs.coreEntity === rhs.coreEntity
@@ -328,14 +321,13 @@ extension HasTransform {
     }
 
     public func scale(relativeTo referenceEntity: Entity?) -> SIMD3<Float> {
-        guard let referenceEntity, referenceEntity.coreEntity !== coreEntity else { return scale }
-        let basis = __reBasis(referenceEntity.coreEntity, coreEntity)
-        return SIMD3<Float>(simd_length(basis.columns.0), simd_length(basis.columns.1), simd_length(basis.columns.2))
+        Transform(matrix: transformMatrix(relativeTo: referenceEntity)).scale
     }
 
     public func setScale(_ scale: SIMD3<Float>, relativeTo referenceEntity: Entity?) {
-        let relative = self.scale(relativeTo: referenceEntity)
-        self.scale = SIMD3<Float>(scale.x / relative.x, scale.y / relative.y, scale.z / relative.z)
+        let relative = Transform(matrix: transformMatrix(relativeTo: referenceEntity))
+        let replaced = Transform(scale: scale, rotation: relative.rotation, translation: relative.translation).matrix
+        self.scale = Transform(matrix: coreEntity.localMatrix(toward: referenceEntity?.coreEntity) * replaced).scale
     }
 
     public var position: SIMD3<Float> {
@@ -344,17 +336,12 @@ extension HasTransform {
     }
 
     public func position(relativeTo referenceEntity: Entity?) -> SIMD3<Float> {
-        let matrix = coreEntity.transformMatrix(relativeTo: referenceEntity?.coreEntity)
-        return SIMD3<Float>(matrix.columns.3.x, matrix.columns.3.y, matrix.columns.3.z)
+        Transform(matrix: transformMatrix(relativeTo: referenceEntity)).translation
     }
 
     public func setPosition(_ position: SIMD3<Float>, relativeTo referenceEntity: Entity?) {
-        if let referenceEntity, referenceEntity.coreEntity !== coreEntity {
-            setTransformMatrix(Transform(matrix: coreEntity.transformMatrix(relativeTo: referenceEntity.coreEntity)).matrix,
-                               relativeTo: referenceEntity)
-            return
-        }
-        transform.translation = position
+        let toLocal = coreEntity.localMatrix(toward: referenceEntity?.coreEntity)
+        transform.translation = __reApply(toLocal, position, asPoint: true)
     }
 
     public var orientation: simd_quatf {
@@ -363,16 +350,12 @@ extension HasTransform {
     }
 
     public func orientation(relativeTo referenceEntity: Entity?) -> simd_quatf {
-        guard let referenceEntity, referenceEntity.coreEntity !== coreEntity else { return orientation }
-        return simd_quatf(__reBasis(referenceEntity.coreEntity, coreEntity))
+        Transform(matrix: transformMatrix(relativeTo: referenceEntity)).rotation
     }
 
     public func setOrientation(_ orientation: simd_quatf, relativeTo referenceEntity: Entity?) {
-        guard let referenceEntity, referenceEntity.coreEntity !== coreEntity else {
-            transform.rotation = orientation
-            return
-        }
-        transform.rotation = simd_quatf(__reBasis(referenceEntity.coreEntity, coreEntity))
+        let toLocal = coreEntity.localMatrix(toward: referenceEntity?.coreEntity)
+        transform.rotation = Transform(matrix: toLocal * Transform(rotation: orientation).matrix).rotation
     }
 
     public func transformMatrix(relativeTo referenceEntity: Entity?) -> float4x4 {
@@ -380,12 +363,7 @@ extension HasTransform {
     }
 
     public func setTransformMatrix(_ transform: float4x4, relativeTo referenceEntity: Entity?) {
-        guard let referenceEntity, referenceEntity.coreEntity !== coreEntity else {
-            self.transform = Transform(matrix: transform)
-            return
-        }
-        let reference = referenceEntity.coreEntity.transformMatrixInHierarchy
-        self.transform = Transform(matrix: reference * transform)
+        self.transform = Transform(matrix: coreEntity.localMatrix(toward: referenceEntity?.coreEntity) * transform)
     }
 
     public func convert(position: SIMD3<Float>, from referenceEntity: Entity?) -> SIMD3<Float> {
@@ -401,12 +379,12 @@ extension HasTransform {
     }
 
     public func convert(normal: SIMD3<Float>, from referenceEntity: Entity?) -> SIMD3<Float> {
-        convert(direction: normal, from: referenceEntity)
+        let matrix = referenceEntity?.coreEntity.transformMatrix(relativeTo: coreEntity) ?? coreEntity.transformMatrixInHierarchy.inverted
+        return __reApply(matrix.inverted.transpose, normal, asPoint: false)
     }
 
     public func convert(transform: Transform, from referenceEntity: Entity?) -> Transform {
-        guard let referenceEntity, referenceEntity.coreEntity !== coreEntity else { return transform }
-        let matrix = referenceEntity.coreEntity.transformMatrix(relativeTo: coreEntity)
+        let matrix = referenceEntity?.coreEntity.transformMatrix(relativeTo: coreEntity) ?? coreEntity.transformMatrixInHierarchy.inverted
         return Transform(matrix: matrix * transform.matrix)
     }
 
@@ -423,26 +401,27 @@ extension HasTransform {
     }
 
     public func convert(normal: SIMD3<Float>, to referenceEntity: Entity?) -> SIMD3<Float> {
-        convert(direction: normal, to: referenceEntity)
+        let matrix = referenceEntity.map { coreEntity.transformMatrix(relativeTo: $0.coreEntity) } ?? coreEntity.transformMatrixInHierarchy
+        return __reApply(matrix.inverted.transpose, normal, asPoint: false)
     }
 
     public func convert(transform: Transform, to referenceEntity: Entity?) -> Transform {
-        guard let referenceEntity else { return transform }
-        let matrix = coreEntity.transformMatrix(relativeTo: referenceEntity.coreEntity)
+        let matrix = referenceEntity.map { coreEntity.transformMatrix(relativeTo: $0.coreEntity) } ?? coreEntity.transformMatrixInHierarchy
         return Transform(matrix: matrix * transform.matrix)
     }
 
     public func look(at target: SIMD3<Float>, from position: SIMD3<Float>,
                      upVector: SIMD3<Float> = SIMD3<Float>(0, 1, 0),
                      relativeTo referenceEntity: Entity?) {
-        let toTarget = target - position
-        let forward = -simd_normalize(toTarget)
-        let up = simd_normalize(upVector)
-        let right = simd_cross(up, forward)
+        let toLocal = coreEntity.localMatrix(toward: referenceEntity?.coreEntity)
+        let origin = __reApply(toLocal, position, asPoint: true)
+        let aim = __reApply(toLocal, target, asPoint: true)
+        let up = simd_normalize(__reApply(toLocal, upVector, asPoint: false))
+        let forward = -simd_normalize(aim - origin)
+        let right = simd_normalize(simd_cross(up, forward))
         let corrected = simd_cross(forward, right)
-        setTransformMatrix(float4x4(SIMD4<Float>(right, 0), SIMD4<Float>(corrected, 0),
-                                     SIMD4<Float>(forward, 0), SIMD4<Float>(position, 1)),
-                           relativeTo: referenceEntity)
+        transform.rotation = simd_quatf(simd_float3x3(columns: (right, corrected, forward)))
+        transform.translation = origin
     }
 
     public func move(to transform: Transform, relativeTo referenceEntity: Entity?) {

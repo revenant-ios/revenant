@@ -262,8 +262,7 @@ public struct __AABBRef {
         let world = child.transformMatrixInHierarchy
         child.detach(preservingWorldTransform: false)
         if preservingWorldTransform {
-            let top = self.root
-            child.transform = Transform(matrix: top.transformMatrixInHierarchy.inverted * world)
+            child.transform = Transform(matrix: transformMatrixInHierarchy.inverted * world)
         }
         child.parent = self
         children.append(child)
@@ -273,11 +272,16 @@ public struct __AABBRef {
         guard let parent else { return }
         let world = transformMatrixInHierarchy
         if preservingWorldTransform {
-            let top = parent.root
-            transform = Transform(matrix: top.transformMatrixInHierarchy * world)
+            transform = Transform(matrix: world)
         }
         parent.children.removeAll { $0 === self }
         self.parent = nil
+    }
+
+    public func localMatrix(toward reference: __REEntity?) -> float4x4 {
+        let parentInverse = parent?.transformMatrixInHierarchy.inverted ?? matrix_identity_float4x4
+        guard let reference else { return parentInverse }
+        return parentInverse * reference.transformMatrixInHierarchy
     }
 
     public var transformMatrixInHierarchy: float4x4 {
@@ -291,9 +295,9 @@ public struct __AABBRef {
     }
 
     public func transformMatrix(relativeTo reference: __REEntity?) -> float4x4 {
-        let mine = transformMatrixInHierarchy
-        guard let reference, reference !== self else { return mine }
-        return reference.transformMatrixInHierarchy.inverted * mine
+        guard let reference else { return transformMatrixInHierarchy }
+        if reference === self { return matrix_identity_float4x4 }
+        return reference.transformMatrixInHierarchy.inverted * transformMatrixInHierarchy
     }
 
     public var transformComponent: Transform { transform }
