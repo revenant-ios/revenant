@@ -137,9 +137,14 @@ Multi-track check on the iPhone 4S (iOS 6.1.3): a file with video, and three `tx
 normal and a forced option (six options). Each option was selected in turn and played for 2.5 s. Each option delivered the cue of its
 own track (`Cue deu`, `Cue eng`, `Cue fra`), as on the host. The options came in file track order on this system, so the run does
 not show a mapping by position; a different option order could not be produced. The program that ran on the phone was the host track
-program with one extra step at start: it runs the library's load-phase entries (`__rv_load`) itself, after AVFoundation is loaded.
-The library's own constructor had run earlier, found no `AVPlayerItem` class, and skipped the method exchanges. The gateway
-mechanism, which waits for the owner image, is what installs them on a real device; that path is not exercised here.
+program with one extra step at start: it ran the library's load-phase entries (`__rv_load`) itself, after the constructor had run.
+That step was a workaround for a load-order fault in the legible hooks. Their exchange sat in a `load` entry, which runs before
+`attach` adds the library's categories, so the replacement method was not there yet: `class_getInstanceMethod` returned NULL and
+the exchange was skipped without a message. Running the same entries later found the method. The exchanges are now in `start`
+entries, which run after `attach`, and a failed exchange is reported by name (`revenant_exchange`,
+`frameworks/Backports/src/revenant_exchange.h`). The hooks are checked in the ordinary app by `backports_runtime/hooks_installed`,
+and `frameworks/Backports/tests/setup_phase_test.lua` fails when a `load` entry names a method of its own category. The phone check
+above predates that fix and ran with the workaround.
 
 On the phone the reader also returns the lead-in sample of a `tx3g` track as a zero-length text, which the host reader does not
 return. So the phone run can deliver an empty text in addition to the cue. The macOS behaviour for that sample was not measured.
