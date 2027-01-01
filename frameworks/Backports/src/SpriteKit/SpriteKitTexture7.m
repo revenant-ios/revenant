@@ -66,7 +66,7 @@ static RevenantSKImageToken *RevenantSKPlaceholderToken(void);
                                       parent.origin.y + rect.origin.y * parent.size.height,
                                       rect.size.width * parent.size.width,
                                       rect.size.height * parent.size.height);
-    result->_size = CGSizeMake(result->_textureRect.size.width * texture->_imageSize.width, result->_textureRect.size.height * texture->_imageSize.height);
+    result->_size = CGSizeMake(rect.size.width * texture->_size.width, rect.size.height * texture->_size.height);
     result->_token = texture->_token;
     result->_filteringMode = texture->_filteringMode;
     return result;
@@ -99,7 +99,11 @@ static RevenantSKImageToken *RevenantSKPlaceholderToken(void);
 #if !defined(REVENANT_HOST_BUILD)
 + (instancetype)textureWithImage:(UIImage *)image
 {
-    return [self textureWithCGImage:image.CGImage];
+    SKTexture *texture = [self textureWithCGImage:image.CGImage];
+    if (texture != nil) {
+        texture->_size = image.size;
+    }
+    return texture;
 }
 
 + (instancetype)textureWithImageNamed:(NSString *)name
@@ -150,6 +154,10 @@ static RevenantSKImageToken *RevenantSKPlaceholderToken(void)
 {
     const size_t side = 128;
     unsigned char *bytes = malloc(side * side * 4);
+    if (bytes == NULL) {
+        NSLog(@"SKTexture: no memory for the placeholder image");
+        return nil;
+    }
     for (size_t i = 0; i < side * side; i++) {
         bytes[i * 4] = 255;
         bytes[i * 4 + 1] = 255;

@@ -5,7 +5,7 @@
 #import <SpriteKit/SpriteKit.h>
 #import "RevenantSKDraw.h"
 
-static NSMutableDictionary *gTextures;
+static NSMutableDictionary *gImages;
 
 typedef struct {
     unsigned char *bytes;
@@ -13,6 +13,17 @@ typedef struct {
     NSUInteger height;
     BOOL nearest;
 } TextureData;
+
+static void RegisterImage(id texture, CGImageRef image)
+{
+    gImages[[NSValue valueWithNonretainedObject:texture]] = [NSValue valueWithPointer:CGImageRetain(image)];
+}
+
+CGImageRef RevenantSKTextureImage(SKTexture *texture)
+{
+    NSValue *value = texture != nil ? gImages[[NSValue valueWithNonretainedObject:texture]] : nil;
+    return value != nil ? (CGImageRef)value.pointerValue : NULL;
+}
 
 static SKTexture *MakeTexture(NSUInteger width, NSUInteger height, const unsigned char *rgba)
 {
@@ -23,16 +34,18 @@ static SKTexture *MakeTexture(NSUInteger width, NSUInteger height, const unsigne
     CGImageRef image = CGBitmapContextCreateImage(context);
     SKTexture *texture = [SKTexture textureWithCGImage:image];
     texture.filteringMode = SKTextureFilteringNearest;
+    RegisterImage(texture, image);
     CGImageRelease(image);
     CGContextRelease(context);
     CGColorSpaceRelease(space);
-    TextureData *data = malloc(sizeof(TextureData));
-    data->bytes = copy;
-    data->width = width;
-    data->height = height;
-    data->nearest = texture.filteringMode == SKTextureFilteringNearest;
-    gTextures[[NSValue valueWithNonretainedObject:texture]] = [NSValue valueWithPointer:data];
     return texture;
+}
+
+static SKTexture *MakeSubtexture(SKTexture *parent, CGRect rect)
+{
+    SKTexture *part = [SKTexture textureWithRect:rect inTexture:parent];
+    RegisterImage(part, RevenantSKTextureImage(parent));
+    return part;
 }
 
 static TextureData *DataOfImage(CGImageRef image)
@@ -52,10 +65,16 @@ static TextureData *DataOfImage(CGImageRef image)
     return data;
 }
 
-static TextureData *DataOf(SKTexture *texture)
+static NSUInteger gTextureLimit = 16;
+
+static TextureData *DataOfTexture(SKTexture *texture)
 {
-    NSValue *value = gTextures[[NSValue valueWithNonretainedObject:texture]];
-    return value != nil ? (TextureData *)value.pointerValue : NULL;
+    if (texture == nil) {
+        return NULL;
+    }
+    TextureData *data = DataOfImage(RevenantSKTextureImage(texture));
+    data->nearest = texture.filteringMode == SKTextureFilteringNearest;
+    return data;
 }
 
 static NSData *Reference(SKScene *scene, NSUInteger width, NSUInteger height)
@@ -136,7 +155,7 @@ static void Rasterise(RevenantSKDrawList *list, float *target, NSUInteger width,
 {
     for (NSUInteger r = 0; r < list->runCount; r++) {
         RevenantSKRun run = list->runs[r];
-        TextureData *texture = run.image != NULL ? DataOfImage(run.image) : DataOf(run.texture);
+        TextureData *texture = run.image != NULL ? DataOfImage(run.image) : DataOfTexture(run.texture);
         for (NSUInteger t = run.first; t < run.first + run.count; t += 3) {
             RevenantSKVertex *a = &list->vertices[t], *b = &list->vertices[t + 1], *c = &list->vertices[t + 2];
             float minX = fminf(a->x, fminf(b->x, c->x)), maxX = fmaxf(a->x, fmaxf(b->x, c->x));
@@ -222,7 +241,23 @@ static void RunScene(const char *label, CGSize sceneSize, CGSize size, SKSceneSc
     NSUInteger width = (NSUInteger)size.width, height = (NSUInteger)size.height;
     NSData *reference = Reference(scene, width, height);
     RevenantSKDrawList list = {0};
-    RevenantSKDrawListBuild(&list, scene, CGSizeMake(width, height));
+    BOOL tiled = getenv("REVENANT_RENDER_NOTILE") == NULL;
+    RevenantSKDrawListBuild(&list, scene, CGSizeMake(width, height), tiled ? gTextureLimit : NSUIntegerMax);
+    NSUInteger uploads = 0, oversize = 0;
+    for (NSUInteger r = 0; r < list.runCount; r++) {
+        CGImageRef image = list.runs[r].image != NULL ? list.runs[r].image : RevenantSKTextureImage(list.runs[r].texture);
+        if (image == NULL) {
+            continue;
+        }
+        size_t imageWidth = CGImageGetWidth(image), imageHeight = CGImageGetHeight(image);
+        RevenantSKTile tile = tiled ? RevenantSKTileFor(imageWidth, imageHeight, gTextureLimit, list.runs[r].tile)
+                                    : (RevenantSKTile){0, imageWidth, 0, imageHeight, 0, imageWidth, 0, imageHeight};
+        uploads++;
+        if (tile.extentX1 - tile.extentX0 > gTextureLimit || tile.extentY1 - tile.extentY0 > gTextureLimit) {
+            oversize++;
+        }
+    }
+    printf("UPLOAD %s runs %lu oversize %lu\n", label, (unsigned long)uploads, (unsigned long)oversize);
     if (getenv("REVENANT_RENDER_DUMP") != NULL) {
         for (NSUInteger r = 0; r < list.runCount; r++) {
             printf("  run %lu first %lu count %lu tex %p blend %ld\n", (unsigned long)r, (unsigned long)list.runs[r].first, (unsigned long)list.runs[r].count, (__bridge void *)list.runs[r].texture, (long)list.runs[r].blendMode);
@@ -256,7 +291,7 @@ static SKSpriteNode *Box(NSColor *colour, CGFloat size, CGFloat x, CGFloat y, CG
 int main(void)
 {
     @autoreleasepool {
-        gTextures = [NSMutableDictionary dictionary];
+        gImages = [NSMutableDictionary dictionary];
         CGPoint origin = CGPointMake(0, 0);
         CGSize square = CGSizeMake(100, 100);
 
@@ -489,6 +524,67 @@ int main(void)
             SKShapeNode *node = [SKShapeNode shapeNodeWithPath:path];
             CGPathRelease(path);
             [s addChild:node];
+        });
+        CGSize retina = CGSizeMake(400, 400);
+        RunScene("label helvetica 40 at 2x view", large, retina, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKLabelNode *node = [SKLabelNode labelNodeWithText:@"Hg"];
+            node.fontName = @"Helvetica";
+            node.fontSize = 40;
+            node.fontColor = [NSColor whiteColor];
+            node.position = CGPointMake(100, 100);
+            [s addChild:node];
+        });
+        RunScene("shape glow 10 at 2x view", large, retina, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CGPathRef path = CGPathCreateWithRect(CGRectMake(50, 50, 60, 60), NULL);
+            SKShapeNode *node = [SKShapeNode shapeNodeWithPath:path];
+            CGPathRelease(path);
+            node.fillColor = [NSColor blackColor];
+            node.strokeColor = [NSColor whiteColor];
+            node.lineWidth = 4;
+            node.glowWidth = 10;
+            [s addChild:node];
+        });
+        RunScene("label helvetica 40 scaled 1.5 by 0.75", large, large, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKLabelNode *node = [SKLabelNode labelNodeWithText:@"Hg"];
+            node.fontName = @"Helvetica";
+            node.fontSize = 40;
+            node.fontColor = [NSColor whiteColor];
+            node.xScale = 1.5;
+            node.yScale = 0.75;
+            node.position = CGPointMake(100, 100);
+            [s addChild:node];
+        });
+        RunScene("label helvetica 40 scaled 0.3", large, large, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKLabelNode *node = [SKLabelNode labelNodeWithText:@"Hg"];
+            node.fontName = @"Helvetica";
+            node.fontSize = 40;
+            node.fontColor = [NSColor whiteColor];
+            [node setScale:0.3];
+            node.position = CGPointMake(100, 100);
+            [s addChild:node];
+        });
+        NSUInteger tw = 40, th = 30;
+        unsigned char *pattern = malloc(tw * th * 4);
+        for (NSUInteger i = 0; i < tw * th; i++) {
+            pattern[i * 4] = (unsigned char)(i * 7);
+            pattern[i * 4 + 1] = (unsigned char)(i * 13 + 40);
+            pattern[i * 4 + 2] = (unsigned char)(255 - i * 3);
+            pattern[i * 4 + 3] = 255;
+        }
+        SKTexture *big = MakeTexture(tw, th, pattern);
+        free(pattern);
+        Run("texture 40x30 over the GL limit", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:big size:CGSizeMake(83.7, 61.3)];
+            n.anchorPoint = CGPointMake(0, 0);
+            n.position = CGPointMake(5.3, 5.7);
+            [s addChild:n];
+        });
+        Run("atlas sub-texture over the GL limit", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKTexture *part = MakeSubtexture(big, CGRectMake(0.25, 0.2, 0.6, 0.7));
+            SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:part size:CGSizeMake(67.1, 47.9)];
+            n.anchorPoint = CGPointMake(0, 0);
+            n.position = CGPointMake(15.3, 20.7);
+            [s addChild:n];
         });
         Run("centerRect 1/3 inset", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
             SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:plain size:CGSizeMake(60, 60)];

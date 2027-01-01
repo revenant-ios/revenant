@@ -8,6 +8,7 @@
 #import "../../../src/SpriteKit/RevenantSKDraw.h"
 
 @interface RevenantSKGLRenderer : NSObject
+- (instancetype)initWithContext:(EAGLContext *)context;
 - (BOOL)drawScene:(SKScene *)scene viewSize:(CGSize)viewSize;
 @end
 
@@ -78,7 +79,7 @@ REVENANT_CASE(spritekit_batches)
 
     GLenum stageScene = glGetError();
     Class rendererClass = NSClassFromString(@"RevenantSKGLRenderer");
-    id renderer = rendererClass != nil ? [[rendererClass alloc] init] : nil;
+    id renderer = rendererClass != nil ? [[rendererClass alloc] initWithContext:context] : nil;
     GLenum stageInit = glGetError();
     revenant_expect_true(@"the batch renderer exists", renderer != nil, @"RevenantSKGLRenderer is not in the process");
     if (renderer == nil) {
@@ -92,7 +93,9 @@ REVENANT_CASE(spritekit_batches)
     revenant_expect_true(@"the renderer draws the scene", drawn, @"the shader program is missing");
     glFinish();
     RevenantSKDrawList list = {0};
-    RevenantSKDrawListBuild(&list, scene, CGSizeMake(100, 100));
+    GLint maximumTexture = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximumTexture);
+    RevenantSKDrawListBuild(&list, scene, CGSizeMake(100, 100), maximumTexture);
     NSString *diagnostic = [NSString stringWithFormat:@"vertices %lu runs %lu gl renderbuffer %x scene %x init %x clear %x draw %x", (unsigned long)list.vertexCount, (unsigned long)list.runCount, stageRenderbuffer, stageScene, stageInit, stageClear, glGetError()];
     RevenantSKDrawListFree(&list);
 

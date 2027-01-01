@@ -82,8 +82,10 @@ static SKTexture *RevenantSpriteBenchTexture(void)
     return texture;
 }
 
-- (void)runCount:(NSUInteger)count
+- (void)runIndex:(NSUInteger)run
 {
+    NSUInteger count = RevenantSpriteBenchCounts[run % (sizeof(RevenantSpriteBenchCounts) / sizeof(RevenantSpriteBenchCounts[0]))];
+    BOOL labels = run >= sizeof(RevenantSpriteBenchCounts) / sizeof(RevenantSpriteBenchCounts[0]);
     RevenantSpriteBenchScene *scene = [RevenantSpriteBenchScene sceneWithSize:CGSizeMake(320, 480)];
     scene.scaleMode = SKSceneScaleModeAspectFill;
     scene.backgroundColor = [UIColor blackColor];
@@ -91,12 +93,22 @@ static SKTexture *RevenantSpriteBenchTexture(void)
     scene.velocities = [NSMutableArray arrayWithCapacity:count];
     SKTexture *texture = RevenantSpriteBenchTexture();
     for (NSUInteger index = 0; index < count; index++) {
-        SKSpriteNode *sprite = index % 2 == 0 ? [SKSpriteNode spriteNodeWithTexture:texture size:CGSizeMake(16, 16)]
-                                              : [SKSpriteNode spriteNodeWithColor:[UIColor colorWithHue:(index % 16) / 16.0 saturation:1 brightness:1 alpha:1] size:CGSizeMake(12, 12)];
-        sprite.position = CGPointMake((index * 37) % 320, (index * 53) % 480);
-        sprite.zPosition = index % 7;
-        [scene addChild:sprite];
-        [scene.sprites addObject:sprite];
+        SKNode *node;
+        if (labels) {
+            SKLabelNode *text = [SKLabelNode labelNodeWithText:@"Hg"];
+            text.fontName = @"Helvetica";
+            text.fontSize = 14;
+            text.fontColor = [UIColor colorWithHue:(index % 16) / 16.0 saturation:1 brightness:1 alpha:1];
+            node = text;
+        } else if (index % 2 == 0) {
+            node = [SKSpriteNode spriteNodeWithTexture:texture size:CGSizeMake(16, 16)];
+        } else {
+            node = [SKSpriteNode spriteNodeWithColor:[UIColor colorWithHue:(index % 16) / 16.0 saturation:1 brightness:1 alpha:1] size:CGSizeMake(12, 12)];
+        }
+        node.position = CGPointMake((index * 37) % 320, (index * 53) % 480);
+        node.zPosition = index % 7;
+        [scene addChild:node];
+        [scene.sprites addObject:node];
         CGFloat angle = index * 0.618;
         [scene.velocities addObject:[NSValue valueWithCGPoint:CGPointMake(cos(angle) * 2.5, sin(angle) * 2.5)]];
     }
@@ -105,7 +117,7 @@ static SKTexture *RevenantSpriteBenchTexture(void)
     double memoryBefore = RevenantSpriteBenchResidentMegabytes();
     double cpuStart = RevenantSpriteBenchCPUSeconds();
     CFTimeInterval wallStart = CACurrentMediaTime();
-    NSString *label = [NSString stringWithFormat:@"%lu sprites", (unsigned long)count];
+    NSString *label = [NSString stringWithFormat:@"%@ %lu", labels ? @"labels" : @"sprites", (unsigned long)count];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(RevenantSpriteBenchSeconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [self report:scene label:label memoryBefore:memoryBefore cpuStart:cpuStart wallStart:wallStart];
     });
@@ -116,14 +128,21 @@ static SKTexture *RevenantSpriteBenchTexture(void)
     CFTimeInterval wall = CACurrentMediaTime() - wallStart;
     double cpu = RevenantSpriteBenchCPUSeconds() - cpuStart;
     NSUInteger frames = scene.frames ?: 1;
-    printf("SPRITE_BENCH %s: frames %lu, fps %.1f, cpu ms per frame %.2f, resident MB before %.1f after %.1f\n",
-           label.UTF8String, (unsigned long)frames, frames / wall, cpu * 1000 / frames, memoryBefore, RevenantSpriteBenchResidentMegabytes());
+    NSString *line = [NSString stringWithFormat:@"SPRITE_BENCH %@: frames %lu, fps %.1f, cpu ms per frame %.2f, resident MB before %.1f after %.1f",
+                      label, (unsigned long)frames, frames / wall, cpu * 1000 / frames, memoryBefore, RevenantSpriteBenchResidentMegabytes()];
+    NSLog(@"%@", line);
+    NSString *path = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"results.txt"];
+    NSString *existing = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
+    NSError *error = nil;
+    if (![[(existing ?: @"") stringByAppendingFormat:@"%@\n", line] writeToFile:path atomically:NO encoding:NSUTF8StringEncoding error:&error]) {
+        NSLog(@"SPRITE_BENCH could not write %@: %@", path, error);
+    }
     [self.view presentScene:nil];
     self.index++;
-    if (self.index < sizeof(RevenantSpriteBenchCounts) / sizeof(RevenantSpriteBenchCounts[0])) {
-        [self runCount:RevenantSpriteBenchCounts[self.index]];
+    if (self.index < 2 * sizeof(RevenantSpriteBenchCounts) / sizeof(RevenantSpriteBenchCounts[0])) {
+        [self runIndex:self.index];
     } else {
-        printf("SPRITE_BENCH done\n");
+        NSLog(@"SPRITE_BENCH done");
     }
 }
 
@@ -135,7 +154,7 @@ static SKTexture *RevenantSpriteBenchTexture(void)
     controller.view = self.view;
     self.window.rootViewController = controller;
     [self.window makeKeyAndVisible];
-    [self runCount:RevenantSpriteBenchCounts[0]];
+    [self runIndex:0];
     return YES;
 }
 

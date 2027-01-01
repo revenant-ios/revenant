@@ -21,6 +21,7 @@ typedef struct {
     __unsafe_unretained SKTexture *texture;
     CGImageRef image;
     SKBlendMode blendMode;
+    NSUInteger tile;
     NSUInteger first;
     NSUInteger count;
 } RevenantSKRun;
@@ -31,6 +32,7 @@ typedef struct {
     __unsafe_unretained SKTexture *texture;
     CGImageRef image;
     SKBlendMode blendMode;
+    NSUInteger tile;
     RevenantSKVertex vertices[6];
 } RevenantSKQuad;
 
@@ -42,13 +44,18 @@ typedef struct {
     RevenantSKQuad *quads;
     NSUInteger quadCount;
     NSUInteger quadCapacity;
-    NSUInteger *order;
-    NSUInteger orderCapacity;
+    RevenantSKQuad **sorted;
+    NSUInteger sortedCapacity;
     NSUInteger runCapacity;
     NSUInteger vertexCapacity;
     NSUInteger sequence;
+    NSUInteger maximumTexture;
 } RevenantSKDrawList;
 
+typedef struct {
+    size_t coreX0, coreX1, coreY0, coreY1;
+    size_t extentX0, extentX1, extentY0, extentY1;
+} RevenantSKTile;
 
 @interface RevenantSKRasterCache : NSObject
 @property (nonatomic, strong) SKTexture *texture;
@@ -67,14 +74,20 @@ typedef struct {
 @property (nonatomic) CGLineCap lineCap;
 @property (nonatomic) CGLineJoin lineJoin;
 @property (nonatomic) CGFloat miterLimit;
+@property (nonatomic) CGFloat scaleX;
+@property (nonatomic) CGFloat scaleY;
 - (void)setPathReference:(CGPathRef)path;
 - (void)setImageReference:(CGImageRef)image;
 @end
 
-RevenantSKRasterCache *RevenantSKRasterFor(SKNode *node);
+RevenantSKRasterCache *RevenantSKRasterFor(SKNode *node, CGFloat pixelsPerPointX, CGFloat pixelsPerPointY);
+CGImageRef RevenantSKTextureImage(SKTexture *texture);
+
+NSUInteger RevenantSKTileCount(size_t width, size_t height, NSUInteger maximum);
+RevenantSKTile RevenantSKTileFor(size_t width, size_t height, NSUInteger maximum, NSUInteger index);
 
 CGAffineTransform RevenantSKSceneTransform(SKScene *scene, CGSize viewSize);
-void RevenantSKDrawListBuild(RevenantSKDrawList *list, SKScene *scene, CGSize viewSize);
+void RevenantSKDrawListBuild(RevenantSKDrawList *list, SKScene *scene, CGSize viewSize, NSUInteger maximumTexture);
 void RevenantSKDrawListFree(RevenantSKDrawList *list);
 
 #endif

@@ -6,7 +6,10 @@
 #import <SpriteKit/SpriteKit.h>
 #import "RevenantSKDraw.h"
 
+@class EAGLContext;
+
 @interface RevenantSKGLRenderer : NSObject
+- (instancetype)initWithContext:(EAGLContext *)context;
 - (BOOL)drawScene:(SKScene *)scene viewSize:(CGSize)viewSize;
 @end
 

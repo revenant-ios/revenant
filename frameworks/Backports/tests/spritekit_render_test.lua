@@ -39,6 +39,10 @@ function main()
     local reported = {}
     local failures = {}
     for _, line in ipairs(lines_of(output)) do
+        local upload, oversize = string.match(line, "^UPLOAD (.-) runs %d+ oversize (%d+)$")
+        if upload ~= nil and tonumber(oversize) > 0 then
+            table.insert(failures, string.format("%s: %s texture runs are over the GL limit", upload, oversize))
+        end
         local label, maximum, mean = string.match(line, "^RENDER (.-) max (%d+) mean ([%d.]+) ")
         if label ~= nil then
             maximum, mean = tonumber(maximum), tonumber(mean)
