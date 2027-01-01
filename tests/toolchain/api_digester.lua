@@ -1,16 +1,9 @@
 local DEFAULT_TARGET = "arm64-apple-ios26.2"
 
+local programs = import("host_programs", {rootdir = path.join(os.projectdir(), "tests", "toolchain"), anonymous = true})
+
 local function run(program, args)
-    local output, failure
-    try { function ()
-        output = os.iorunv(program, args)
-    end, catch { function (errors)
-        failure = tostring(errors)
-    end } }
-    if failure then
-        return false, failure
-    end
-    return true, output
+    return programs.attempt(program, args)
 end
 
 local function xcrun(tool, args)

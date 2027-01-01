@@ -285,7 +285,11 @@ extension Schema {
         public var isTransient: Bool { false }
         public var isUnique: Bool { options.contains(.unique) }
 
-        public var isToOneRelationship: Bool { maximumModelCount == 1 }
+        public var isOptional: Bool { valueType is any OptionalValue.Type }
+
+        public var isToOneRelationship: Bool {
+            maximumModelCount == 1 || unwrapped(valueType) is any PersistentModel.Type
+        }
 
         public init(_ options: Option..., deleteRule: DeleteRule = .nullify, minimumModelCount: Int? = 0,
                     maximumModelCount: Int? = 0, originalName: String? = nil, inverse: AnyKeyPath? = nil,
@@ -381,8 +385,10 @@ extension Schema {
             case rtree([PartialKeyPath<P>])
 
             var propertyNames: [String] {
+                let table = PropertyTable.of(P.self)
                 switch self {
-                case .binary(let paths), .rtree(let paths): return paths.map { "\($0)" }
+                case .binary(let paths): return ["binary"] + paths.map { table.persistedName(of: $0) }
+                case .rtree(let paths): return ["rtree"] + paths.map { table.persistedName(of: $0) }
                 }
             }
         }
@@ -410,12 +416,12 @@ extension Schema {
 
         public required init(from decoder: any Decoder) throws {
             self.indices = []
-            _ = try decoder.container(keyedBy: CodingKeys.self).decode([String].self, forKey: .indices)
+            _ = try decoder.container(keyedBy: CodingKeys.self).decode([[String]].self, forKey: .indices)
         }
 
         public func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(indices.flatMap { $0.propertyNames }, forKey: .indices)
+            try container.encode(indices.map { $0.propertyNames }, forKey: .indices)
         }
 
         public static func == (lhs: Index<T>, rhs: Index<T>) -> Bool {
@@ -442,6 +448,11 @@ extension Schema {
 
         public let constraints: [[PartialKeyPath<T>]]
 
+        var propertyNames: [[String]] {
+            let table = PropertyTable.of(T.self)
+            return constraints.map { $0.map { table.persistedName(of: $0) } }
+        }
+
         public var name: String = ""
         public var originalName: String = ""
         public var valueType: any Any.Type = Any.self
@@ -458,15 +469,15 @@ extension Schema {
 
         public func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(constraints.map { $0.map { "\($0)" } }, forKey: .constraints)
+            try container.encode(propertyNames, forKey: .constraints)
         }
 
         public static func == (lhs: Unique<T>, rhs: Unique<T>) -> Bool {
-            lhs.constraints.map { $0.map { "\($0)" } } == rhs.constraints.map { $0.map { "\($0)" } }
+            lhs.propertyNames == rhs.propertyNames
         }
 
         public func hash(into hasher: inout Hasher) {
-            for names in constraints.map({ $0.map { "\($0)" } }) { hasher.combine(names) }
+            for names in propertyNames { hasher.combine(names) }
         }
 
         public var hashValue: Int {
@@ -476,8 +487,44 @@ extension Schema {
         }
 
         public var debugDescription: String {
-            "Unique(\(constraints.map { $0.map { "\($0)" }.joined(separator: "+") }.joined(separator: "|")))"
+            "Unique(\(propertyNames.map { $0.joined(separator: "+") }.joined(separator: "|")))"
         }
+    }
+}
+
+extension PropertyTable.Property {
+    func schemaProperty(_ entry: Schema.PropertyMetadata) -> any SchemaProperty {
+        SchemaTypeNames.register(valueType)
+        switch role {
+        case .attribute(let stored):
+            let attribute = entry.metadata as? Schema.Attribute ?? made(stored, entry.defaultValue)
+            attribute.name = name
+            if attribute.originalName.isEmpty { attribute.originalName = name }
+            attribute.valueType = valueType
+            attribute.defaultValue = entry.defaultValue
+            attribute.isOptional = isOptional
+            return attribute
+        case .one(let type), .many(let type):
+            let relationship = entry.metadata as? Schema.Relationship ?? Schema.Relationship()
+            relationship.name = name
+            if relationship.originalName.isEmpty { relationship.originalName = name }
+            relationship.keypath = keypath
+            relationship.valueType = valueType
+            relationship.destination = PropertyTable.of(type).entityName
+            if case .one = role {
+                relationship.minimumModelCount = nil
+                relationship.maximumModelCount = nil
+            }
+            return relationship
+        }
+    }
+
+    private func made(_ stored: StoredAttribute, _ defaultValue: Any?) -> Schema.Attribute {
+        let isCollection = unwrapped(valueType) is any Collection.Type
+        guard case .coded = stored, !isCollection else {
+            return Schema.Attribute(name: name, valueType: valueType, defaultValue: defaultValue)
+        }
+        return Schema.CompositeAttribute(name: name, valueType: valueType, defaultValue: defaultValue)
     }
 }
 
@@ -486,22 +533,22 @@ extension Schema.Index: IndexNaming {
 }
 
 extension Schema.Unique: UniqueNaming {
-    var uniquePropertyNames: [[String]] { constraints.map { $0.map { "\($0)" } } }
+    var uniquePropertyNames: [[String]] { propertyNames }
 }
 
 struct IndexNames: SchemaProperty, IndexNaming {
     var name: String
     var originalName: String = ""
     var valueType: any Any.Type
-    let indices: [String]
+    let indices: [[String]]
 
-    var indexPropertyNames: [[String]] { [indices] }
+    var indexPropertyNames: [[String]] { indices }
 
     private enum CodingKeys: String, CodingKey { case name, indices }
 
     var isUnique: Bool { false }
 
-    init(name: String, valueType: any Any.Type, indices: [String]) {
+    init(name: String, valueType: any Any.Type, indices: [[String]]) {
         self.name = name
         self.valueType = valueType
         self.indices = indices
@@ -525,8 +572,8 @@ struct IndexNames: SchemaProperty, IndexNaming {
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.name = try container.decode(String.self, forKey: .name)
-        self.indices = try container.decode([String].self, forKey: .indices)
-        self.valueType = String.self
+        self.indices = try container.decode([[String]].self, forKey: .indices)
+        self.valueType = [[String]].self
     }
 
     func encode(to encoder: any Encoder) throws {

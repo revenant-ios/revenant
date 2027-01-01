@@ -41,8 +41,11 @@ public class DefaultSerialModelExecutor: @unchecked Sendable, SerialModelExecuto
     public func enqueue(_ job: consuming ExecutorJob) {
         let unowned = UnownedJob(job)
         let serial = self.asUnownedSerialExecutor()
-        let context = modelContext.context
-        context.perform { unowned.runSynchronously(on: serial) }
+        let modelContext = modelContext
+        modelContext.context.perform {
+            unowned.runSynchronously(on: serial)
+            modelContext.autosave()
+        }
     }
 
     @objc deinit {}

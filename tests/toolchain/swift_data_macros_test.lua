@@ -1,3 +1,5 @@
+local programs = import("host_programs", {rootdir = path.join(os.projectdir(), "tests", "toolchain"), anonymous = true})
+
 local UNSUPPORTED = {
     {file = "model_struct.swift", names = "@Model can only be applied to a class"},
     {file = "let_property.swift", names = "a let property is not supported by @Model"},
@@ -6,50 +8,15 @@ local UNSUPPORTED = {
     {file = "model_actor_class.swift", names = "@ModelActor can only be applied to an actor"},
 }
 
-local function swiftc(args)
-    return try { function ()
-        return true, os.iorunv("xcrun", table.join({"swiftc"}, args))
-    end, catch { function (errors)
-        return false, tostring(errors)
-    end } }
-end
-
-local function same_program(scratch, plugin, samples, found)
-    local ours = path.join(scratch, "ours")
-    local apple = path.join(scratch, "apple")
-    local sources = {path.join(samples, "Model.swift"), path.join(samples, "main.swift")}
-    local built, errors = swiftc(table.join({"-o", ours, "-load-plugin-executable", plugin .. "#SwiftDataMacros"}, sources))
+local function port_module(root, scratch, macros, found)
+    local built, errors = programs.swiftc(table.join({"-swift-version", "5", "-emit-library", "-static", "-parse-as-library",
+        "-module-name", "SwiftData", "-o", path.join(scratch, "libSwiftData.a"),
+        "-emit-module-path", path.join(scratch, "SwiftData.swiftmodule")}, macros,
+        os.files(path.join(root, "frameworks", "Backports", "src", "SwiftData", "*.swift"))))
     if not built then
-        table.insert(found, "the sample does not compile with swift-data-macros: " .. errors)
-        return
+        table.insert(found, "the SwiftData module does not compile for the Mac: " .. errors)
     end
-    built, errors = swiftc(table.join({"-o", apple}, sources))
-    if not built then
-        table.insert(found, "the sample does not compile with Apple's SwiftData: " .. errors)
-        return
-    end
-    local ran_ours, out_ours = try { function () return true, os.iorunv(ours) end, catch { function (e) return false, tostring(e) end } }
-    local ran_apple, out_apple = try { function () return true, os.iorunv(apple) end, catch { function (e) return false, tostring(e) end } }
-    if not ran_ours or not ran_apple then
-        table.insert(found, "the sample does not run: ours " .. tostring(out_ours) .. ", Apple " .. tostring(out_apple))
-        return
-    end
-    if out_ours ~= out_apple then
-        table.insert(found, "the sample prints a different result with swift-data-macros than with Apple's SwiftData:\n"
-            .. "ours:\n" .. out_ours .. "Apple:\n" .. out_apple)
-    end
-end
-
-local function unsupported(plugin, samples, found)
-    for _, form in ipairs(UNSUPPORTED) do
-        local refused, errors = swiftc({"-typecheck", "-load-plugin-executable", plugin .. "#SwiftDataMacros",
-                                        path.join(samples, "unsupported", form.file)})
-        if refused then
-            table.insert(found, form.file .. " compiles with swift-data-macros, and it is a form the plugin does not support")
-        elseif not errors:find(form.names, 1, true) then
-            table.insert(found, form.file .. " is refused without naming the form (" .. form.names .. "): " .. errors)
-        end
-    end
+    return built
 end
 
 function failures(opt)
@@ -68,8 +35,15 @@ function failures(opt)
     if not os.isfile(plugin) then
         return {"swift-data-macros installs no host plugin at " .. plugin}
     end
-    same_program(scratch, plugin, samples, found)
-    unsupported(plugin, samples, found)
+    local macros = {"-load-plugin-executable", plugin .. "#SwiftDataMacros"}
+    local compared = {{name = "swift-data-macros", flags = macros}}
+    if port_module(root, scratch, macros, found) then
+        table.insert(compared, {name = "the port's SwiftData module",
+                                flags = table.join({"-I", scratch, "-L", scratch, "-lSwiftData"}, macros)})
+    end
+    programs.same_output({framework = "SwiftData", scratch = scratch, sources = os.files(path.join(samples, "*.swift")),
+                          programs = compared}, found)
+    programs.refused("swift-data-macros", macros, samples, UNSUPPORTED, found)
     os.rm(scratch)
     return found
 end

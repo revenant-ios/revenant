@@ -8,14 +8,30 @@ public final class ModelContainer: Equatable, @unchecked Sendable {
 
     public let store: DefaultStore
 
-    var models: [ObjectIdentifier: any PersistentModel] = [:]
-
-    private var contexts: [ModelContext] = []
+    private let lock = NSLock()
+    private var main: ModelContext?
 
     @MainActor public var mainContext: ModelContext {
-        if let made = contexts.first { return made }
-        let made = ModelContext(self)
+        lock.lock()
+        defer { lock.unlock() }
+        if let main { return main }
+        let made = ModelContext(self, onMainQueue: true)
+        main = made
         return made
+    }
+
+    var allowsSave: Bool { configurations.allSatisfy { $0.allowsSave } }
+
+    func merge(_ saved: ModelContext, inserted: Set<NSManagedObject>, updated: Set<NSManagedObject>,
+               deleted: Set<NSManagedObject>) {
+        lock.lock()
+        let main = main
+        lock.unlock()
+        guard let main, main !== saved else { return }
+        let changes = Notification(name: .NSManagedObjectContextDidSave, object: saved.context,
+                                   userInfo: [NSInsertedObjectsKey: inserted, NSUpdatedObjectsKey: updated,
+                                              NSDeletedObjectsKey: deleted])
+        main.context.perform { main.context.mergeChanges(fromContextDidSave: changes) }
     }
 
     public convenience init(for givenSchema: Schema, migrationPlan: (any SchemaMigrationPlan.Type)? = nil,
@@ -32,15 +48,19 @@ public final class ModelContainer: Equatable, @unchecked Sendable {
                 configurations: [ModelConfiguration]) throws {
         let configs = configurations.isEmpty ? [ModelConfiguration(schema: givenSchema)] : configurations
         var seen = Set<String>()
-        for configuration in configs where !seen.insert(configuration.url.path).inserted {
-            throw SwiftDataError.duplicateConfiguration
+        for configuration in configs where !configuration.isStoredInMemoryOnly {
+            guard seen.insert(configuration.url.path).inserted else { throw SwiftDataError.duplicateConfiguration }
         }
-        for configuration in configs { try configuration.validate() }
-        let schema = configs.compactMap { $0.schema }.first ?? givenSchema
-        self.schema = schema
+        for configuration in configs {
+            try configuration.validate()
+            for entity in configuration.schema?.entities ?? [] where givenSchema.entitiesByName[entity.name] == nil {
+                throw SwiftDataError.configurationSchemaNotFoundInContainerSchema
+            }
+        }
+        self.schema = givenSchema
         self.migrationPlan = migrationPlan
         self.configurations = Set(configs)
-        self.store = try DefaultStore(configs[0], migrationPlan: migrationPlan, schema: schema)
+        self.store = try DefaultStore(configs, migrationPlan: migrationPlan, schema: givenSchema)
     }
 
     public convenience init(for forTypes: any PersistentModel.Type..., configurations: any DataStoreConfiguration...) throws {
@@ -48,8 +68,9 @@ public final class ModelContainer: Equatable, @unchecked Sendable {
     }
 
     public convenience init(for givenSchema: Schema, configurations: [any DataStoreConfiguration]) throws {
-        try self.init(for: givenSchema, migrationPlan: nil,
-                      configurations: configurations.compactMap { $0 as? ModelConfiguration })
+        let known = configurations.compactMap { $0 as? ModelConfiguration }
+        guard known.count == configurations.count else { throw DataStoreError.unsupportedFeature }
+        try self.init(for: givenSchema, migrationPlan: nil, configurations: known)
     }
 
     internal init(_ store: DefaultStore, schema: Schema) {
@@ -59,14 +80,14 @@ public final class ModelContainer: Equatable, @unchecked Sendable {
         self.store = store
     }
 
-    func register(_ context: ModelContext) {
-        if !contexts.contains(where: { $0 === context }) { contexts.append(context) }
-    }
-
     public static func == (lhs: ModelContainer, rhs: ModelContainer) -> Bool { lhs === rhs }
 
     public func deleteAllData() {
-        try? erase()
+        do {
+            try erase()
+        } catch {
+            NSLog("%@", "SwiftData: the data of a container was not deleted: \(error)")
+        }
     }
 
     public func erase() throws {
