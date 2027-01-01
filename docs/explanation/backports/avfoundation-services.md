@@ -171,9 +171,16 @@ the unprocessed picture. The backport runs the application's compositor during p
 [reference page](../../reference/backports/AVFoundation/AVPlayerItemCustomCompositor.md); this section gives the reasons.
 
 The system plays an identity composition the system understands, so the audio, the timing, the seeks, the rate and the pause stay
-the system's. The frames come from a private `AVPlayerItemVideoOutput`. The compositor runs on the frame of an item time when that
-time moves, the result is the frame that the application's own `AVPlayerItemVideoOutput` returns for that time, and an overlay of
-each `AVPlayerLayer` that shows the item displays it. The overlay is a sublayer, so the layer's transform, opacity and bounds apply to
+the system's. The frames come from a private `AVPlayerItemVideoOutput`. The compositor runs on a serial render queue, with at most two
+requests in flight, one frame step ahead of the item's time; a request never blocks the main thread, and a result that arrives after
+a seek is dropped. The result is the frame that the application's own `AVPlayerItemVideoOutput` returns for that time, and an overlay
+of each `AVPlayerLayer` that shows the item displays it, refreshed by a display link in the common run-loop modes, so the frames keep
+coming while the user scrolls.
+
+The reason for the asynchronous design is the measurement of the synchronous version: a compositor that finishes on the main queue
+deadlocked the application, a compositor that read the item from its own queue deadlocked on the engine's lock, and a cancel could not
+reach a request that was running. On macOS, `copyPixelBufferForItemTime:` returns nil until the first frame is ready and then the
+latest ready frame, and the backport does the same. The overlay is a sublayer, so the layer's transform, opacity and bounds apply to
 it, and its gravity follows the layer's `videoGravity`.
 
 Measured on macOS and on the iPhone 4S, the same compositor program gives the same results for a paused frame, for requests during
@@ -183,12 +190,13 @@ composed frame is the inverse of the plain frame at the same time, byte for byte
 Several video tracks: the system supplies one frame at a time. On the iPhone 4S, a composition of two video tracks, one red and one
 blue, showed the two tracks composed into one frame (blue over red in the overlapping area, measured on the phone and on macOS).
 Each track's own frame came only from a composition that named that track alone. So a compositor that needs two sources at once
-cannot be given them on iOS 6: the item fails with an error (status failed, with the reason) and its layers are hidden, and it does
-not play the picture unprocessed.
+cannot be given them on iOS 6: the item fails with an error (status failed, with the reason) and its layers are covered by a black overlay, so it does
+not show the picture unprocessed; the layers' `hidden` values are left to the application.
 
-Cost, measured on the iPhone 4S with the lock, for a 30 fps clip: the compositor path holds 29.6 to 29.9 frames a second at 640x360
-and 1280x720. CPU rises from 11 % (no compositor) to 33 % at 640x360 and to 57 % at 1280x720, for a copy and for a per-pixel
-inversion alike, and the resident memory rises by 2 to 11 MB. Figures and the probe are in the reference page.
+Cost, measured on the iPhone 4S with the lock, for a 30 fps clip: the compositor path holds 29.5 to 30.0 frames a second at 640x360
+and at 1280x720 for a copy, for a 4:2:0 copy and for a 4:2:0 per-pixel inversion. CPU rises from 11 % (no compositor) to 24 to 28 % at
+640x360 and to 34 to 57 % at 1280x720. The 32BGRA per-pixel inversion at 1280x720 does not hold the rate: 7.8 frames a second at 105 %
+CPU, where the synchronous version held 29.6 at 57 %. Its cause is not isolated; the figures and the probe are in the reference page.
 
-Not done: a compositor on a player item that a composition of two sources needs, the compositor's own threads (it runs on the
-thread that asks for the frame), and the emulator's video playback, which the emulator cannot decode.
+Not done: a compositor on a player item that a composition of two sources needs, and the emulator's video playback, which the emulator
+cannot decode.
