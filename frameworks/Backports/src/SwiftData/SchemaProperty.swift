@@ -199,6 +199,10 @@ extension Schema {
     public final class CompositeAttribute: Attribute {
         public final var properties: [Attribute]
 
+        public static func == (lhs: CompositeAttribute, rhs: CompositeAttribute) -> Bool {
+            lhs.properties == rhs.properties && (lhs as Attribute) == (rhs as Attribute)
+        }
+
         public override init(name: String, originalName: String? = nil, options: [Option] = [],
                              valueType: any Any.Type, defaultValue: Any? = nil, hashModifier: String? = nil) {
             self.properties = []
@@ -393,7 +397,19 @@ extension Schema {
             }
         }
 
-        public enum CodingKeys: String, CodingKey { case indices }
+        public enum CodingKeys: String, CodingKey {
+            case indices
+
+            public static func == (a: CodingKeys, b: CodingKeys) -> Bool { a.rawValue == b.rawValue }
+
+            public func hash(into hasher: inout Hasher) { hasher.combine(rawValue) }
+
+            public var hashValue: Int {
+                var hasher = Hasher()
+                hash(into: &hasher)
+                return hasher.finalize()
+            }
+        }
 
         public let indices: [Types<T>]
 
@@ -444,7 +460,19 @@ extension Schema {
     }
 
     public final class Unique<T>: SchemaProperty, CustomDebugStringConvertible where T: PersistentModel {
-        public enum CodingKeys: String, CodingKey { case constraints }
+        public enum CodingKeys: String, CodingKey {
+            case constraints
+
+            public static func == (a: CodingKeys, b: CodingKeys) -> Bool { a.rawValue == b.rawValue }
+
+            public func hash(into hasher: inout Hasher) { hasher.combine(rawValue) }
+
+            public var hashValue: Int {
+                var hasher = Hasher()
+                hash(into: &hasher)
+                return hasher.finalize()
+            }
+        }
 
         public let constraints: [[PartialKeyPath<T>]]
 
@@ -668,6 +696,8 @@ struct PropertyValue: Codable {
 }
 
 extension Schema.Attribute: @unchecked Sendable {}
+extension Schema.CompositeAttribute: @unchecked Sendable {}
+extension Schema.Attribute.Option: Sendable {}
 extension Schema.Relationship: @unchecked Sendable {}
 extension Schema.Index: @unchecked Sendable {}
 extension Schema.Unique: @unchecked Sendable {}

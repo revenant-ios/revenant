@@ -25,8 +25,13 @@ public protocol DataStore: AnyObject {
     where T: PersistentModel
     func save(_ request: DataStoreSaveChangesRequest<Self.Snapshot>) throws
         -> DataStoreSaveChangesResult<Self.Snapshot>
+    func fetchCount<T>(_ request: DataStoreFetchRequest<T>) throws -> Int where T: PersistentModel
+    func fetchIdentifiers<T>(_ request: DataStoreFetchRequest<T>) throws -> [PersistentIdentifier]
+    where T: PersistentModel
     func initializeState(for editingState: EditingState)
     func invalidateState(for editingState: EditingState)
+    func cachedSnapshots(for persistentIdentifiers: [PersistentIdentifier],
+                         editingState: EditingState) throws -> [PersistentIdentifier: Self.Snapshot]
 }
 
 extension DataStore {
@@ -57,8 +62,7 @@ public protocol DataStoreBatching: DataStore {
 
 public protocol DataStoreSnapshot: Decodable, Encodable, Sendable {
     var persistentIdentifier: PersistentIdentifier { get }
-    init<Model>(from backingData: any BackingData<Model>,
-                relatedBackingDatas: inout [PersistentIdentifier: any BackingData<Model>]) where Model: PersistentModel
+    init(from backingData: any BackingData, relatedBackingDatas: inout [PersistentIdentifier: any BackingData])
     func copy(persistentIdentifier: PersistentIdentifier,
               remappedIdentifiers: [PersistentIdentifier: PersistentIdentifier]?) -> Self
 }
@@ -195,9 +199,7 @@ public struct DefaultSnapshot: DataStoreSnapshot {
         self.values = values
     }
 
-    public init<Model>(from backingData: any BackingData<Model>,
-                       relatedBackingDatas: inout [PersistentIdentifier: any BackingData<Model>])
-    where Model: PersistentModel {
+    public init(from backingData: any BackingData, relatedBackingDatas: inout [PersistentIdentifier: any BackingData]) {
         guard let storage = (backingData as? any StorageHolding)?.storage else {
             preconditionFailure("\(type(of: backingData)) is backing data that SwiftData did not make")
         }

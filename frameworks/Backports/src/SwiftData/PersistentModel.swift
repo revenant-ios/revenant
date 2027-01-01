@@ -6,6 +6,7 @@ public protocol PersistentModel: AnyObject, Observable, Hashable, Identifiable, 
     init(backingData: any BackingData<Self>)
     var persistentBackingData: any BackingData<Self> { get set }
     static var schemaMetadata: [Schema.PropertyMetadata] { get }
+    associatedtype Root: PersistentModel = Self
 }
 
 extension PersistentModel {
@@ -130,11 +131,25 @@ public protocol BackingData<Model> {
         where Value: Encodable, Value: RelationshipCollection, OtherModel == Value.PersistentElement
     func setTransformableValue<Value>(forKey: KeyPath<Model, Value>, to newValue: Value)
 
-    func _generateCurrentClassBackingData<CurrentClass>() -> any BackingData<CurrentClass> where CurrentClass: PersistentModel
-    func _superClassBackingData<SuperClass>(of givenType: any PersistentModel.Type) -> any BackingData<SuperClass> where SuperClass: PersistentModel
 }
 
 extension BackingData {
+    public func _generateCurrentClassBackingData<CurrentClass>() -> any BackingData<CurrentClass>
+    where CurrentClass: PersistentModel {
+        guard let storage = (self as? any StorageHolding)?.storage else {
+            preconditionFailure("\(type(of: self)) is backing data that SwiftData did not make")
+        }
+        return CoreDataBacking<CurrentClass>(storage)
+    }
+
+    public func _superClassBackingData<SuperClass>(of givenType: any PersistentModel.Type) -> any BackingData<SuperClass>
+    where SuperClass: PersistentModel {
+        guard let storage = (self as? any StorageHolding)?.storage else {
+            preconditionFailure("\(type(of: self)) is backing data that SwiftData did not make")
+        }
+        return CoreDataBacking<SuperClass>(storage)
+    }
+
     public var entityName: String { Schema.entityName(for: Model.self) }
 
     public var modelContext: ModelContext? { (self as? any StorageHolding)?.storage.context }

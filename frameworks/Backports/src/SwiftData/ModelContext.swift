@@ -377,13 +377,19 @@ public final class ModelContext: Equatable, SendableMetatype {
         }
     }
 
-    public func fetchHistory(_ descriptor: HistoryDescriptor<DefaultHistoryTransaction>) throws
-    -> [DefaultHistoryTransaction] {
-        try container.store.fetchHistory(descriptor)
+    public func fetchHistory<T>(_ descriptor: HistoryDescriptor<T>) throws -> [T] where T: HistoryTransaction {
+        guard let typed = descriptor as? HistoryDescriptor<DefaultHistoryTransaction>,
+              let found = try container.store.fetchHistory(typed) as? [T] else {
+            throw DataStoreError.unsupportedFeature
+        }
+        return found
     }
 
-    public func deleteHistory(_ descriptor: HistoryDescriptor<DefaultHistoryTransaction>) throws {
-        try container.store.deleteHistory(descriptor)
+    public func deleteHistory<T>(_ descriptor: HistoryDescriptor<T>) throws where T: HistoryTransaction {
+        guard let typed = descriptor as? HistoryDescriptor<DefaultHistoryTransaction> else {
+            throw DataStoreError.unsupportedFeature
+        }
+        try container.store.deleteHistory(typed)
     }
 
     private func objectID(_ identifier: PersistentIdentifier) -> NSManagedObjectID? {
@@ -403,3 +409,5 @@ public final class ModelContext: Equatable, SendableMetatype {
 
     public static func == (lhs: ModelContext, rhs: ModelContext) -> Bool { lhs === rhs }
 }
+
+extension ModelContext: @unchecked Sendable {}

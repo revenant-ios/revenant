@@ -69,6 +69,32 @@ The unsupported forms in `frameworks/Backports/tests/SwiftDataMacros/unsupported
 Not provided: a `DataStore` of the program's own (the container throws `DataStoreError.unsupportedFeature`), and the history of transactions,
 which Core Data of iOS 6 does not record.
 
+## Interface against Apple's
+
+`tests/toolchain/swiftdata_test.lua` runs three checks. The digester compares the module with the iOS 26.2 SwiftData of Apple's SDK and
+finds no difference, so `frameworks/Backports/tests/SwiftData/api-gaps.txt` is empty. The client in
+`frameworks/Backports/tests/SwiftData/Client` typechecks for iOS against this module and against Apple's. On the Mac the client prints the
+same lines with this module, built from the sources with the plugin, and with Apple's SwiftData.
+
+What the interface check changed, and what it keeps as Apple has it:
+
+- `Schema.Entity` keeps its attribute and relationship sets, their by-name dictionaries, `indices` and `uniquenessConstraints` as values
+  of its own, settable as Apple's are. Setting `storedProperties` refreshes `storedPropertiesByName`, and setting `inheritedProperties`
+  refreshes `inheritedPropertiesByName`; the other values are made with the entity and then set by the program. The storage is unchanged.
+- `DataStore` declares `fetchCount`, `fetchIdentifiers`, `initializeState(for:)`, `invalidateState(for:)` and `cachedSnapshots(for:editingState:)`
+  as requirements, as Apple does. `DefaultStore` keeps a snapshot cache per editing state: `initializeState(for:)` opens it,
+  `invalidateState(for:)` closes it, fetches and saves fill it, and `cachedSnapshots(for:editingState:)` reads it.
+- `PersistentModel` has the associated type `Root`, which is the model itself for a model that has no superclass.
+- `ModelContext.fetchHistory(_:)` and `deleteHistory(_:)` take any `HistoryTransaction`. The store records `DefaultHistoryTransaction`
+  only, so a descriptor of another type throws `DataStoreError.unsupportedFeature`.
+- `DataStoreError` compares and hashes as Apple declares it, `DataStoreSnapshot` and `DefaultSnapshot` take a `BackingData` of any model,
+  and the types the port's values are made of conform to `Sendable` where Apple's do.
+
+Not verified: the armv7 typecheck. `revenant@swift-foundation` supplies `Predicate` and `SortDescriptor` to the armv7 build, and its package
+folder is empty in the store on this machine, so `FetchDescriptor.swift`, `DataStore.swift`, `History.swift` and `ModelContext.swift` fail
+with `cannot find type 'Predicate' in scope` when the module is typechecked for `armv7-apple-ios6.0`. The same errors come from the commit
+before this change.
+
 ## Verifying the module
 
 `frameworks/Backports/tests/emulate/swiftdata/swiftdata.lua` builds the same sample for armv7 over the port's `SwiftData`, runs it on iOS 6 in
