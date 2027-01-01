@@ -29,6 +29,18 @@ How a symbol that iOS 6 lacks resolves to a backports library, and how one `.deb
   `attach.c` puts itself in front of those: it adds the methods of that name and lets the lookup run again. A method the system
   has is found before anything is asked, as with a category added at once. `class_copyMethodList` shows a method only after its
   first use. Protocols, properties and the methods of a proxy are still added at start.
+- **A method the system lacks has no stub.** The skeleton emits no Objective-C method. A method that nothing writes is absent
+  from its class, as on iOS 6: `respondsToSelector:` answers NO, and a message raises `NSInvalidArgumentException` that names
+  the selector. A method that `src/` writes in a category answers YES, because the lookup behind `respondsToSelector:` asks the
+  resolver, which adds it (`frameworks/Backports/tests/runtime/cases/written_methods.m` checks both on iOS 6.1.3). A stub answered YES for a method
+  that only aborted, and a constructor that registered one with `class_addMethod` could take the place of a written method
+  (issue #443). `frameworks/Backports/tests/method_stubs_test.lua` fails on a built library that holds a method stub or the registration.
+  No phase registers a method: a registration after `attach` would cost a `class_respondsToSelector` per method at start, about
+  30 µs each (the figures below), for a method nothing writes.
+- **The order of the constructors is not the cause.** On the old build, in each of the 101 libraries that had both, the
+  setup constructor was an earlier initialiser than the stub registration, so the resolver was in place when the stubs
+  were registered. The written methods that `frameworks/Backports/tests/runtime/cases/written_methods.m` reads were not hidden by a stub on the old
+  build either. The stubs that answered were the ones for methods nothing wrote.
 - **Resolvers that do not call `super`.** `NSObject`'s resolver alone is not enough: a class with a resolver of its own that
   does not call `super` would never reach it. `attach.c` wraps the four such classes of iOS 6 (`CALayer`, `CAAnimation`,
   `CABehavior`, `NSManagedObject`), and in every image outside `/System` and `/usr/lib` that names a resolver, the classes that
@@ -91,6 +103,13 @@ made on the phone for every name the generated skeletons look up, 13911 globals 
 looked up through a plain handle and an `RTLD_FIRST` handle in one process, and both gave the same address for each of them.
 5434 names are on iOS 6.1.3, and none differs. The generator therefore needs no image change here; a name that differed would
 get the image that holds it on the release.
+
+The registration of the stubs was the largest single part of the start of `UIKitBackports`: on an iPhone 4S with iOS 6.1.3 it
+took about 207 ms of the 478 ms a `UIKitBackports`-only program needs, and about 37 ms in `FoundationBackports`, about 30 µs a
+stub (one `class_respondsToSelector` each). The method stubs are no longer generated, so that part is gone. The phase
+figures of `UIKitBackports` are about 54 ms for its `load` entries and about 14 ms for its `start` entries; the earlier
+figure of 92 ms for the start entries is not right. The before and after starts of the removal itself are not in
+this table yet: the phone was locked during the run that was to measure them.
 
 Where `define` (copying the system's globals) still goes, from timed probes after `RTLD_FIRST`:
 
