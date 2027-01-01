@@ -156,10 +156,13 @@ static void RevenantSKEmitSprite(RevenantSKDrawList *list, SKSpriteNode *sprite,
         return;
     }
     CGSize textureSize = texture != nil ? texture.size : CGSizeMake(width, height);
-    CGFloat cornerLeft = centre.origin.x * textureSize.width;
-    CGFloat cornerRight = (1 - centre.origin.x - centre.size.width) * textureSize.width;
-    CGFloat cornerBottom = centre.origin.y * textureSize.height;
-    CGFloat cornerTop = (1 - centre.origin.y - centre.size.height) * textureSize.height;
+    BOOL natural = sprite.xScale == 1 && sprite.yScale == 1;
+    CGFloat unitX = natural ? textureSize.width : width / scaleX;
+    CGFloat unitY = natural ? textureSize.height : height / scaleY;
+    CGFloat cornerLeft = centre.origin.x * unitX;
+    CGFloat cornerRight = (1 - centre.origin.x - centre.size.width) * unitX;
+    CGFloat cornerBottom = centre.origin.y * unitY;
+    CGFloat cornerTop = (1 - centre.origin.y - centre.size.height) * unitY;
     CGFloat px[4] = {x0, x0 + cornerLeft, x0 + width - cornerRight, x0 + width};
     CGFloat py[4] = {y0, y0 + cornerBottom, y0 + height - cornerTop, y0 + height};
     CGFloat fx[4] = {0, centre.origin.x, centre.origin.x + centre.size.width, 1};

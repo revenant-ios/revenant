@@ -392,10 +392,10 @@ A texture without an image (`textureWithData:`) is not drawn; it is skipped.
 
 ### Measured against SKRenderer
 
-`frameworks/Backports/tests/SpriteKit/render_main.m` renders 22 scenes with the Mac's `SKRenderer` into an RGBA texture and
+`frameworks/Backports/tests/SpriteKit/render_main.m` renders 30 scenes with the Mac's `SKRenderer` into an RGBA texture and
 with the backport's batches, rasterised on the CPU (`frameworks/Backports/tests/spritekit_render_test.lua`). The
 comparison is of the batch rules on the macOS node objects; the backport's own node classes are not in the host build.
-Each scene is compared pixel by pixel. Every scene agrees within 2 levels of 255, except the one known gap below.
+Each scene is compared pixel by pixel. Every scene agrees within 2 levels of 255.
 
 The rules, measured:
 
@@ -424,16 +424,20 @@ The rules, measured:
 | replace | `s` | `ONE, ZERO` |
 | multiplyAlpha | `s d + d (1 - a)` | `DST_COLOR, ONE_MINUS_SRC_ALPHA` |
 
-- `centerRect` (9-slice), at scale 1: the corners keep their texture size in points (a 0.25 inset of a 9-pixel image
-  gives 2.25 points on each side, one point per texel), and the middle stretches to fill the rest. Measured with a 9 by 9
-  ramp on a 100-point sprite: the one-point corner texels sit at x 50 and 51 on the left and 148 and 149 on the right, and
-  the stretched texels start at 52, as the model gives.
+- `centerRect` (9-slice). The corner size depends on the node's own scale, and the middle stretches to fill the rest.
+  - Both `xScale` and `yScale` exactly 1: each corner is the texture's size in points times the inset (a 0.25 inset of a
+    9-pixel image gives 2.25 points). Measured on a 9 by 9 ramp on a 100-point sprite: the one-point corner texels sit at
+    x 50 and 51 on the left and 148 and 149 on the right, and the stretched texels start at 52.
+  - Any other scale on either axis, and also a rotated sprite or a scaled parent: each corner is the inset times the
+    sprite's base size (its size divided by its own scale), in the parent's space. Measured at x scales 0.5, 1.5, 2, 3
+    and at y scales 0.5, 1.5, 2, with base sizes 20, 40 and 60, and with a rotation of 0.5 radians and a parent scale of
+    2: every one agrees within 2 levels. At scale 1.0001 the corners are already of this kind, so the switch is exact,
+    not a threshold on size.
+  - The inner boundary of a corner is the same in both cases: the middle stretches over the sprite minus the two corners.
 - Textured sprites are sampled with the texture's filter: nearest for `SKTextureFilteringNearest`, bilinear otherwise.
   The host rasteriser samples nearest where the texture asks for it; the GL layer uses the same filter.
 
-Known gap: a sprite with `xScale` other than 1 and a `centerRect` differs from the framework by up to 64 levels (the
-corner texels fall in other places). The corner rule above was measured at scale 1 only; the scaled case is not yet
-understood. Until it is, the batches do not match for scaled 9-slice sprites.
+No known gap remains among the 30 scenes of `spritekit_render`.
 
 ### Textures
 

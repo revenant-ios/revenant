@@ -360,6 +360,41 @@ int main(void)
             n.centerRect = CGRectMake(0.25, 0.25, 0.5, 0.5);
             [s addChild:n];
         });
+        CGFloat scales[][2] = {{0.5, 1}, {3, 1}, {1, 2}, {2, 0.5}, {0.75, 1.5}};
+        const char *scaleNames[] = {"xScale 0.5", "xScale 3", "yScale 2", "xScale 2 yScale 0.5", "xScale .75 yScale 1.5"};
+        for (int k = 0; k < 5; k++) {
+            char label[80];
+            snprintf(label, sizeof(label), "centerRect 9x9 ramp, %s", scaleNames[k]);
+            CGFloat sx = scales[k][0], sy = scales[k][1];
+            Run(label, square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+                SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:rampTexture size:CGSizeMake(40, 40)];
+                n.anchorPoint = CGPointMake(0, 0);
+                n.position = CGPointMake(10, 10);
+                n.xScale = sx;
+                n.yScale = sy;
+                n.centerRect = CGRectMake(0.25, 0.25, 0.5, 0.5);
+                [s addChild:n];
+            });
+        }
+        Run("centerRect 9x9 ramp, rotation 0.5", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:rampTexture size:CGSizeMake(40, 40)];
+            n.anchorPoint = CGPointMake(0, 0);
+            n.position = CGPointMake(30, 30);
+            n.zRotation = 0.5;
+            n.centerRect = CGRectMake(0.25, 0.25, 0.5, 0.5);
+            [s addChild:n];
+        });
+        Run("centerRect 9x9 ramp, parent scale 2", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKNode *parent = [SKNode node];
+            parent.xScale = 2;
+            parent.yScale = 2;
+            parent.position = CGPointMake(10, 10);
+            [s addChild:parent];
+            SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:rampTexture size:CGSizeMake(40, 40)];
+            n.anchorPoint = CGPointMake(0, 0);
+            n.centerRect = CGRectMake(0.25, 0.25, 0.5, 0.5);
+            [parent addChild:n];
+        });
         Run("centerRect 1/3 inset", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
             SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:plain size:CGSizeMake(60, 60)];
             n.anchorPoint = CGPointMake(0, 0);

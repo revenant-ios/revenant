@@ -5,9 +5,7 @@ local SPRITEKIT = path.join(BACKPORTS, "src", "SpriteKit")
 local MAIN = path.join(TESTS, "SpriteKit", "render_main.m")
 local BUILDER = path.join(SPRITEKIT, "SKRender8.m")
 
-local KNOWN_GAPS = {
-    ["centerRect 9x9 ramp, xScale 2"] = 64,
-}
+local KNOWN_GAPS = {}
 local TOLERANCE = 2
 
 local function clang()
@@ -49,5 +47,5 @@ function main()
     assert(#reported > 0, "the render comparison reported no scenes:\n" .. output)
     assert(#failures == 0, "the batches differ from the SpriteKit renderer:\n  " .. table.concat(failures, "\n  "))
     os.tryrm(work)
-    print(string.format("SPRITEKIT_RENDER_TEST passed (%d scenes agree with the SpriteKit renderer within %d levels; %d known gap)", #reported, TOLERANCE, 1))
+    print(string.format("SPRITEKIT_RENDER_TEST passed (%d scenes agree with the SpriteKit renderer within %d levels)", #reported, TOLERANCE))
 end
