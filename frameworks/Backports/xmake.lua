@@ -422,6 +422,7 @@ else
         avfoundation_content_information = "avfoundation_content_information_test.lua",
         avfoundation_legible_output = "avfoundation_legible_output_test.lua",
         avfoundation_legible_tracks = "avfoundation_legible_tracks_test.lua",
+        avfoundation_legible_timing = "avfoundation_legible_timing_test.lua",
         avfoundation_playback_compositor = "avfoundation_playback_compositor_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
