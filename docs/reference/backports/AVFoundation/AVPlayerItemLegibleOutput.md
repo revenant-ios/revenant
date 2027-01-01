@@ -49,6 +49,7 @@ A cue that starts while the item is paused is delivered within 0.5 s of the item
 | styles and positions from `tx3g` | the text only |
 | the flush on a seek | not verified; the backport delivers nothing for the cues it passed |
 | prompt delivery on resume | within 0.5 s of resuming, see above |
+| `selectMediaOptionAutomaticallyInMediaSelectionGroup:` | where the release has it, the system makes the choice and the outputs are told after it; on iOS 6, which lacks it, the library adds it: a fresh item on the same asset makes the automatic choice, which is applied to this item, so an earlier manual choice is undone. Host: `avfoundation_automatic_selection` (macOS, the exchanged path and the added path agree). Phone: after a manual choice of the French option, automatic selection gave the device's own automatic choice (`MATCH yes`). |
 | the selection is observed by the system | read on each wake-up, so a change is seen within 2 s when no cue is pending |
 
 The host cannot select an option of a subtitle-only asset: on macOS, selecting it makes the item fail (`AVFoundationErrorDomain

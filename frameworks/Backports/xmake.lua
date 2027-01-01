@@ -636,6 +636,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_packages("emulator-guest", "emulator", "swiftshader")
         add_tests("hooks_installed")
         add_tests("playback_compositor")
+        add_tests("automatic_selection")
         add_tests("foundation_url_components")
         add_tests("foundation_url_resource_values")
         add_tests("foundation_url_local_keys")
