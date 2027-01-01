@@ -101,6 +101,23 @@
 
 #pragma mark - the header's six
 
+- (void)getCredentialIdentitiesForService:(ASCredentialServiceIdentifier *)serviceIdentifier credentialIdentityTypes:(ASCredentialIdentityTypes)credentialIdentityTypes completionHandler:(void (^)(NSArray<id <ASCredentialIdentity>> *))completionHandler
+{
+    NSMutableArray *identities = [NSMutableArray array];
+    BOOL wantsPasswords = credentialIdentityTypes == 0 || (credentialIdentityTypes & ASCredentialIdentityTypesPassword);
+    if (wantsPasswords) {
+        for (NSDictionary *record in [self revenant_records]) {
+            if (serviceIdentifier && !([record[@"identifier"] isEqual:serviceIdentifier.identifier] &&
+                                       [record[@"type"] integerValue] == (NSInteger)serviceIdentifier.type))
+                continue;
+            ASPasswordCredentialIdentity *identity = [self revenant_identityFor:record];
+            if (identity)
+                [identities addObject:identity];
+        }
+    }
+    completionHandler(identities);
+}
+
 - (void)getCredentialIdentityStoreStateWithCompletion:(void (^)(ASCredentialIdentityStoreState *state))completion
 {
     if (completion)

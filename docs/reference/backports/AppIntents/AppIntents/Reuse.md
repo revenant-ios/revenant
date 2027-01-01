@@ -15,7 +15,6 @@ No open-source implementation of the framework is taken.
 * **Apple's `.swiftinterface` files and `swift-api-digester`**: references for the declarations and for the comparison.
   Nothing from them is vendored.
 
-**Not reused:** `swift-foundation`. The `AttributedString`, `Measurement` and `Calendar.RecurrenceRule` rows are gated on it
-(`frameworks/Backports/src/AppIntents/Gated.swift`). This module carries the conformances AppIntents adds to those types and
-takes the types themselves from the runtime, which is the Foundation band's to carry. A second copy would duplicate an
+**Not reused:** `swift-foundation`. This module carries the conformances AppIntents adds to `AttributedString` and
+`Measurement` (`frameworks/Backports/src/AppIntents/FoundationValues.swift`) and takes the types themselves from the runtime, which is the Foundation band's to carry. A second copy would duplicate an
 existing type.

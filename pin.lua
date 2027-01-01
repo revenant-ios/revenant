@@ -1,4 +1,4 @@
-local pinned = "035ced74df8f0b1c02c1e64dea71e0aafe1b9b36"
+local pinned = "4045ece1f87b7dabdfc3a6611419f5e8c96b160e"
 
 add_repositories("toolchain-index https://github.com/revenant-ios/toolchain.git main")
 add_addons("toolchain " .. pinned)

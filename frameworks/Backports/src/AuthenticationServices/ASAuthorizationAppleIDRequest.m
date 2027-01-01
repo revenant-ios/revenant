@@ -36,8 +36,7 @@
 - (id)copyWithZone:(NSZone *)zone
 {
     ASAuthorizationAppleIDRequest *copy = [super copyWithZone:zone];
-    if ([copy isKindOfClass:[ASAuthorizationAppleIDRequest class]])
-        ((ASAuthorizationAppleIDRequest *)copy).user = _user;
+    copy.user = _user;
     return copy;
 }
 

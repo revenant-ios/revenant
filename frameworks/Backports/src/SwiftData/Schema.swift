@@ -31,7 +31,46 @@ public final class Schema: Codable, Hashable {
     }
 
     public convenience init(_ types: [any PersistentModel.Type], version: Version = Version(1, 0, 0)) {
-        self.init(types.map { Entity($0) }, version: version)
+        var seen = Set<ObjectIdentifier>()
+        var wanted = types
+        var entities = [Entity]()
+        while !wanted.isEmpty {
+            let type = wanted.removeFirst()
+            guard seen.insert(ObjectIdentifier(type)).inserted else { continue }
+            entities.append(Entity(type))
+            wanted.append(contentsOf: PropertyTable.of(type).properties.compactMap { $0.destination })
+        }
+        self.init(entities, version: version)
+        resolveInverses()
+    }
+
+    private func resolveInverses() {
+        func pair(_ one: Relationship, _ other: Relationship) {
+            one.inverseName = other.name
+            other.inverseName = one.name
+        }
+        for entity in entities {
+            for relationship in entity.relationships {
+                guard let inverse = relationship.inverseKeyPath,
+                      let destination = entitiesByName[relationship.destination],
+                      let name = destination.modelType.flatMap({ PropertyTable.of($0).name(of: inverse) }),
+                      let other = destination.relationshipsByName[name] else { continue }
+                pair(relationship, other)
+            }
+        }
+        for entity in entities {
+            for relationship in entity.relationships where relationship.inverseName == nil {
+                let same = entity.relationships.filter {
+                    $0.inverseName == nil && $0.destination == relationship.destination
+                }
+                let back = entitiesByName[relationship.destination]?.relationships.filter {
+                    $0.inverseName == nil && $0.destination == entity.name && $0 !== relationship
+                } ?? []
+                if relationship.destination != entity.name, same.count == 1, back.count == 1 {
+                    pair(relationship, back[0])
+                }
+            }
+        }
     }
 
     public convenience init(_ types: any PersistentModel.Type..., version: Version = Version(1, 0, 0)) {
@@ -55,10 +94,15 @@ public final class Schema: Codable, Hashable {
         public var name: String
         public var subentities: Set<Entity>
         public var superentityName: String?
-        public var storedProperties: [any SchemaProperty]
-        public var inheritedProperties: [any SchemaProperty]
+        public var storedProperties: [any SchemaProperty] {
+            didSet { storedPropertiesByName = Entity.byName(storedProperties) }
+        }
+        public var inheritedProperties: [any SchemaProperty] {
+            didSet { inheritedPropertiesByName = Entity.byName(inheritedProperties) }
+        }
 
         weak var schema: Schema?
+        private(set) var modelType: (any PersistentModel.Type)?
 
         public var superentity: Entity? {
             get { superentityName.flatMap { schema?.entitiesByName[$0] } }
@@ -67,36 +111,31 @@ public final class Schema: Codable, Hashable {
 
         public var properties: [any SchemaProperty] { storedProperties + inheritedProperties }
 
-        public var attributes: Set<Attribute> {
-            Set(storedProperties.compactMap { $0 as? Attribute })
+        public var attributes: Set<Attribute> = []
+        public var relationships: Set<Relationship> = []
+        public var attributesByName: [String: Attribute] = [:]
+        public var relationshipsByName: [String: Relationship] = [:]
+        public var storedPropertiesByName: [String: any SchemaProperty] = [:]
+        public var inheritedPropertiesByName: [String: any SchemaProperty] = [:]
+        public var indices: [[String]] = []
+        public var uniquenessConstraints: [[String]] = []
+
+        private func derive() {
+            attributes = Set(storedProperties.compactMap { $0 as? Attribute })
+            relationships = Set(storedProperties.compactMap { $0 as? Relationship })
+            attributesByName = Dictionary(attributes.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
+            relationshipsByName = Dictionary(relationships.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
+            indices = storedProperties.flatMap { ($0 as? any IndexNaming)?.indexPropertyNames ?? [] }
+            uniquenessConstraints = storedProperties.flatMap { property in
+                (property as? any UniqueNaming)?.uniquePropertyNames ?? (property.isUnique ? [[property.name]] : [])
+            }
+            storedPropertiesByName = Entity.byName(storedProperties)
+            inheritedPropertiesByName = Entity.byName(inheritedProperties)
         }
 
-        public var relationships: Set<Relationship> {
-            Set(storedProperties.compactMap { $0 as? Relationship })
-        }
-
-        public var attributesByName: [String: Attribute] {
-            Dictionary(attributes.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
-        }
-
-        public var relationshipsByName: [String: Relationship] {
-            Dictionary(relationships.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
-        }
-
-        public var storedPropertiesByName: [String: any SchemaProperty] {
-            Dictionary(storedProperties.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
-        }
-
-        public var inheritedPropertiesByName: [String: any SchemaProperty] {
-            Dictionary(inheritedProperties.map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
-        }
-
-        public var indices: [[String]] {
-            storedProperties.flatMap { ($0 as? any IndexNaming)?.indexPropertyNames ?? [] }
-        }
-
-        public var uniquenessConstraints: [[String]] {
-            storedProperties.flatMap { ($0 as? any UniqueNaming)?.uniquePropertyNames ?? [] }
+        private static func byName(_ properties: [any SchemaProperty]) -> [String: any SchemaProperty] {
+            Dictionary(properties.filter { !($0 is any IndexNaming) && !($0 is any UniqueNaming) }
+                .map { ($0.name, $0) }, uniquingKeysWith: { _, last in last })
         }
 
         public init(_ name: String) {
@@ -105,6 +144,7 @@ public final class Schema: Codable, Hashable {
             self.superentityName = nil
             self.storedProperties = []
             self.inheritedProperties = []
+            derive()
         }
 
         public convenience init(_ name: String, subentities: Entity..., properties: any SchemaProperty...) {
@@ -125,15 +165,16 @@ public final class Schema: Codable, Hashable {
                 subentity.schema = schema
                 subentity.superentityName = name
             }
+            derive()
         }
 
         public convenience init(_ modelType: any PersistentModel.Type) {
             self.init(Schema.entityName(for: modelType))
-            storedProperties = modelType.schemaMetadata.map { entry in
-                entry.metadata ?? Attribute(name: entry.name, originalName: entry.name,
-                                            options: [], valueType: Any.self,
-                                            defaultValue: entry.defaultValue)
+            self.modelType = modelType
+            storedProperties = modelType.schemaMetadata.compactMap { entry in
+                PropertyTable.Property(entry)?.schemaProperty(entry) ?? entry.metadata
             }
+            derive()
         }
 
         public static func == (lhs: Entity, rhs: Entity) -> Bool {
@@ -174,6 +215,7 @@ public final class Schema: Codable, Hashable {
                 .map { $0.property } ?? []
             self.inheritedProperties = try container.decodeIfPresent([StoredProperty].self, forKey: .inheritedProperties)?
                 .map { $0.property } ?? []
+            derive()
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -348,12 +390,14 @@ extension Schema: CustomDebugStringConvertible {
 }
 
 extension Schema: @unchecked Sendable {}
+extension Schema.Entity: @unchecked Sendable {}
+extension Schema.Version: Sendable {}
 
 enum StoredProperty: Codable {
     case attribute(Schema.Attribute)
     case composite(Schema.CompositeAttribute)
     case relationship(Schema.Relationship)
-    case index([String])
+    case index([[String]])
     case unique([[String]])
 
     init(_ property: any SchemaProperty) {
@@ -361,9 +405,9 @@ enum StoredProperty: Codable {
         case let attribute as Schema.CompositeAttribute: self = .composite(attribute)
         case let attribute as Schema.Attribute: self = .attribute(attribute)
         case let relationship as Schema.Relationship: self = .relationship(relationship)
-        case let index as any IndexNaming: self = .index(index.indexPropertyNames.flatMap { $0 })
+        case let index as any IndexNaming: self = .index(index.indexPropertyNames)
         case let unique as any UniqueNaming: self = .unique(unique.uniquePropertyNames)
-        default: self = .index([property.name])
+        default: self = .index([[property.name]])
         }
     }
 
@@ -372,7 +416,8 @@ enum StoredProperty: Codable {
         case .attribute(let value): return value
         case .composite(let value): return value
         case .relationship(let value): return value
-        case .index(let names): return IndexNames(name: names.joined(separator: "+"), valueType: [String].self, indices: names)
+        case .index(let names): return IndexNames(name: names.map { $0.joined(separator: "+") }.joined(separator: "|"),
+                                                valueType: [[String]].self, indices: names)
         case .unique(let names): return UniqueNames(name: names.map { $0.joined(separator: "+") }.joined(separator: "|"),
                                                   valueType: [[String]].self, constraints: names)
         }
@@ -387,7 +432,7 @@ enum StoredProperty: Codable {
         case "composite": self = .composite(try Schema.CompositeAttribute(from: decoder))
         case "relationship": self = .relationship(try Schema.Relationship(from: decoder))
         case "unique": self = .unique(try container.decode([[String]].self, forKey: .constraints))
-        default: self = .index(try container.decode([String].self, forKey: .indices))
+        default: self = .index(try container.decode([[String]].self, forKey: .indices))
         }
     }
 

@@ -26,7 +26,7 @@ do {
     _ = try await availability.status(for: "", to: french)
     expect(false, "an empty text is refused by status(for:)")
 } catch {
-    expect(isRefusal(error, .nothingToTranslate), "an empty text is refused with nothingToTranslate by status(for:)")
+    expect(isRefusal(error, .unableToIdentifyLanguage), "an empty text is refused with unableToIdentifyLanguage by status(for:)")
 }
 
 let pair = TranslationSession(source: english, target: french)

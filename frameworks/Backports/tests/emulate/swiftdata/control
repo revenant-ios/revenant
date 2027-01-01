@@ -1,0 +1,4 @@
+Package: org.revenant.emulateswiftdata
+Name: emulate SwiftData
+Architecture: iphoneos-arm
+Description: The sample of the SwiftData macros inside the guest, printing the lines the same program prints with the frameworks of the Mac
