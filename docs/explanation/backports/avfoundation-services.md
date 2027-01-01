@@ -119,3 +119,10 @@ Two facts found while building it belong here:
 Playback through `AVPlayerItem.videoComposition` is the second step and is not implemented. The open question is whether
 `AVPlayerItemVideoOutput` on iOS 6 delivers frames of the source tracks in time for a layer of ours to draw the composed frames, which
 has not been measured.
+
+## Legible output
+
+`AVPlayerItemLegibleOutput` is implemented for subtitle tracks: the cues are read with `AVAssetReader`, which works on iOS 6.1.3 for
+`tx3g` tracks (measured above), and delivered at the item's clock. The reference page lists what differs from Apple's output, in
+particular that the backport does not consult the legible selection, because on macOS a subtitle-only item fails once a legible option
+is selected. `AVPlayerItemMetadataOutput` is not implemented; the reference page gives the reason.
