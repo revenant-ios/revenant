@@ -13,6 +13,7 @@ enum { SETTLE = 400000, LARGE = 6000000 };
 static dispatch_queue_t queue;
 static int server;
 static int serverPort;
+static dispatch_semaphore_t waiting;
 
 static void settle(void)
 {
@@ -84,6 +85,8 @@ static nw_connection_t connectionTo(const char *host, int port, bool datagrams)
     nw_connection_set_state_changed_handler(connection, ^(nw_connection_state_t state, nw_error_t error) {
         static const char *names[] = {"invalid", "waiting", "preparing", "ready", "failed", "cancelled"};
         printf(" state %s domain %d error %d\n", names[state], error ? nw_error_get_error_domain(error) : 0, code(error));
+        if (state == nw_connection_state_waiting && waiting)
+            dispatch_semaphore_signal(waiting);
     });
     return connection;
 }
@@ -235,9 +238,11 @@ static void sendBeforeReady(void)
 
 static void unknownName(void)
 {
+    waiting = dispatch_semaphore_create(0);
     nw_connection_t connection = connectionTo("nothing.invalid", 80, false);
     nw_connection_start(connection);
-    sleep(2);
+    if (dispatch_semaphore_wait(waiting, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC)) != 0)
+        printf(" never waited\n");
     finish(connection, -1);
 }
 
