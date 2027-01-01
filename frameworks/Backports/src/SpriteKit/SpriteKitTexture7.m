@@ -5,6 +5,33 @@
 @property (nonatomic, readonly) CGSize size;
 @end
 
+@implementation RevenantSKImageToken {
+    CGImageRef _image;
+}
+
+- (instancetype)initWithImage:(CGImageRef)image
+{
+    self = [super init];
+    if (self) {
+        _image = CGImageRetain(image);
+    }
+    return self;
+}
+
+- (CGImageRef)image
+{
+    return _image;
+}
+
+- (void)dealloc
+{
+    CGImageRelease(_image);
+}
+
+@end
+
+static RevenantSKImageToken *RevenantSKPlaceholderToken(void);
+
 @implementation SKTexture {
     CGRect _textureRect;
     CGSize _imageSize;
@@ -12,7 +39,7 @@
     SKTextureFilteringMode _filteringMode;
     BOOL _usesMipmaps;
     NSData *_pixelData;
-    CGImageRef _cgImage;
+    RevenantSKImageToken *_token;
 }
 
 @synthesize textureRect = _textureRect;
@@ -33,9 +60,15 @@
 + (instancetype)textureWithRect:(CGRect)rect inTexture:(SKTexture *)texture
 {
     SKTexture *result = [[self alloc] init];
+    CGRect parent = texture->_textureRect;
     result->_imageSize = texture->_imageSize;
-    result->_textureRect = rect;
-    result->_size = CGSizeMake(rect.size.width * texture->_imageSize.width, rect.size.height * texture->_imageSize.height);
+    result->_textureRect = CGRectMake(parent.origin.x + rect.origin.x * parent.size.width,
+                                      parent.origin.y + rect.origin.y * parent.size.height,
+                                      rect.size.width * parent.size.width,
+                                      rect.size.height * parent.size.height);
+    result->_size = CGSizeMake(result->_textureRect.size.width * texture->_imageSize.width, result->_textureRect.size.height * texture->_imageSize.height);
+    result->_token = texture->_token;
+    result->_filteringMode = texture->_filteringMode;
     return result;
 }
 
@@ -57,7 +90,7 @@
         return nil;
     }
     SKTexture *result = [[self alloc] init];
-    result->_cgImage = CGImageRetain(image);
+    result->_token = [[RevenantSKImageToken alloc] initWithImage:image];
     result->_imageSize = CGSizeMake(CGImageGetWidth(image), CGImageGetHeight(image));
     result->_size = result->_imageSize;
     return result;
@@ -72,20 +105,26 @@
 + (instancetype)textureWithImageNamed:(NSString *)name
 {
     UIImage *image = [UIImage imageNamed:name];
-    return image ? [self textureWithImage:image] : nil;
+    if (image != nil) {
+        return [self textureWithImage:image];
+    }
+    NSLog(@"SKTexture: Error loading image resource: \"%@\"", name);
+    SKTexture *placeholder = [[self alloc] init];
+    placeholder->_token = RevenantSKPlaceholderToken();
+    placeholder->_imageSize = CGSizeMake(128, 128);
+    placeholder->_size = placeholder->_imageSize;
+    return placeholder;
 }
 #endif
 
 - (CGImageRef)revenantCGImage
 {
-    return _cgImage;
+    return _token.image;
 }
 
-- (void)dealloc
+- (RevenantSKImageToken *)revenantImageToken
 {
-    if (_cgImage) {
-        CGImageRelease(_cgImage);
-    }
+    return _token;
 }
 
 - (id)copyWithZone:(NSZone *)zone
@@ -96,13 +135,45 @@
     copy->_size = _size;
     copy->_filteringMode = _filteringMode;
     copy->_pixelData = _pixelData;
-    if (_cgImage) {
-        copy->_cgImage = CGImageRetain(_cgImage);
-    }
+    copy->_token = _token;
     return copy;
 }
 
 @end
+
+static RevenantSKImageToken *RevenantSKPlaceholderToken(void)
+{
+    const size_t side = 128;
+    unsigned char *bytes = calloc(side * side * 4, 1);
+    for (size_t i = 0; i < side * side; i++) {
+        bytes[i * 4] = 255;
+        bytes[i * 4 + 1] = 255;
+        bytes[i * 4 + 2] = 255;
+        bytes[i * 4 + 3] = 255;
+    }
+    for (size_t y = 32; y < 96; y++) {
+        for (size_t x = 32; x < 96; x++) {
+            unsigned char *p = bytes + (y * side + x) * 4;
+            p[0] = 228;
+            p[1] = 66;
+            p[2] = 0;
+        }
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(bytes, side, side, 8, side * 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrderDefault);
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    RevenantSKImageToken *token = [[RevenantSKImageToken alloc] initWithImage:image];
+    CGImageRelease(image);
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+    free(bytes);
+    return token;
+}
+
+RevenantSKImageToken *RevenantSKTextureToken(SKTexture *texture)
+{
+    return [texture revenantImageToken];
+}
 
 CGImageRef RevenantSKTextureImage(SKTexture *texture)
 {

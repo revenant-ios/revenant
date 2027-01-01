@@ -2,6 +2,7 @@
 #import "RevenantSpriteKit.h"
 #import "RevenantSKActions.h"
 #import "RevenantSKPhysics.h"
+#import "RevenantSKGL.h"
 #import <SpriteKit/SpriteKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <OpenGLES/EAGL.h>
@@ -22,6 +23,7 @@
     GLuint _framebuffer;
     GLuint _renderbuffer;
     CADisplayLink *_displayLink;
+    RevenantSKGLRenderer *_renderer;
 }
 
 @synthesize paused = _paused;
@@ -192,6 +194,15 @@
     }
     glClearColor(red, green, blue, alpha);
     glClear(GL_COLOR_BUFFER_BIT);
+    if (_scene != nil) {
+        if (_renderer == nil) {
+            _renderer = [[RevenantSKGLRenderer alloc] init];
+        }
+        if (_scene.scaleMode == SKSceneScaleModeResizeFill) {
+            _scene.size = self.bounds.size;
+        }
+        [_renderer drawScene:_scene viewSize:CGSizeMake(width, height)];
+    }
     [_context presentRenderbuffer:GL_RENDERBUFFER];
 }
 

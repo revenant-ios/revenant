@@ -377,3 +377,86 @@ there. With two keys it is the smoothstep `10 (3u² − 2u³)`. A curve that mat
 known yet, so the mode stays unimplemented.
 
 Not compared: `removeLastKeyframe` on an empty sequence (the backport does nothing; the framework was not measured).
+
+## Drawing: batches and the OpenGL ES 2 layer
+
+The view draws the scene each frame in two steps. `frameworks/Backports/src/SpriteKit/SKRender8.m` (plain C and
+Objective-C, with no OpenGL) turns the tree into draw runs: vertices in pixel coordinates, one texture and one blend mode
+per run, quads sorted by accumulated `zPosition` and then by tree order. `frameworks/Backports/src/SpriteKit/SKGL8.m`
+(iOS only) uploads the textures, writes one vertex buffer per frame and issues one `glDrawArrays` per run.
+`SpriteKitView7.m` calls it after the background clear.
+
+Step 1 draws sprites (`SKSpriteNode` with a texture or a colour), the node transforms, alpha, `hidden`, blend modes and
+the scene's scale mode. Labels, shapes, crop and effect nodes, `textureFromNode:`, and the statistics are not drawn yet.
+A texture without an image (`textureWithData:`) is not drawn; it is skipped.
+
+### Measured against SKRenderer
+
+`frameworks/Backports/tests/SpriteKit/render_main.m` renders 22 scenes with the Mac's `SKRenderer` into an RGBA texture and
+with the backport's batches, rasterised on the CPU (`frameworks/Backports/tests/spritekit_render_test.lua`). The
+comparison is of the batch rules on the macOS node objects; the backport's own node classes are not in the host build.
+Each scene is compared pixel by pixel. Every scene agrees within 2 levels of 255, except the one known gap below.
+
+The rules, measured:
+
+- `zPosition` accumulates along the path. A higher value is drawn later (on top), whatever the sibling order. On equal
+  values the later sibling is drawn on top. A child of a node at z 10 with its own z 0 is above a sibling at z 5.
+- `hidden` removes the node and its subtree. `alpha` multiplies down the tree (0.5 of a parent at 0.5 gives 0.25).
+- Scale modes, with the scene at 100 by 50 in a view of 300 by 100: Fill stretches to the view (3 by 2); AspectFill
+  scales by the larger factor and centres, so the sides are cut; AspectFit scales by the smaller and centres. The scene
+  anchor (default 0,0) moves the scene's origin to `anchor * size`; 0.5 puts the origin at the view centre.
+  ResizeFill cannot be measured off screen: SpriteKit sets the scene size to the view's, and the renderer here has no view.
+  The backport sets the size to the view's bounds.
+- Sprite `size` reports the size times the scale (a base of 10 by 20 at scale 2 by 3 reports 20 by 60). The batch divides
+  by the scale to get the base size.
+- `colorBlendFactor` on a textured sprite: the result is the texture times `(1 - f) + f * colour`, so a factor of 1 with a
+  red colour on a grey texture gives half the red. A colour-only sprite draws its colour with its alpha.
+- Blend modes (the result is with the source premultiplied by its alpha, `s`, and the destination `d`):
+
+| mode | result | GL blend (premultiplied source) |
+| --- | --- | --- |
+| alpha | `s + d (1 - a)` | `ONE, ONE_MINUS_SRC_ALPHA` |
+| add | `s + d` | `ONE, ONE` |
+| subtract | `d - s a` | `REVERSE_SUBTRACT`, `SRC_ALPHA, ONE` |
+| multiply | `s d` | `DST_COLOR, ZERO` |
+| multiplyX2 | `2 s d` | `DST_COLOR, SRC_COLOR` |
+| screen | `s (1 - d) + d` | `ONE_MINUS_DST_COLOR, ONE` |
+| replace | `s` | `ONE, ZERO` |
+| multiplyAlpha | `s d + d (1 - a)` | `DST_COLOR, ONE_MINUS_SRC_ALPHA` |
+
+- `centerRect` (9-slice), at scale 1: the corners keep their texture size in points (a 0.25 inset of a 9-pixel image
+  gives 2.25 points on each side, one point per texel), and the middle stretches to fill the rest. Measured with a 9 by 9
+  ramp on a 100-point sprite: the one-point corner texels sit at x 50 and 51 on the left and 148 and 149 on the right, and
+  the stretched texels start at 52, as the model gives.
+- Textured sprites are sampled with the texture's filter: nearest for `SKTextureFilteringNearest`, bilinear otherwise.
+  The host rasteriser samples nearest where the texture asks for it; the GL layer uses the same filter.
+
+Known gap: a sprite with `xScale` other than 1 and a `centerRect` differs from the framework by up to 64 levels (the
+corner texels fall in other places). The corner rule above was measured at scale 1 only; the scaled case is not yet
+understood. Until it is, the batches do not match for scaled 9-slice sprites.
+
+### Textures
+
+- `textureWithRect:inTexture:` shares the parent's image and composes the rectangle with the parent's: a sub-texture of a
+  sub-texture is inside the parent's rectangle. The composition is the backport's own rule; it is not measured against
+  the framework.
+- `textureWithImageNamed:` of a missing name logs `SKTexture: Error loading image resource: "NAME"` and returns a 128 by
+  128 placeholder, as the framework does. The framework's placeholder is its own image, which is not copied. The
+  backport's placeholder is a white square with an orange square in the middle; the size and the log line match, the
+  pixels do not.
+- A texture's image is kept by a token (`RevenantSKImageToken`) shared with its sub-textures, so the GL layer uploads one
+  texture per image and filter.
+
+### Cost on the A5 (not measured yet)
+
+The steady state allocates no object per node per frame: the children array is cached and changes only when the tree
+changes, the draw list is a C array reused between frames, and the texture cache is a map table keyed by the token. The
+GL layer sends one vertex buffer per frame and one draw per run. These are the design points; the frame time, frame rate
+and memory on the iPhone 4S are not measured yet (see the step report).
+
+### Not checked
+
+- The GL layer has not run: it compiles for armv7 and arm64 (iOS SDK, syntax only). Its pixel output is not compared with
+  the host rasteriser, on the emulator or the phone.
+- The placeholder texture is device code and is not run on the host.
+- ResizeFill is not compared with the framework.

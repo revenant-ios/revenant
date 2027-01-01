@@ -1,0 +1,372 @@
+#import <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
+#import <Metal/Metal.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <SpriteKit/SpriteKit.h>
+#import "RevenantSKDraw.h"
+
+static NSMutableDictionary *gTextures;
+
+typedef struct {
+    unsigned char *bytes;
+    NSUInteger width;
+    NSUInteger height;
+    BOOL nearest;
+} TextureData;
+
+static SKTexture *MakeTexture(NSUInteger width, NSUInteger height, const unsigned char *rgba)
+{
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    unsigned char *copy = malloc(width * height * 4);
+    memcpy(copy, rgba, width * height * 4);
+    CGContextRef context = CGBitmapContextCreate(copy, width, height, 8, width * 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrderDefault);
+    CGImageRef image = CGBitmapContextCreateImage(context);
+    SKTexture *texture = [SKTexture textureWithCGImage:image];
+    texture.filteringMode = SKTextureFilteringNearest;
+    CGImageRelease(image);
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+    TextureData *data = malloc(sizeof(TextureData));
+    data->bytes = copy;
+    data->width = width;
+    data->height = height;
+    data->nearest = texture.filteringMode == SKTextureFilteringNearest;
+    gTextures[[NSValue valueWithNonretainedObject:texture]] = [NSValue valueWithPointer:data];
+    return texture;
+}
+
+static TextureData *DataOf(SKTexture *texture)
+{
+    NSValue *value = gTextures[[NSValue valueWithNonretainedObject:texture]];
+    return value != nil ? (TextureData *)value.pointerValue : NULL;
+}
+
+static NSData *Reference(SKScene *scene, NSUInteger width, NSUInteger height)
+{
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    id<MTLCommandQueue> queue = [device newCommandQueue];
+    SKRenderer *renderer = [SKRenderer rendererWithDevice:device];
+    renderer.scene = scene;
+    [renderer updateAtTime:0];
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:width height:height mipmapped:NO];
+    descriptor.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+    descriptor.storageMode = MTLStorageModeShared;
+    id<MTLTexture> target = [device newTextureWithDescriptor:descriptor];
+    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = target;
+    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
+    id<MTLCommandBuffer> buffer = [queue commandBuffer];
+    [renderer renderWithViewport:CGRectMake(0, 0, width, height) commandBuffer:buffer renderPassDescriptor:pass];
+    [buffer commit];
+    [buffer waitUntilCompleted];
+    NSMutableData *data = [NSMutableData dataWithLength:width * height * 4];
+    [target getBytes:data.mutableBytes bytesPerRow:width * 4 fromRegion:MTLRegionMake2D(0, 0, width, height) mipmapLevel:0];
+    return data;
+}
+
+enum { BlendAlpha, BlendAdd, BlendSubtract, BlendMultiply, BlendMultiplyX2, BlendScreen, BlendReplace, BlendMultiplyAlpha };
+
+static void Blend(SKBlendMode mode, const float *src, float sourceAlpha, float *dst)
+{
+    for (int c = 0; c < 3; c++) {
+        float s = src[c], d = dst[c];
+        switch (mode) {
+            case SKBlendModeAlpha: dst[c] = s + d * (1 - sourceAlpha); break;
+            case SKBlendModeAdd: dst[c] = s + d; break;
+            case SKBlendModeSubtract: dst[c] = d - s * sourceAlpha; break;
+            case SKBlendModeMultiply: dst[c] = s * d; break;
+            case SKBlendModeMultiplyX2: dst[c] = 2 * s * d; break;
+            case SKBlendModeScreen: dst[c] = s * (1 - d) + d; break;
+            case SKBlendModeReplace: dst[c] = s; break;
+            case SKBlendModeMultiplyAlpha: dst[c] = s * d + d * (1 - sourceAlpha); break;
+        }
+    }
+}
+
+static void Sample(TextureData *texture, float u, float v, float *out)
+{
+    if (texture == NULL) {
+        out[0] = out[1] = out[2] = out[3] = 1;
+        return;
+    }
+    if (texture->nearest) {
+        int sx = (int)floorf(u * texture->width), sy = (int)floorf(v * texture->height);
+        if (sx < 0) sx = 0; if (sx >= (int)texture->width) sx = texture->width - 1;
+        if (sy < 0) sy = 0; if (sy >= (int)texture->height) sy = texture->height - 1;
+        const unsigned char *p = texture->bytes + (sy * texture->width + sx) * 4;
+        for (int c = 0; c < 4; c++) out[c] = p[c] / 255.0f;
+        return;
+    }
+    float x = u * texture->width - 0.5f;
+    float y = v * texture->height - 0.5f;
+    int x0 = (int)floorf(x), y0 = (int)floorf(y);
+    float fx = x - x0, fy = y - y0;
+    float acc[4] = {0, 0, 0, 0};
+    for (int j = 0; j < 2; j++) for (int i = 0; i < 2; i++) {
+        int sx = x0 + i, sy = y0 + j;
+        if (sx < 0) sx = 0; if (sx >= (int)texture->width) sx = texture->width - 1;
+        if (sy < 0) sy = 0; if (sy >= (int)texture->height) sy = texture->height - 1;
+        float w = (i ? fx : 1 - fx) * (j ? fy : 1 - fy);
+        const unsigned char *p = texture->bytes + (sy * texture->width + sx) * 4;
+        for (int c = 0; c < 4; c++) acc[c] += w * p[c] / 255.0f;
+    }
+    for (int c = 0; c < 4; c++) out[c] = acc[c];
+}
+
+static void Rasterise(RevenantSKDrawList *list, float *target, NSUInteger width, NSUInteger height)
+{
+    for (NSUInteger r = 0; r < list->runCount; r++) {
+        RevenantSKRun run = list->runs[r];
+        TextureData *texture = DataOf(run.texture);
+        for (NSUInteger t = run.first; t < run.first + run.count; t += 3) {
+            RevenantSKVertex *a = &list->vertices[t], *b = &list->vertices[t + 1], *c = &list->vertices[t + 2];
+            float minX = fminf(a->x, fminf(b->x, c->x)), maxX = fmaxf(a->x, fmaxf(b->x, c->x));
+            float minY = fminf(a->y, fminf(b->y, c->y)), maxY = fmaxf(a->y, fmaxf(b->y, c->y));
+            float det = (b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y);
+            if (fabsf(det) < 1e-9f) continue;
+            for (int py = (int)floorf(minY); py <= (int)ceilf(maxY); py++) {
+                for (int px = (int)floorf(minX); px <= (int)ceilf(maxX); px++) {
+                    if (px < 0 || py < 0 || px >= (int)width || py >= (int)height) continue;
+                    float x = px + 0.5f + 0.0013f, y = py + 0.5f + 0.0002f;
+                    float wb = ((x - a->x) * (c->y - a->y) - (c->x - a->x) * (y - a->y)) / det;
+                    float wc = ((b->x - a->x) * (y - a->y) - (x - a->x) * (b->y - a->y)) / det;
+                    float wa = 1 - wb - wc;
+                    if (wa < 0 || wb < 0 || wc < 0) continue;
+                    float u = wa * a->u + wb * b->u + wc * c->u;
+                    float v = wa * a->v + wb * b->v + wc * c->v;
+                    float vc[4];
+                    vc[0] = wa * a->r / 255.0f + wb * b->r / 255.0f + wc * c->r / 255.0f;
+                    vc[1] = wa * a->g / 255.0f + wb * b->g / 255.0f + wc * c->g / 255.0f;
+                    vc[2] = wa * a->b / 255.0f + wb * b->b / 255.0f + wc * c->b / 255.0f;
+                    vc[3] = wa * a->a / 255.0f + wb * b->a / 255.0f + wc * c->a / 255.0f;
+                    float tex[4];
+                    Sample(texture, u, v, tex);
+                    float src[4];
+                    for (int k = 0; k < 4; k++) src[k] = tex[k] * vc[k];
+                    float *dst = target + ((height - 1 - py) * width + px) * 3;
+                    Blend(run.blendMode, src, src[3], dst);
+                }
+            }
+        }
+    }
+}
+
+static void Compare(const char *label, NSData *reference, float *ours, NSUInteger width, NSUInteger height)
+{
+    const unsigned char *ref = reference.bytes;
+    double sum = 0;
+    int maxDiff = 0, over2 = 0;
+    NSUInteger count = width * height, worst = 0;
+    for (NSUInteger i = 0; i < count; i++) {
+        for (int c = 0; c < 3; c++) {
+            int r = ref[i * 4 + c];
+            int o = (int)lrintf(fminf(fmaxf(ours[i * 3 + c], 0), 1) * 255);
+            int d = abs(r - o);
+            sum += d;
+            if (d > maxDiff) { maxDiff = d; worst = i; }
+            if (d > 2) over2++;
+        }
+    }
+    printf("RENDER %s max %d mean %.3f over2 %d of %lu\n", label, maxDiff, sum / (count * 3), over2, (unsigned long)(count * 3));
+    if (getenv("REVENANT_RENDER_DETAIL") != NULL && maxDiff > 2) {
+        NSUInteger x = worst % width, row = worst / width;
+        printf("  worst at image (%lu,%lu) reference %d %d %d ours %.0f %.0f %.0f\n", (unsigned long)x, (unsigned long)row,
+               ref[worst * 4], ref[worst * 4 + 1], ref[worst * 4 + 2], ours[worst * 3] * 255, ours[worst * 3 + 1] * 255, ours[worst * 3 + 2] * 255);
+    }
+}
+
+typedef void (^Setup)(SKScene *scene);
+
+static void RunScene(const char *label, CGSize sceneSize, CGSize size, SKSceneScaleMode mode, CGPoint anchor, Setup setup)
+{
+    SKScene *scene = [SKScene sceneWithSize:sceneSize];
+    scene.scaleMode = mode;
+    scene.anchorPoint = anchor;
+    scene.backgroundColor = [NSColor blackColor];
+    setup(scene);
+    NSUInteger width = (NSUInteger)size.width, height = (NSUInteger)size.height;
+    NSData *reference = Reference(scene, width, height);
+    RevenantSKDrawList list = {0};
+    RevenantSKDrawListBuild(&list, scene, CGSizeMake(width, height));
+    if (getenv("REVENANT_RENDER_DUMP") != NULL) {
+        for (NSUInteger r = 0; r < list.runCount; r++) {
+            printf("  run %lu first %lu count %lu tex %p blend %ld\n", (unsigned long)r, (unsigned long)list.runs[r].first, (unsigned long)list.runs[r].count, (__bridge void *)list.runs[r].texture, (long)list.runs[r].blendMode);
+        }
+        for (NSUInteger v = 0; v < list.vertexCount && v < 12; v++) {
+            RevenantSKVertex vx = list.vertices[v];
+            printf("  v%lu %.1f %.1f uv %.2f %.2f col %d %d %d %d\n", (unsigned long)v, vx.x, vx.y, vx.u, vx.v, vx.r, vx.g, vx.b, vx.a);
+        }
+    }
+    float *target = calloc(width * height * 3, sizeof(float));
+    Rasterise(&list, target, width, height);
+    Compare(label, reference, target, width, height);
+    free(target);
+    RevenantSKDrawListFree(&list);
+}
+
+static void Run(const char *label, CGSize size, SKSceneScaleMode mode, CGPoint anchor, Setup setup)
+{
+    RunScene(label, size, size, mode, anchor, setup);
+}
+
+static SKSpriteNode *Box(NSColor *colour, CGFloat size, CGFloat x, CGFloat y, CGFloat z)
+{
+    SKSpriteNode *node = [SKSpriteNode spriteNodeWithColor:colour size:CGSizeMake(size, size)];
+    node.anchorPoint = CGPointMake(0, 0);
+    node.position = CGPointMake(x, y);
+    node.zPosition = z;
+    return node;
+}
+
+int main(void)
+{
+    @autoreleasepool {
+        gTextures = [NSMutableDictionary dictionary];
+        CGPoint origin = CGPointMake(0, 0);
+        CGSize square = CGSizeMake(100, 100);
+
+        Run("z-order and sibling order", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            [s addChild:Box([NSColor blueColor], 40, 10, 10, 5)];
+            [s addChild:Box([NSColor redColor], 40, 20, 20, 0)];
+            [s addChild:Box([NSColor greenColor], 30, 40, 5, 0)];
+            [s addChild:Box([NSColor yellowColor], 30, 42, 42, 0)];
+        });
+
+        Run("parent z and child z", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKNode *parent = [SKNode node];
+            parent.zPosition = 10;
+            [s addChild:parent];
+            SKSpriteNode *child = Box([NSColor yellowColor], 40, 20, 20, 0);
+            [parent addChild:child];
+            [s addChild:Box([NSColor magentaColor], 40, 10, 10, 5)];
+            SKNode *low = [SKNode node];
+            low.zPosition = -10;
+            [s addChild:low];
+            [low addChild:Box([NSColor cyanColor], 30, 50, 5, 20)];
+            [s addChild:Box([NSColor whiteColor], 30, 60, 30, 0)];
+        });
+
+        Run("alpha through the tree", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKNode *parent = [SKNode node];
+            parent.alpha = 0.5;
+            [s addChild:parent];
+            SKSpriteNode *child = Box([NSColor whiteColor], 40, 10, 10, 0);
+            child.alpha = 0.5;
+            [parent addChild:child];
+            [s addChild:Box([NSColor blueColor], 30, 50, 50, 0)];
+        });
+
+        Run("hidden subtree", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKNode *hidden = [SKNode node];
+            hidden.hidden = YES;
+            [s addChild:hidden];
+            [hidden addChild:Box([NSColor redColor], 40, 10, 10, 0)];
+            [s addChild:Box([NSColor greenColor], 20, 60, 60, 0)];
+        });
+
+        SKBlendMode modes[] = {SKBlendModeAlpha, SKBlendModeAdd, SKBlendModeSubtract, SKBlendModeMultiply, SKBlendModeMultiplyX2, SKBlendModeScreen, SKBlendModeReplace, SKBlendModeMultiplyAlpha};
+        const char *names[] = {"alpha", "add", "subtract", "multiply", "multiplyX2", "screen", "replace", "multiplyAlpha"};
+        for (int m = 0; m < 8; m++) {
+            char label[64];
+            snprintf(label, sizeof(label), "blend %s", names[m]);
+            SKBlendMode mode = modes[m];
+            Run(label, square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+                [s addChild:Box([NSColor colorWithDeviceRed:0.3 green:0.5 blue:0.7 alpha:1], 60, 5, 5, 0)];
+                SKSpriteNode *over = Box([NSColor colorWithDeviceRed:0.9 green:0.2 blue:0.4 alpha:0.6], 60, 30, 30, 1);
+                over.blendMode = mode;
+                [s addChild:over];
+            });
+        }
+
+        RunScene("fill scale 3:1 view", CGSizeMake(100, 50), CGSizeMake(300, 100), SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            [s addChild:Box([NSColor redColor], 10, 0, 0, 0)];
+            [s addChild:Box([NSColor greenColor], 10, 40, 30, 0)];
+        });
+        RunScene("aspect fill 3:1 view", CGSizeMake(100, 50), CGSizeMake(300, 100), SKSceneScaleModeAspectFill, origin, ^(SKScene *s) {
+            [s addChild:Box([NSColor redColor], 10, 0, 0, 0)];
+            [s addChild:Box([NSColor greenColor], 10, 40, 30, 0)];
+        });
+        RunScene("aspect fit 3:1 view", CGSizeMake(100, 50), CGSizeMake(300, 100), SKSceneScaleModeAspectFit, origin, ^(SKScene *s) {
+            [s addChild:Box([NSColor redColor], 10, 0, 0, 0)];
+            [s addChild:Box([NSColor greenColor], 10, 40, 30, 0)];
+        });
+        Run("scene anchor 0.5", square, SKSceneScaleModeFill, CGPointMake(0.5, 0.5), ^(SKScene *s) {
+            [s addChild:Box([NSColor redColor], 20, 0, 0, 0)];
+        });
+
+        Run("rotation and scale", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKSpriteNode *n = Box([NSColor whiteColor], 30, 35, 35, 0);
+            n.zRotation = M_PI / 6;
+            n.xScale = 1.5;
+            n.yScale = 0.5;
+            [s addChild:n];
+            SKNode *group = [SKNode node];
+            group.position = CGPointMake(10, 10);
+            group.zRotation = M_PI / 2;
+            [s addChild:group];
+            SKSpriteNode *child = Box([NSColor redColor], 10, 0, 0, 0);
+            child.anchorPoint = CGPointMake(0.5, 0.5);
+            [group addChild:child];
+        });
+
+        Run("sprite anchor 0.5", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKSpriteNode *n = Box([NSColor redColor], 20, 50, 50, 0);
+            n.anchorPoint = CGPointMake(0.5, 0.5);
+            [s addChild:n];
+        });
+
+        unsigned char checker[3 * 3 * 4];
+        for (int i = 0; i < 9; i++) {
+            checker[i * 4] = (i * 37) & 255;
+            checker[i * 4 + 1] = (i * 91) & 255;
+            checker[i * 4 + 2] = (i * 53 + 7) & 255;
+            checker[i * 4 + 3] = 255;
+        }
+        SKTexture *plain = MakeTexture(3, 3, checker);
+        Run("textured 3x3, no centerRect", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:plain size:CGSizeMake(60, 60)];
+            n.anchorPoint = CGPointMake(0, 0);
+            n.position = CGPointMake(10, 10);
+            [s addChild:n];
+        });
+        Run("texture colour blend 0.5", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:plain size:CGSizeMake(60, 60)];
+            n.anchorPoint = CGPointMake(0, 0);
+            n.position = CGPointMake(10, 10);
+            n.color = [NSColor redColor];
+            n.colorBlendFactor = 0.5;
+            [s addChild:n];
+        });
+        unsigned char ramp[9 * 9 * 4];
+        for (int y = 0; y < 9; y++) for (int x = 0; x < 9; x++) {
+            unsigned char *q = ramp + (y * 9 + x) * 4;
+            q[0] = (unsigned char)(x * 255 / 8); q[1] = (unsigned char)(y * 255 / 8); q[2] = 0; q[3] = 255;
+        }
+        SKTexture *rampTexture = MakeTexture(9, 9, ramp);
+        Run("centerRect 9x9 ramp 1/4 inset", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:rampTexture size:CGSizeMake(80, 80)];
+            n.anchorPoint = CGPointMake(0, 0);
+            n.position = CGPointMake(10, 10);
+            n.centerRect = CGRectMake(0.25, 0.25, 0.5, 0.5);
+            [s addChild:n];
+        });
+        Run("centerRect 9x9 ramp, xScale 2", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:rampTexture size:CGSizeMake(40, 80)];
+            n.anchorPoint = CGPointMake(0, 0);
+            n.position = CGPointMake(10, 10);
+            n.xScale = 2;
+            n.centerRect = CGRectMake(0.25, 0.25, 0.5, 0.5);
+            [s addChild:n];
+        });
+        Run("centerRect 1/3 inset", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:plain size:CGSizeMake(60, 60)];
+            n.anchorPoint = CGPointMake(0, 0);
+            n.position = CGPointMake(10, 10);
+            n.centerRect = CGRectMake(1.0 / 3, 1.0 / 3, 1.0 / 3, 1.0 / 3);
+            [s addChild:n];
+        });
+    }
+    return 0;
+}

@@ -477,6 +477,7 @@ else
         spritekit_constraints = "spritekit_constraints_test.lua",
         spritekit_physics = "spritekit_physics_test.lua",
         spritekit_keyframes = "spritekit_keyframes_test.lua",
+        spritekit_render = "spritekit_render_test.lua",
         spritekit_values = "spritekit_values_test.lua",
         storekit = "storekit_test.lua",
         translationbehaviour = "translation_behaviour_test.lua",
