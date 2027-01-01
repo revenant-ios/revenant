@@ -584,7 +584,7 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
             local foundation = path.join(overlays, "stdlib", "public", "Darwin", "Foundation")
             local foundation_additions = {}
             for _, name in ipairs({"PresentationIntent", "LocaleLanguage", "AttributedStringMarkdown", "DateFormatStyle", "URLSessionWebSocketTask", "URLPercentEncoded",
-                                   "URLComponentsEncoded", "URLDirectories", "URLInvalidCharacters", "LocalizedString"}) do
+                                   "URLComponentsEncoded", "URLDirectories", "URLInvalidCharacters", "LocalizedStringResource"}) do
                 table.insert(foundation_additions, path.join(revenant_overlay, "Foundation", name .. ".swift"))
             end
             if not arm64 then
