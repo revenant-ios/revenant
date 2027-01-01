@@ -47,13 +47,6 @@ local HEADER = [==[
 #include <objc/objc.h>
 #include <stddef.h>
 
-struct revenant_backports_method {
-    const char *cls;
-    const char *selector;
-    int class_method;
-    IMP implementation;
-};
-
 struct revenant_backports_tramp {
     void **slot;
     const char *image;
@@ -63,7 +56,6 @@ struct revenant_backports_tramp {
 };
 
 void revenant_backports_fail(const char *name) __attribute__((noreturn, visibility("hidden")));
-void revenant_backports_register(const struct revenant_backports_method *methods, unsigned method_count) __attribute__((visibility("hidden")));
 void revenant_backports_global(void *storage, size_t size, const char *encoding, const char *name, const char *image, void *fallback) __attribute__((visibility("hidden")));
 void *revenant_backports_c_target(void **slot, const char *image, const char *name) __attribute__((visibility("hidden")));
 void *revenant_backports_lookup(const char *image, const char *name) __attribute__((visibility("hidden")));
@@ -181,32 +173,10 @@ void revenant_backports_global(void *storage, size_t size, const char *encoding,
     *(void **)storage = (__bridge_retained void *)value;
 }
 
-void revenant_backports_register(const struct revenant_backports_method *methods, unsigned method_count)
-{
-    for (unsigned index = 0; index < method_count; index++) {
-        Class cls = objc_getClass(methods[index].cls);
-        if (!cls) {
-            char alias[256];
-            snprintf(alias, sizeof alias, "Revenant%s", methods[index].cls);
-            cls = objc_getClass(alias);
-        }
-        if (!cls)
-            continue;
-        Class target = methods[index].class_method ? object_getClass((id)cls) : cls;
-        SEL selector = sel_registerName(methods[index].selector);
-        if (class_respondsToSelector(target, selector))
-            continue;
-        class_addMethod(target, selector, methods[index].implementation, "");
-    }
-}
 ]==]
 
 local function quoted(text)
     return '"' .. string.gsub(string.gsub(text, "\\", "\\\\"), '"', '\\"') .. '"'
-end
-
-local function setter(name)
-    return "set" .. string.upper(string.sub(name, 1, 1)) .. string.sub(name, 2) .. ":"
 end
 
 local function trim(text)
@@ -360,34 +330,14 @@ function parse_function(signature)
 end
 
 local function objc_model(rows, implemented, unavailable)
-    local classes, methods, seen = {}, {}, {}
-    local function method(container, selector, class_method, label)
-        local key = container .. "|" .. selector .. "|" .. (class_method and "+" or "-")
-        if seen[key] == nil then
-            seen[key] = true
-            table.insert(methods, {cls = container, selector = selector, class_method = class_method, label = label})
-        end
-    end
+    local classes = {}
     for _, row in ipairs(rows) do
-        if row.kind == "class" then
-            if not implemented[row.name] then
-                local super = row.signature ~= "" and row.signature or "NSObject"
-                table.insert(classes, {name = row.name, super = unavailable[super] and "NSObject" or super})
-            end
-        elseif row.kind == "instance method" or row.kind == "class method" then
-            local class_method = row.kind == "class method"
-            method(row.container, row.name, class_method, (class_method and "+" or "-") .. "[" .. row.container .. " " .. row.name .. "]")
-        elseif row.kind == "property" then
-            local class_method = string.find(" " .. (row.flags or "") .. " ", " class ", 1, true) ~= nil
-            local getter = string.match(row.flags or "", "getter:(%S+)") or row.name
-            local sign = class_method and "+" or "-"
-            method(row.container, getter, class_method, sign .. "[" .. row.container .. " " .. getter .. "]")
-            if string.find(row.signature, "^readonly ") == nil then
-                method(row.container, setter(row.name), class_method, sign .. "[" .. row.container .. " " .. setter(row.name) .. "]")
-            end
+        if row.kind == "class" and not implemented[row.name] then
+            local super = row.signature ~= "" and row.signature or "NSObject"
+            table.insert(classes, {name = row.name, super = unavailable[super] and "NSObject" or super})
         end
     end
-    return classes, methods
+    return classes
 end
 
 local function linkage(fallback)
@@ -621,19 +571,7 @@ local function objc_source(model, umbrella, alias)
             table.insert(lines, string.format("static void *const revenant_value_%s = (__bridge void *)@\"%s\";", global.name, global.value))
         end
     end
-    for index, method in ipairs(model.methods) do
-        table.insert(lines, string.format("static void revenant_stub_%d(void)", index))
-        table.insert(lines, string.format("{ revenant_backports_fail(%s); }", quoted(method.label)))
-    end
     table.insert(lines, "")
-    if #model.methods > 0 then
-        local entries = {}
-        for index, method in ipairs(model.methods) do
-            table.insert(entries, string.format("{%s, %s, %d, (IMP)revenant_stub_%d}", quoted(method.cls), quoted(method.selector),
-                method.class_method and 1 or 0, index))
-        end
-        table.insert(lines, "static const struct revenant_backports_method revenant_methods[] = {" .. table.concat(entries, ", ") .. "};")
-    end
     for index, entry in ipairs(model.functions) do
         table.join2(lines, forwarder(index, entry))
     end
@@ -658,7 +596,6 @@ local function objc_source(model, umbrella, alias)
     for index, name in ipairs(model.protocols) do
         table.insert(lines, string.format("    revenant_protocols[%d] = @protocol(%s);", index - 1, name))
     end
-    table.insert(lines, string.format("    revenant_backports_register(%s, %d);", #model.methods > 0 and "revenant_methods" or "NULL", #model.methods))
     table.insert(lines, "}")
     return table.concat(lines, "\n") .. "\n"
 end
@@ -680,12 +617,12 @@ function write(skeleton, frameworks, implemented, images, markers, definitions, 
     emit(path.join(skeleton, "revenant_backports.h"), HEADER)
     emit(path.join(skeleton, "registrar.m"), REGISTRAR)
     local alias = path.relative(path.join(sdkfiles.src_root(), "revenant_alias.h"), skeleton)
-    local totals = {objc = 0, classes = 0, protocols = 0, globals = 0, globals_uncopied = 0, globals_valued = 0, device_bound = 0, c = 0, trampolines = 0, c_in_src = 0, src_only = 0, swift = 0}
+    local totals = {classes = 0, protocols = 0, globals = 0, globals_uncopied = 0, globals_valued = 0, device_bound = 0, c = 0, trampolines = 0, c_in_src = 0, src_only = 0, swift = 0}
     local outputs, seen_c, seen_global, imports_of = {}, {}, {}, {}
     local unvalued = {}
     local function output(name)
         if outputs[name] == nil then
-            outputs[name] = {classes = {}, methods = {}, protocols = {}, functions = {}, trampolines = {}, globals = {}, swift = {}, data = {},
+            outputs[name] = {classes = {}, protocols = {}, functions = {}, trampolines = {}, globals = {}, swift = {}, data = {},
                 imports = {}, import_seen = {}}
         end
         return outputs[name]
@@ -704,9 +641,8 @@ function write(skeleton, frameworks, implemented, images, markers, definitions, 
             import_of(own, string.format('#import "%s"', path.relative(path.join(sdkfiles.src_root(), framework.name, "coding", "RevenantCoding.h"), skeleton)))
         end
         imports_of[framework.name] = framework.import or ""
-        local classes, methods = objc_model(framework.rows, implemented, framework.unavailable)
+        local classes = objc_model(framework.rows, implemented, framework.unavailable)
         table.join2(own.classes, classes)
-        table.join2(own.methods, methods)
         local function image_of(name)
             return images[name] or sdkfiles.framework_image(framework.name)
         end
@@ -761,7 +697,6 @@ function write(skeleton, frameworks, implemented, images, markers, definitions, 
                 end
             end
         end
-        totals.objc = totals.objc + #methods
         totals.classes = totals.classes + #classes
         totals.protocols = totals.protocols + #own.protocols
         totals.swift = totals.swift + #own.swift + #own.data
@@ -810,8 +745,8 @@ function write(skeleton, frameworks, implemented, images, markers, definitions, 
         local out = outputs[name]
         local file = path.join(skeleton, name .. ".m")
         os.tryrm(path.join(skeleton, name .. ".c"))
-        if #out.classes > 0 or #out.methods > 0 or #out.protocols > 0 or #out.globals > 0 or #out.functions > 0 or #out.trampolines > 0 or #out.swift > 0 or #out.data > 0 or out.body then
-            emit(file, objc_source({classes = out.classes, methods = out.methods, protocols = out.protocols, globals = out.globals,
+        if #out.classes > 0 or #out.protocols > 0 or #out.globals > 0 or #out.functions > 0 or #out.trampolines > 0 or #out.swift > 0 or #out.data > 0 or out.body then
+            emit(file, objc_source({classes = out.classes, protocols = out.protocols, globals = out.globals,
                 functions = out.functions, trampolines = out.trampolines, prefix = (string.gsub(name, "[^%w_]", "_")),
                 swift = out.swift, data = out.data, body = out.body}, table.concat(out.imports, "\n"), alias))
         else
