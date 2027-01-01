@@ -239,6 +239,11 @@ public struct Song: MusicItem, Equatable, Hashable, Identifiable, Sendable, Coda
     public var station: Station? { resource.links.station }
     public var composers: MusicItemCollection<Artist>? { resource.links.composers }
     public var musicVideos: MusicItemCollection<MusicVideo>? { resource.links.musicVideos }
+    public var libraryAddedDate: Date? { resource.library.libraryAddedDate }
+    public var lastPlayedDate: Date? { resource.library.lastPlayedDate }
+    public var playCount: Int? { resource.library.playCount }
+    public var startTime: TimeInterval? { nil }
+    public var endTime: TimeInterval? { nil }
 }
 
 extension Song: RevenantCatalogResource {
@@ -350,6 +355,8 @@ public struct Album: MusicItem, Equatable, Hashable, Identifiable, Sendable, Cod
     public var genres: MusicItemCollection<Genre>? { resource.links.genres }
     public var tracks: MusicItemCollection<Track>? { resource.links.tracks }
     public var recordLabels: MusicItemCollection<RecordLabel>? { resource.links.recordLabels }
+    public var libraryAddedDate: Date? { resource.library.libraryAddedDate }
+    public var lastPlayedDate: Date? { resource.library.lastPlayedDate }
     public var appearsOn: MusicItemCollection<Playlist>? { resource.links.appearsOn }
     public var otherVersions: MusicItemCollection<Album>? { resource.links.otherVersions }
     public var relatedAlbums: MusicItemCollection<Album>? { resource.links.relatedAlbums }
@@ -469,6 +476,7 @@ public struct Artist: MusicItem, Equatable, Hashable, Identifiable, Sendable, Co
     public var singles: MusicItemCollection<Album>? { resource.links.singles }
     public var topMusicVideos: MusicItemCollection<MusicVideo>? { resource.links.topMusicVideos }
     public var topSongs: MusicItemCollection<Song>? { resource.links.topSongs }
+    public var libraryAddedDate: Date? { resource.library.libraryAddedDate }
 }
 
 extension Artist: RevenantCatalogResource {
@@ -563,6 +571,8 @@ public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, 
     public var radioShow: RadioShow? { resource.links.radioShow }
     public var featuredArtists: MusicItemCollection<Artist>? { resource.links.featuredArtists }
     public var moreByCurator: MusicItemCollection<Playlist>? { resource.links.moreByCurator }
+    public var lastPlayedDate: Date? { resource.library.lastPlayedDate }
+    public var libraryAddedDate: Date? { resource.library.libraryAddedDate }
 
     public enum Kind: Equatable, Hashable, Sendable, Codable {
         case editorial
@@ -779,6 +789,12 @@ public struct MusicVideo: MusicItem, Equatable, Hashable, Identifiable, Sendable
     public var songs: MusicItemCollection<Song>? { resource.links.songs }
     public var moreByArtist: MusicItemCollection<MusicVideo>? { resource.links.moreByArtist }
     public var moreInGenre: MusicItemCollection<MusicVideo>? { resource.links.moreInGenre }
+    public var libraryAddedDate: Date? { resource.library.libraryAddedDate }
+    public var lastPlayedDate: Date? { resource.library.lastPlayedDate }
+    public var playCount: Int? { resource.library.playCount }
+    public var startTime: TimeInterval? { nil }
+    public var endTime: TimeInterval? { nil }
+    public var isPreview: Bool { false }
 }
 
 extension MusicVideo: RevenantCatalogResource {
@@ -875,6 +891,7 @@ public struct Genre: MusicItem, Equatable, Hashable, Identifiable, Sendable, Cod
 
     public var id: MusicItemID { resource.id }
     public var name: String { resource.attributes.name ?? "" }
+    public var libraryAddedDate: Date? { resource.library.libraryAddedDate }
     public var parent: Genre? {
         guard let parentId = resource.attributes.parentId else { return nil }
         return Genre(resource: RevenantResource(id: MusicItemID(parentId),
@@ -1170,6 +1187,27 @@ public enum Track: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codab
         switch self {
         case .song(let song): return song.genres
         case .musicVideo(let video): return video.genres
+        }
+    }
+
+    public var libraryAddedDate: Date? {
+        switch self {
+        case .song(let song): return song.libraryAddedDate
+        case .musicVideo(let video): return video.libraryAddedDate
+        }
+    }
+
+    public var lastPlayedDate: Date? {
+        switch self {
+        case .song(let song): return song.lastPlayedDate
+        case .musicVideo(let video): return video.lastPlayedDate
+        }
+    }
+
+    public var playCount: Int? {
+        switch self {
+        case .song(let song): return song.playCount
+        case .musicVideo(let video): return video.playCount
         }
     }
 

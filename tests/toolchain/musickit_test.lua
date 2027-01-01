@@ -27,11 +27,12 @@ function failures(opt)
     os.mkdir(module)
     local files = {}
     for _, file in ipairs(os.files(path.join(sources, "*.swift"))) do
-        if path.filename(file) ~= "Player.swift" then
+        local ios_only = path.filename(file) == "Player.swift" or path.filename(file) == "LibraryMedia.swift"
+        if not ios_only then
             table.insert(files, file)
         end
     end
-    local built, errors = xcrun("swiftc", table.join({"-parse-as-library", "-module-name", "MusicKit",
+    local built, errors = xcrun("swiftc", table.join({"-parse-as-library", "-enable-testing", "-module-name", "MusicKit",
         "-emit-module", "-emit-module-path", path.join(module, "MusicKit.swiftmodule"),
         "-emit-library", "-o", path.join(module, "libMusicKit.dylib")}, files))
     if not built then
@@ -77,6 +78,18 @@ function failures(opt)
             table.insert(found, "the request client does not run: " .. tostring(out))
         elseif out ~= expected then
             table.insert(found, "the request client prints a different result from expected.txt:\n" .. out)
+        end
+    end
+    local library = path.join(samples, "Library", "main.swift")
+    local library_bin = path.join(scratch, "client-library")
+    local library_built, library_errors = xcrun("swiftc", {"-I", module, "-L", module, "-lMusicKit", "-Xlinker", "-rpath", "-Xlinker", module, "-o", library_bin, library})
+    if not library_built then
+        table.insert(found, "the library check does not compile against revenant's MusicKit: " .. library_errors)
+    else
+        local ran, out = run(library_bin, samples)
+        local expected = io.readfile(path.join(samples, "Library", "expected.txt"))
+        if not ran or out ~= expected then
+            table.insert(found, "the library check prints a different result from expected.txt:\n" .. tostring(out))
         end
     end
     os.rm(scratch)

@@ -89,16 +89,25 @@ struct RevenantLinkWriter {
     }
 }
 
+struct RevenantLibraryFields: Hashable, Sendable {
+    var libraryAddedDate: Date?
+    var lastPlayedDate: Date?
+    var playCount: Int?
+    var downloaded: Bool = true
+}
+
 struct RevenantResource<Attributes: RevenantResourceAttributes, Links: RevenantResourceLinks>: Codable, Hashable, Sendable {
 
     let id: MusicItemID
     let attributes: Attributes
     let links: Links
+    var library: RevenantLibraryFields
 
-    init(id: MusicItemID, attributes: Attributes, links: Links = Links()) {
+    init(id: MusicItemID, attributes: Attributes, links: Links = Links(), library: RevenantLibraryFields = RevenantLibraryFields()) {
         self.id = id
         self.attributes = attributes
         self.links = links
+        self.library = library
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -110,6 +119,7 @@ struct RevenantResource<Attributes: RevenantResourceAttributes, Links: RevenantR
         id = try container.decode(MusicItemID.self, forKey: .id)
         attributes = try container.decodeIfPresent(Attributes.self, forKey: .attributes) ?? Attributes()
         links = try Links(from: decoder)
+        library = RevenantLibraryFields()
     }
 
     func encode(to encoder: any Encoder) throws {
