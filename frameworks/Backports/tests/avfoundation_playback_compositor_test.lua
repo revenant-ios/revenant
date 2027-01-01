@@ -22,6 +22,12 @@ local CHECKS = 13
 local TRACKS = path.join(TESTS, "AVFoundation", "playback_tracks_main.m")
 local LAYER = path.join(TESTS, "AVFoundation", "playback_layer_main.m")
 local LAYER_CHECKS = 6
+local OVERLAY = path.join(TESTS, "AVFoundation", "playback_overlay_main.m")
+local OVERLAY_CHECKS = 13
+local ASYNC = path.join(TESTS, "AVFoundation", "playback_async_main.m")
+local ASYNC_CHECKS = 9
+local FORMATS = path.join(TESTS, "AVFoundation", "playback_formats_main.m")
+local FORMAT_CHECKS = 5
 
 local function clang()
     return os.iorunv("xcrun", {"--sdk", "macosx", "--find", "clang"}):trim()
@@ -57,6 +63,19 @@ local function checks(program, movie)
     return found
 end
 
+local function agree(work, name, main, movie, expected)
+    local reference = checks(build(work, name .. "_reference", {main}), movie)
+    local backport = checks(build(work, name .. "_backport", table.join({main}, PLAYBACK)), movie)
+    assert(#reference == expected, name .. ": the macOS reference printed " .. #reference .. " checks, expected " .. expected)
+    for _, line in ipairs(reference) do
+        assert(string.match(line, " yes$"), name .. ": the macOS reference does not hold: " .. line)
+    end
+    assert(#backport == #reference, name .. ": the backport printed " .. #backport .. " checks, the reference " .. #reference)
+    for index, line in ipairs(reference) do
+        assert(backport[index] == line, name .. ": the backport differs from macOS: expected '" .. line .. "', got '" .. tostring(backport[index]) .. "'")
+    end
+end
+
 function main()
     local work = workspace.fresh("avfoundation-playback-compositor")
     local movie = path.join(work, "gradient.mov")
@@ -80,6 +99,13 @@ function main()
     for _, line in ipairs(layer) do
         assert(string.match(line, " yes$"), "the overlay does not hold: " .. line)
     end
+    agree(work, "async", ASYNC, movie, ASYNC_CHECKS)
+    agree(work, "formats", FORMATS, movie, FORMAT_CHECKS)
+    local overlay = checks(build(work, "overlay_backport", table.join({OVERLAY}, PLAYBACK)), movie)
+    assert(#overlay == OVERLAY_CHECKS, "the overlay check printed " .. #overlay .. " checks, expected " .. OVERLAY_CHECKS .. ": " .. table.concat(overlay, " | "))
+    for _, line in ipairs(overlay) do
+        assert(string.match(line, " yes$"), "the overlay lifecycle does not hold: " .. line)
+    end
     os.tryrm(work)
-    print(string.format("AVFOUNDATION_PLAYBACK_COMPOSITOR_TEST passed (%d checks of playback with a custom compositor agree with macOS; two video tracks at once fail the item with an error; the layer overlay holds composed frames)", CHECKS))
+    print(string.format("AVFOUNDATION_PLAYBACK_COMPOSITOR_TEST passed (%d checks of playback with a custom compositor agree with macOS; two video tracks at once fail the item with an error; the layer overlay holds composed frames; %d async and %d pixel-format checks agree with macOS; %d overlay lifecycle checks hold)", CHECKS, ASYNC_CHECKS, FORMAT_CHECKS, OVERLAY_CHECKS))
 end
