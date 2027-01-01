@@ -410,11 +410,15 @@ else
         alias_protocols = "alias_protocols_test.lua",
         assetimage = "asset_image_backport_test.lua",
         ast_names = "ast_names_test.lua",
-        attachment ="attachment_bounds_test.lua",
-        avfoundation_content_information = "avfoundation_content_information_test.lua",
+        attachment = "attachment_bounds_test.lua",
+        audiotoolbox_event_listeners = "audiotoolbox_event_listeners_test.lua",
+        audiotoolbox_listeners = "audiotoolbox_listeners_test.lua",
+        audiotoolbox_listeners_interval = "audiotoolbox_listeners_interval_test.lua",
+        audiotoolbox_listeners_race = "audiotoolbox_listeners_race_test.lua",
         avfoundation_compositing_export = "avfoundation_compositing_export_test.lua",
-        avfoundation_legible_output = "avfoundation_legible_output_test.lua",
         avfoundation_compositing_export_defects = "avfoundation_compositing_export_defects_test.lua",
+        avfoundation_content_information = "avfoundation_content_information_test.lua",
+        avfoundation_legible_output = "avfoundation_legible_output_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
         compression = "compression_roundtrip_test.lua",
@@ -440,6 +444,8 @@ else
         lowered_import = "lowered_import_test.lua",
         lowering = "lowering_test.lua",
         markdownparser = "markdown_parser_oracle_test.lua",
+        mediaaccessibility_captions = "mediaaccessibility_captions_test.lua",
+        mediatoolbox_names = "mediatoolbox_names_test.lua",
         missing_report = "missing_report_test.lua",
         multipeer_peer = "multipeerconnectivity_peer_test.lua",
         naturallanguage = "nl_test.lua",
@@ -457,6 +463,7 @@ else
         photos_adjustment = "photos_adjustment_test.lua",
         photos_content_editing_output = "photos_content_editing_output_test.lua",
         photos_picker_citations = "photos_picker_citations_test.lua",
+        quartzcore_constants = "quartzcore_constants_test.lua",
         sec_access_control = "security_access_control_test.lua",
         sec_shared_web = "security_shared_web_test.lua",
         secure_collections = "secure_collections_test.lua",
@@ -497,6 +504,10 @@ local RUNTIME = path.absolute(path.join(os.scriptdir(), "tests", "runtime"))
 local RUNTIME_LIBS = get_config("backports_libs")
 local RUNTIME_DIRECT = {
     "AVFAudioBackports",
+    "AudioToolboxBackports",
+    "MediaAccessibilityBackports",
+    "MediaToolboxBackports",
+    "IntentsBackports",
     "AVFoundationBackports",
     "CloudKitBackports",
     "ContactsBackports",
@@ -665,6 +676,12 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("watch_connectivity")
         add_tests("imagecapture_constants")
         add_tests("cryptotokenkit_tlv_atr")
+        add_tests("audiotoolbox_listeners")
+        add_tests("audiotoolbox_event_listeners")
+        add_tests("mediaaccessibility_captions")
+        add_tests("mediatoolbox_names")
+        add_tests("addressbook_composite")
+        add_tests("intents_value_classes")
         add_tests("protocol_ck_key_value_setting")
         add_tests("secure_collections")
         add_tests("contacts_ui")

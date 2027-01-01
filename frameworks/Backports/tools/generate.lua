@@ -717,6 +717,19 @@ end
 
 local DATA_CLASS_FRAMEWORKS = {"Intents"}
 
+local function implementation_lines(folder)
+    local lines = {}
+    for line in os.iorunv("/usr/bin/grep", {"-rh", "--include=*.m", "--include=*.mm", "^@implementation ", folder}):gmatch("[^\n]+") do
+        table.insert(lines, line)
+    end
+    return lines
+end
+
+local function category_only_names()
+    return data_classes.category_only(implementation_lines(sdkfiles.src_root()),
+        implementation_lines(path.join(sdkfiles.src_root(), "Intents")))
+end
+
 local function data_classes_of(state, implemented)
     local bodies, generated, refused = {}, {}, {}
     for _, name in ipairs(DATA_CLASS_FRAMEWORKS) do
@@ -812,12 +825,19 @@ function main(...)
             references = references_of_src(device)
         end)
         local values = recorded_constant_values(state).values
+        local provided = {}
+        local categories_only = category_only_names()
+        for name in pairs(implemented) do
+            if not categories_only[name] then
+                provided[name] = true
+            end
+        end
         local bodies, generated, refused
         timing.run("generate: data classes of the frameworks that declare them", function ()
-            bodies, generated, refused = data_classes_of(state, implemented)
+            bodies, generated, refused = data_classes_of(state, provided)
         end)
         local known = {}
-        for name in pairs(implemented) do
+        for name in pairs(provided) do
             known[name] = true
         end
         local generated_count = 0
