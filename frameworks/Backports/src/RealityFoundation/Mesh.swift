@@ -540,17 +540,6 @@ extension ShapeResource {
 
 @MainActor
 extension HasModel {
-    public var visualBounds: BoundingBox {
-        let parts = coreEntity.component(of: ModelComponent.self)?.model.parts ?? []
-        guard !parts.isEmpty else { return coreEntity.boundingBox(recursive: true, excludeInactive: false) }
-        var box = BoundingBox()
-        for part in parts {
-            box.extend(with: part.boundingBox.min)
-            box.extend(with: part.boundingBox.max)
-        }
-        return box
-    }
-
     public var mesh: MeshResource? {
         guard let model = coreEntity.component(of: ModelComponent.self) else { return nil }
         return model.model.parts.count == 1 ? model.model.parts[0].mesh : nil

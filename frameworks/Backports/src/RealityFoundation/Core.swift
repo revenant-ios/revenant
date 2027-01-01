@@ -304,33 +304,23 @@ public struct __AABBRef {
 
     public func setTransformComponent(_ value: Transform) { transform = value }
 
-    public func boundingBox(recursive: Bool, excludeInactive: Bool) -> BoundingBox {
+    public var modelBounds: BoundingBox? {
+        guard let model = component(of: ModelComponent.self), !model.model.parts.isEmpty else { return nil }
         var box = BoundingBox()
-        if excludeInactive && !isActive { return box }
-        for corner in BoundingBox(min: -.one * 0.5, max: .one * 0.5).corners {
-            let placed = transform.matrix * SIMD4<Float>(corner, 1)
-            box.extend(with: SIMD3<Float>(placed.x, placed.y, placed.z))
-        }
-        guard recursive else { return box }
-        for child in children {
-            for corner in child.boundingBox(recursive: true, excludeInactive: excludeInactive).corners {
-                let placed = transform.matrix * SIMD4<Float>(corner, 1)
-                box.extend(with: SIMD3<Float>(placed.x, placed.y, placed.z))
-            }
+        for part in model.model.parts {
+            box.formUnion(part.boundingBox)
         }
         return box
     }
 
     public func visualBounds(recursive: Bool, reference: __REEntity?, excludeInactive: Bool) -> BoundingBox {
-        let box = boundingBox(recursive: recursive, excludeInactive: excludeInactive)
-        guard let reference, reference !== self else { return box }
-        let toReference = reference.transformMatrixInHierarchy.inverted * transformMatrixInHierarchy
-        var moved = BoundingBox(min: box.min, max: box.max)
-        for corner in box.corners {
-            let world = toReference * SIMD4<Float>(corner, 1)
-            moved.extend(with: SIMD3<Float>(world.x, world.y, world.z))
+        var box = BoundingBox()
+        for node in recursive ? subtree : [self] {
+            if excludeInactive && !node.isActive { continue }
+            guard let local = node.modelBounds else { continue }
+            box.formUnion(local.transformed(by: node.transformMatrix(relativeTo: reference)))
         }
-        return moved
+        return box
     }
 
     public var subtree: [__REEntity] {

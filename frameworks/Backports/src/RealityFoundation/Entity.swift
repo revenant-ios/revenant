@@ -67,7 +67,7 @@ open class Entity: HasHierarchy, HasTransform, HasSynchronization, EventSource, 
     public var isEnabledInHierarchy: Bool { coreEntity.isEnabledInHierarchy }
 
     public var __boundingBox: __AABBRef {
-        let box = coreEntity.boundingBox(recursive: false, excludeInactive: false)
+        let box = coreEntity.visualBounds(recursive: false, reference: nil, excludeInactive: false)
         return __AABBRef(min: box.min, max: box.max)
     }
 

@@ -208,7 +208,3 @@ extension HasCollision {
     }
 }
 
-@MainActor
-extension __REEntity {
-    public var visualBounds: BoundingBox { boundingBox(recursive: true, excludeInactive: false) }
-}
