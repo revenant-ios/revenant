@@ -163,6 +163,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [UserNotifications: attachments on iOS 6](reference/backports/UserNotifications/Attachments.md) | what `UNNotificationAttachment` validates and keeps, and what iOS 6 does not show |
 | [UserNotifications: delegate on iOS 6](reference/backports/UserNotifications/Delegate.md) | which delegate calls a local notification makes, what each presentation option does on iOS 6, and the default delegate that lowers the protocol |
 | [UserNotifications: authorization on iOS 6](reference/backports/UserNotifications/Authorization.md) | how the status is read from the enabled remote notification types, how a request waits for the prompt, and the limits |
+| [UserNotifications: delivered notifications on iOS 6](reference/backports/UserNotifications/Delivered.md) | what the class records as delivered, how the list and the removals work, and what iOS 6 cannot show |
 | [ActivityKit](reference/backports/ActivityKit/README.md) | the package `revenant@activitykit` |
 | [ActivityKit: availability](reference/backports/ActivityKit/ActivityKit/Availability.md) | the availability of Live Activities, and what the module answers where there is none |
 | [ActivityKit: reuse](reference/backports/ActivityKit/ActivityKit/Reuse.md) | what ActivityKit was compared against, and why |
