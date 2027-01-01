@@ -1,0 +1,436 @@
+#import "RevenantPlaybackEngine.h"
+#import "RevenantVideoCompositing.h"
+#import <objc/runtime.h>
+
+static char RevenantEngineKey;
+static NSString *const RevenantOverlayName = @"revenant.playback.overlay";
+
+NSHashTable *RevenantPlayerLayers(void)
+{
+    static NSHashTable *layers;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ layers = [NSHashTable weakObjectsHashTable]; });
+    return layers;
+}
+
+NSLock *RevenantPlayerLayersLock(void)
+{
+    static NSLock *lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock = [[NSLock alloc] init]; });
+    return lock;
+}
+
+static CMTime RevenantFrameStep(AVVideoComposition *composition)
+{
+    if (CMTIME_IS_VALID(composition.frameDuration) && CMTimeCompare(composition.frameDuration, kCMTimeZero) > 0)
+        return composition.frameDuration;
+    return CMTimeMake(1, 30);
+}
+
+static BOOL RevenantCovers(CMTime last, CMTime time, CMTime step)
+{
+    if (!CMTIME_IS_VALID(last) || !CMTIME_IS_VALID(time))
+        return NO;
+    CMTime gap = CMTimeSubtract(time, last);
+    return CMTimeCompare(gap, kCMTimeZero) >= 0 && CMTimeCompare(gap, step) < 0;
+}
+
+static AVVideoCompositionInstruction *RevenantInstructionAt(AVVideoComposition *composition, CMTime time)
+{
+    for (id instruction in composition.instructions)
+        if (CMTimeRangeContainsTime([instruction timeRange], time))
+            return instruction;
+    return nil;
+}
+
+static void RevenantReleaseBuffer(void *info, const void *data, size_t size)
+{
+    CVPixelBufferRelease((CVPixelBufferRef)info);
+}
+
+static CGImageRef RevenantImageFromBuffer(CVPixelBufferRef buffer)
+{
+    CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+    size_t width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer);
+    size_t stride = CVPixelBufferGetBytesPerRow(buffer);
+    void *base = CVPixelBufferGetBaseAddress(buffer);
+    CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferRetain(buffer);
+    CGDataProviderRef provider = CGDataProviderCreateWithData(buffer, base, stride * height, RevenantReleaseBuffer);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGImageRef image = CGImageCreate(width, height, 8, 32, stride, space,
+                                     kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst, provider, NULL, false, kCGRenderingIntentDefault);
+    CGColorSpaceRelease(space);
+    CGDataProviderRelease(provider);
+    return image;
+}
+
+static NSString *RevenantGravityFor(NSString *videoGravity)
+{
+    if ([videoGravity isEqualToString:AVLayerVideoGravityResize])
+        return kCAGravityResize;
+    if ([videoGravity isEqualToString:AVLayerVideoGravityResizeAspectFill])
+        return kCAGravityResizeAspectFill;
+    return kCAGravityResizeAspect;
+}
+
+static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
+{
+    for (CALayer *sublayer in layer.sublayers)
+        if ([sublayer.name isEqualToString:RevenantOverlayName])
+            return sublayer;
+    CALayer *overlay = [CALayer layer];
+    overlay.name = RevenantOverlayName;
+    overlay.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+    [layer addSublayer:overlay];
+    return overlay;
+}
+
+@interface RevenantPlaybackEngine (RevenantPresentation)
+- (void)presentFrame;
+@end
+
+@interface RevenantTimerTarget : NSObject
+@property (nonatomic, weak) RevenantPlaybackEngine *engine;
+@end
+
+@implementation RevenantTimerTarget
+
+- (void)fire:(NSTimer *)timer
+{
+    RevenantPlaybackEngine *engine = self.engine;
+    if (!engine) {
+        [timer invalidate];
+        return;
+    }
+    [engine presentFrame];
+}
+
+@end
+
+@implementation RevenantPlaybackEngine {
+    __weak AVPlayerItem *_item;
+    AVVideoComposition *_composition;
+    AVPlayerItemVideoOutput *_source;
+    BOOL _sourceAttached;
+    id _compositor;
+    AVVideoCompositionRenderContext *_context;
+    CVPixelBufferPoolRef _pool;
+    CGSize _poolSize;
+    CMPersistentTrackID _sourceTrackID;
+    CMTime _lastTime;
+    CVPixelBufferRef _lastFrame;
+    NSError *_error;
+    NSLock *_lock;
+    NSTimer *_timer;
+}
+
+- (instancetype)initWithItem:(AVPlayerItem *)item
+{
+    if ((self = [super init])) {
+        _item = item;
+        _lock = [[NSLock alloc] init];
+        _lastTime = kCMTimeInvalid;
+        _source = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    [_timer invalidate];
+    if (_lastFrame)
+        CVPixelBufferRelease(_lastFrame);
+    if (_pool)
+        CVPixelBufferPoolRelease(_pool);
+}
+
+- (AVVideoComposition *)composition
+{
+    [_lock lock];
+    AVVideoComposition *composition = _composition;
+    [_lock unlock];
+    return composition;
+}
+
+- (AVPlayerItemVideoOutput *)sourceOutput
+{
+    return _source;
+}
+
+- (NSError *)error
+{
+    [_lock lock];
+    NSError *error = _error;
+    [_lock unlock];
+    return error;
+}
+
+- (void)useComposition:(AVVideoComposition *)composition
+{
+    AVPlayerItem *item = _item;
+    if (!item)
+        return;
+    Class compositorClass = RevenantCompositorClassOf(composition);
+    NSSet *required = RevenantRequiredTrackIDs(composition, item.asset);
+    if (required.count > 1) {
+        [self failWith:RevenantCompositionError(@"an instruction needs more than one source track at a time, and the system supplies one video frame at a time")];
+        return;
+    }
+    AVAssetTrack *track = nil;
+    for (NSNumber *trackID in required)
+        track = [item.asset trackWithTrackID:trackID.intValue];
+    if (!track)
+        track = [[item.asset tracksWithMediaType:AVMediaTypeVideo] firstObject];
+    if (!track || track.naturalSize.width <= 0 || track.naturalSize.height <= 0) {
+        [self failWith:RevenantCompositionError(@"the item has no video track to composite")];
+        return;
+    }
+    CGSize size = composition.renderSize;
+    if (size.width <= 0 || size.height <= 0) {
+        [self failWith:RevenantCompositionError(@"the composition has no render size")];
+        return;
+    }
+
+    [_lock lock];
+    if (_compositor && [_compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
+        [_compositor cancelAllPendingVideoCompositionRequests];
+    _composition = composition;
+    _sourceTrackID = track.trackID;
+    _error = nil;
+    if (!_pool || _poolSize.width != size.width || _poolSize.height != size.height) {
+        if (_pool)
+            CVPixelBufferPoolRelease(_pool);
+        NSDictionary *attributes = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+                                     (id)kCVPixelBufferWidthKey: @((int)size.width), (id)kCVPixelBufferHeightKey: @((int)size.height)};
+        CVPixelBufferPoolCreate(kCFAllocatorDefault, NULL, (__bridge CFDictionaryRef)attributes, &_pool);
+        _poolSize = size;
+    }
+    _compositor = [[compositorClass alloc] init];
+    _context = [[AVVideoCompositionRenderContext alloc] initWithRevenantComposition:composition size:size renderScale:1.0f pool:_pool];
+    id compositor = _compositor;
+    AVVideoCompositionRenderContext *context = _context;
+    [_lock unlock];
+
+    if ([compositor respondsToSelector:@selector(renderContextChanged:)])
+        [compositor renderContextChanged:context];
+
+    AVMutableVideoCompositionLayerInstruction *layer = [AVMutableVideoCompositionLayerInstruction videoCompositionLayerInstructionWithAssetTrack:track];
+    AVMutableVideoCompositionInstruction *instruction = [AVMutableVideoCompositionInstruction videoCompositionInstruction];
+    instruction.timeRange = CMTimeRangeMake(kCMTimeZero, item.asset.duration);
+    instruction.layerInstructions = @[layer];
+    AVMutableVideoComposition *identity = [AVMutableVideoComposition videoComposition];
+    identity.renderSize = track.naturalSize;
+    identity.frameDuration = RevenantFrameStep(composition);
+    identity.instructions = @[instruction];
+    if (!_sourceAttached) {
+        [item addOutput:_source];
+        _sourceAttached = YES;
+    }
+    [item revenant_setVideoComposition:identity];
+    [self startTimer];
+    for (AVPlayerLayer *playerLayer in [self layersShowingItem:item])
+        [self attachLayer:playerLayer];
+}
+
+- (NSArray *)layersShowingItem:(AVPlayerItem *)item
+{
+    NSMutableArray *found = [NSMutableArray array];
+    [RevenantPlayerLayersLock() lock];
+    for (AVPlayerLayer *layer in RevenantPlayerLayers())
+        if (layer.player.currentItem == item)
+            [found addObject:layer];
+    [RevenantPlayerLayersLock() unlock];
+    return found;
+}
+
+- (void)failWith:(NSError *)error
+{
+    [_lock lock];
+    _error = error;
+    [_lock unlock];
+    AVPlayerItem *item = _item;
+    [item willChangeValueForKey:@"status"];
+    [item didChangeValueForKey:@"status"];
+    [item willChangeValueForKey:@"error"];
+    [item didChangeValueForKey:@"error"];
+    for (AVPlayerLayer *layer in [self layersShowingItem:item])
+        layer.hidden = YES;
+}
+
+- (void)stop
+{
+    [_timer invalidate];
+    _timer = nil;
+    [_lock lock];
+    if (_compositor && [_compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
+        [_compositor cancelAllPendingVideoCompositionRequests];
+    _compositor = nil;
+    _composition = nil;
+    _context = nil;
+    if (_lastFrame) {
+        CVPixelBufferRelease(_lastFrame);
+        _lastFrame = NULL;
+    }
+    _lastTime = kCMTimeInvalid;
+    _error = nil;
+    [_lock unlock];
+    [RevenantPlayerLayersLock() lock];
+    NSArray *layers = [RevenantPlayerLayers() allObjects];
+    [RevenantPlayerLayersLock() unlock];
+    for (AVPlayerLayer *layer in layers) {
+        [self detachLayer:layer];
+        layer.hidden = NO;
+    }
+    AVPlayerItem *item = _item;
+    if (item && _sourceAttached) {
+        [item removeOutput:_source];
+        _sourceAttached = NO;
+    }
+}
+
+- (void)attachLayer:(AVPlayerLayer *)layer
+{
+    CALayer *overlay = RevenantOverlayOf(layer);
+    overlay.frame = layer.bounds;
+    overlay.contentsGravity = RevenantGravityFor(layer.videoGravity);
+    [self startTimer];
+}
+
+- (void)startTimer
+{
+    if (_timer)
+        return;
+    RevenantTimerTarget *target = [[RevenantTimerTarget alloc] init];
+    target.engine = self;
+    _timer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 60.0 target:target selector:@selector(fire:) userInfo:nil repeats:YES];
+}
+
+- (void)detachLayer:(AVPlayerLayer *)layer
+{
+    for (CALayer *sublayer in [layer.sublayers copy])
+        if ([sublayer.name isEqualToString:RevenantOverlayName])
+            [sublayer removeFromSuperlayer];
+}
+
+- (void)presentFrame
+{
+    AVPlayerItem *item = _item;
+    if (!item || !self.composition)
+        return;
+    CMTime now = item.currentTime;
+    if (!CMTIME_IS_VALID(now))
+        return;
+    [_lock lock];
+    BOOL moved = !CMTIME_IS_VALID(_lastTime) || CMTimeCompare(now, _lastTime) != 0;
+    [_lock unlock];
+    if (!moved)
+        return;
+    CVPixelBufferRef frame = [self copyComposedFrameForItemTime:now];
+    if (!frame)
+        return;
+    NSArray *layers = [self layersShowingItem:item];
+    if (layers.count) {
+        CGImageRef image = RevenantImageFromBuffer(frame);
+        for (AVPlayerLayer *layer in layers) {
+            CALayer *overlay = RevenantOverlayOf(layer);
+            overlay.frame = layer.bounds;
+            overlay.contentsGravity = RevenantGravityFor(layer.videoGravity);
+            overlay.contents = (__bridge id)image;
+        }
+        CGImageRelease(image);
+    }
+    CVPixelBufferRelease(frame);
+}
+
+- (BOOL)hasComposedFrameForItemTime:(CMTime)time
+{
+    [_lock lock];
+    BOOL covered = _lastFrame && RevenantCovers(_lastTime, time, RevenantFrameStep(_composition));
+    [_lock unlock];
+    return covered || [_source hasNewPixelBufferForItemTime:time];
+}
+
+- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time
+{
+    [_lock lock];
+    if (_error || !_composition) {
+        [_lock unlock];
+        return NULL;
+    }
+    CMTime step = RevenantFrameStep(_composition);
+    CMTime shown = kCMTimeInvalid;
+    CVPixelBufferRef source = [_source copyPixelBufferForItemTime:time itemTimeForDisplay:&shown];
+    while (source && CMTIME_IS_VALID(shown) && CMTimeCompare(CMTimeAdd(shown, step), time) <= 0
+           && [_source hasNewPixelBufferForItemTime:time]) {
+        CVPixelBufferRelease(source);
+        source = [_source copyPixelBufferForItemTime:time itemTimeForDisplay:&shown];
+    }
+    if (!source || (CMTIME_IS_VALID(shown) && CMTimeCompare(CMTimeAdd(shown, step), time) <= 0)) {
+        if (source)
+            CVPixelBufferRelease(source);
+        CVPixelBufferRef cached = NULL;
+        if (_lastFrame && RevenantCovers(_lastTime, time, step))
+            cached = (CVPixelBufferRef)CFRetain(_lastFrame);
+        [_lock unlock];
+        return cached;
+    }
+    CMTime frameTime = CMTIME_IS_VALID(shown) ? shown : time;
+    if (_lastFrame && CMTimeCompare(frameTime, _lastTime) == 0) {
+        CVPixelBufferRelease(source);
+        CVPixelBufferRef cached = (CVPixelBufferRef)CFRetain(_lastFrame);
+        [_lock unlock];
+        return cached;
+    }
+    AVVideoCompositionInstruction *instruction = RevenantInstructionAt(_composition, frameTime);
+    if (!instruction) {
+        CVPixelBufferRelease(source);
+        [_lock unlock];
+        return NULL;
+    }
+    if (CMTIME_IS_VALID(_lastTime)) {
+        CMTime gap = CMTimeSubtract(frameTime, _lastTime);
+        if (CMTimeCompare(gap, kCMTimeZero) < 0 || CMTimeCompare(gap, CMTimeMultiply(step, 2)) > 0)
+            if ([_compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
+                [_compositor cancelAllPendingVideoCompositionRequests];
+    }
+    NSDictionary *frames = @{@(_sourceTrackID): [NSValue valueWithPointer:source]};
+    AVAsynchronousVideoCompositionRequest *request = [[AVAsynchronousVideoCompositionRequest alloc]
+        initWithRevenantRenderContext:_context time:frameTime instruction:instruction sources:frames samples:@{}];
+    [_compositor startVideoCompositionRequest:request];
+    [request revenant_waitUntilFinished];
+    CVPixelBufferRef composed = NULL;
+    if ([request revenant_error]) {
+        _error = [request revenant_error];
+    } else if (![request revenant_isCancelled]) {
+        composed = [request revenant_composedFrame];
+    }
+    CVPixelBufferRelease(source);
+    NSError *error = _error;
+    if (composed) {
+        CFRetain(composed);
+        if (_lastFrame)
+            CVPixelBufferRelease(_lastFrame);
+        _lastFrame = (CVPixelBufferRef)CFRetain(composed);
+        _lastTime = frameTime;
+    }
+    [_lock unlock];
+    if (error) {
+        [self failWith:error];
+        return NULL;
+    }
+    return composed;
+}
+
+@end
+
+RevenantPlaybackEngine *RevenantEngineOfItem(AVPlayerItem *item)
+{
+    return item ? objc_getAssociatedObject(item, &RevenantEngineKey) : nil;
+}
+
+void RevenantSetEngineOfItem(AVPlayerItem *item, RevenantPlaybackEngine *engine)
+{
+    objc_setAssociatedObject(item, &RevenantEngineKey, engine, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}

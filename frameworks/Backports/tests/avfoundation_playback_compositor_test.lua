@@ -1,0 +1,84 @@
+local workspace = import("revenant.workspace", {anonymous = true})
+local TESTS = path.absolute(os.scriptdir())
+local BACKPORTS = path.absolute(path.join(TESTS, ".."))
+local SOURCES = path.join(BACKPORTS, "src", "AVFoundation")
+local MAIN = path.join(TESTS, "AVFoundation", "playback_compositor_main.m")
+local PLAYBACK = {
+    path.join(SOURCES, "RevenantPlaybackEngine.m"),
+    path.join(SOURCES, "RevenantCompositing9.m"),
+    path.join(SOURCES, "AVPlayerItem+PlaybackCompositor9.m"),
+    path.join(SOURCES, "AVPlayerItemVideoOutput+PlaybackCompositor9.m"),
+    path.join(SOURCES, "AVPlayerLayer+PlaybackCompositor9.m"),
+    path.join(SOURCES, "AVPlayerItem+LegibleOutput7.m"),
+    path.join(SOURCES, "AVPlayerItemLegibleCues7.m"),
+    path.join(SOURCES, "AVPlayerItemLegibleOutput7.m"),
+    path.join(SOURCES, "AVAssetExportSession+CustomCompositor9.m"),
+    path.join(SOURCES, "AVAsynchronousVideoCompositionRequest9.m"),
+    path.join(SOURCES, "AVVideoCompositionRenderContext9.m"),
+    path.join(SOURCES, "AVVideoComposition+CustomCompositor9.m"),
+}
+local CHECKS = 13
+local TRACKS = path.join(TESTS, "AVFoundation", "playback_tracks_main.m")
+local LAYER = path.join(TESTS, "AVFoundation", "playback_layer_main.m")
+local LAYER_CHECKS = 6
+
+local function clang()
+    return os.iorunv("xcrun", {"--sdk", "macosx", "--find", "clang"}):trim()
+end
+
+local function macos_sdk()
+    return os.iorunv("xcrun", {"--sdk", "macosx", "--show-sdk-path"}):trim()
+end
+
+local function build(work, name, sources)
+    local output = path.join(work, name)
+    local flags = {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-I", SOURCES, "-framework", "Foundation", "-framework", "AVFoundation",
+                   "-framework", "CoreMedia", "-framework", "CoreVideo", "-framework", "CoreGraphics", "-framework", "QuartzCore"}
+    os.vrunv(clang(), table.join(flags, sources, {"-o", output}))
+    return output
+end
+
+local function lines(text)
+    local found = {}
+    for line in string.gmatch(text, "([^\n]*)\n") do
+        table.insert(found, line)
+    end
+    return found
+end
+
+local function checks(program, movie)
+    local found = {}
+    for line in string.gmatch(os.iorunv(program, {movie}), "([^\n]*)\n") do
+        if string.match(line, "^CHECK ") then
+            table.insert(found, line)
+        end
+    end
+    return found
+end
+
+function main()
+    local work = workspace.fresh("avfoundation-playback-compositor")
+    local movie = path.join(work, "gradient.mov")
+    local reference = checks(build(work, "reference", {MAIN}), movie)
+    local backport = checks(build(work, "backport", table.join({MAIN}, PLAYBACK)), movie)
+    assert(#reference == CHECKS, "the macOS reference printed " .. #reference .. " checks, expected " .. CHECKS)
+    for _, line in ipairs(reference) do
+        assert(string.match(line, " yes$"), "the macOS reference does not hold: " .. line)
+    end
+    assert(#backport == #reference, "the backport printed " .. #backport .. " checks, the reference " .. #reference)
+    for index, line in ipairs(reference) do
+        assert(backport[index] == line, "the backport differs from macOS: expected '" .. line .. "', got '" .. tostring(backport[index]) .. "'")
+    end
+    local two_tracks = lines(os.iorunv(build(work, "tracks_reference", {TRACKS}), {movie}))
+    assert(two_tracks[1] == "STATUS 1" and two_tracks[2] == "ERROR no", "macOS plays the two-track composition: " .. table.concat(two_tracks, " | "))
+    local refused = lines(os.iorunv(build(work, "tracks_backport", table.join({TRACKS}, PLAYBACK)), {movie}))
+    assert(refused[1] == "STATUS 2" and refused[2] == "ERROR yes", "the backport must fail the item with an error for two tracks at once: " .. table.concat(refused, " | "))
+    assert(string.match(refused[3] or "", "one video frame at a time"), "the error must say why: " .. table.concat(refused, " | "))
+    local layer = lines(os.iorunv(build(work, "layer_backport", table.join({LAYER}, PLAYBACK)), {movie}))
+    assert(#layer == LAYER_CHECKS, "the layer check printed " .. #layer .. " lines, expected " .. LAYER_CHECKS)
+    for _, line in ipairs(layer) do
+        assert(string.match(line, " yes$"), "the overlay does not hold: " .. line)
+    end
+    os.tryrm(work)
+    print(string.format("AVFOUNDATION_PLAYBACK_COMPOSITOR_TEST passed (%d checks of playback with a custom compositor agree with macOS; two video tracks at once fail the item with an error; the layer overlay holds composed frames)", CHECKS))
+end

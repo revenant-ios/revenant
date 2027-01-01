@@ -1,0 +1,41 @@
+#import <AVFoundation/AVFoundation.h>
+#import <CoreVideo/CoreVideo.h>
+#import <QuartzCore/QuartzCore.h>
+
+@interface RevenantPlaybackEngine : NSObject
+
+- (instancetype)initWithItem:(AVPlayerItem *)item;
+- (void)useComposition:(AVVideoComposition *)composition;
+- (void)stop;
+- (AVVideoComposition *)composition;
+- (AVPlayerItemVideoOutput *)sourceOutput;
+- (NSError *)error;
+- (BOOL)hasComposedFrameForItemTime:(CMTime)time;
+- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time CF_RETURNS_RETAINED;
+- (void)attachLayer:(AVPlayerLayer *)layer;
+- (void)detachLayer:(AVPlayerLayer *)layer;
+
+@end
+
+RevenantPlaybackEngine *RevenantEngineOfItem(AVPlayerItem *item);
+void RevenantSetEngineOfItem(AVPlayerItem *item, RevenantPlaybackEngine *engine);
+NSHashTable *RevenantPlayerLayers(void);
+NSLock *RevenantPlayerLayersLock(void);
+void RevenantInstallPlaybackHooks(void);
+void RevenantRecordVideoOutput(AVPlayerItemOutput *output, AVPlayerItem *item);
+
+@interface AVPlayerItem (RevenantPlaybackCompositor9)
+- (void)revenant_setVideoComposition:(AVVideoComposition *)composition;
+- (AVVideoComposition *)revenant_videoComposition;
+- (AVPlayerItemStatus)revenant_status;
+- (NSError *)revenant_error;
+@end
+
+@interface AVPlayerItemVideoOutput (RevenantPlaybackCompositor9)
+- (CVPixelBufferRef)revenant_copyPixelBufferForItemTime:(CMTime)itemTime itemTimeForDisplay:(CMTime *)itemTimeForDisplay;
+- (BOOL)revenant_hasNewPixelBufferForItemTime:(CMTime)itemTime;
+@end
+
+@interface AVPlayerLayer (RevenantPlaybackCompositor9)
+- (void)revenant_setPlayer:(AVPlayer *)player;
+@end

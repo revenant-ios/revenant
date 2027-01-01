@@ -3,6 +3,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
 #import "RevenantLegibleOutput.h"
+#import "RevenantPlaybackEngine.h"
 
 static char revenant_legible_outputs_key;
 
@@ -10,6 +11,7 @@ static char revenant_legible_outputs_key;
 
 - (void)revenant_addOutput:(AVPlayerItemOutput *)output
 {
+    RevenantRecordVideoOutput(output, self);
     if (![output isKindOfClass:[AVPlayerItemLegibleOutput class]]) {
         [self revenant_addOutput:output];
         return;
