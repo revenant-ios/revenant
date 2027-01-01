@@ -98,8 +98,14 @@
     if (_listener != nil) {
         return;
     }
+    __weak MCNearbyServiceAdvertiser *weakSelf = self;
     RevenantMCListener *listener = [[RevenantMCListener alloc] initWithHandler:^(int descriptor) {
-        [self receiveInvitationOn:descriptor];
+        MCNearbyServiceAdvertiser *advertiser = weakSelf;
+        if (advertiser) {
+            [advertiser receiveInvitationOn:descriptor];
+        } else {
+            close(descriptor);
+        }
     }];
     if (![listener start]) {
         [self reportStartFailure];
@@ -196,6 +202,11 @@
     _service = nil;
     [_listener stop];
     _listener = nil;
+}
+
+- (void)dealloc
+{
+    [self stopAdvertisingPeer];
 }
 
 @end

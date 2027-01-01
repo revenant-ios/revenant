@@ -193,6 +193,19 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
     return self;
 }
 
+- (void)dealloc
+{
+    [_mesh stop];
+    NSArray *links;
+    @synchronized (_links) {
+        links = [_links copy];
+        [_links removeAllObjects];
+    }
+    for (RevenantMCLink *link in links) {
+        [link.connection close];
+    }
+}
+
 - (dispatch_queue_t)revenantQueue
 {
     return _queue;
@@ -325,7 +338,12 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         if (_mesh == nil) {
             __weak MCSession *weakSelf = self;
             RevenantMCListener *listener = [[RevenantMCListener alloc] initWithHandler:^(int descriptor) {
-                [weakSelf acceptMeshOn:descriptor];
+                MCSession *session = weakSelf;
+                if (session) {
+                    [session acceptMeshOn:descriptor];
+                } else {
+                    close(descriptor);
+                }
             }];
             if (![listener start]) {
                 return 0;
@@ -413,9 +431,16 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         return;
     }
     NSArray *certificates = link.secure ? [link.connection peerCertificates] : nil;
+    __weak MCSession *weakSelf = self;
+    dispatch_queue_t queue = _queue;
     [delegate session:self didReceiveCertificate:certificates fromPeer:link.peer certificateHandler:^(BOOL accept) {
-        dispatch_async(self->_queue, ^{
-            [self finishLink:link accepted:accept];
+        dispatch_async(queue, ^{
+            MCSession *session = weakSelf;
+            if (session) {
+                [session finishLink:link accepted:accept];
+            } else {
+                [link.connection close];
+            }
         });
     }];
 }
@@ -431,14 +456,15 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         return;
     }
     __weak MCSession *weakSelf = self;
+    dispatch_queue_t queue = _queue;
     [link.connection startReadingWithFrames:^(uint8_t type, NSData *payload) {
-        MCSession *session = weakSelf;
-        dispatch_async(session->_queue, ^{
+        dispatch_sync(queue, ^{
+            MCSession *session = weakSelf;
             [session handleFrameType:type payload:payload fromLink:link];
         });
     } closed:^{
-        MCSession *session = weakSelf;
-        dispatch_async(session->_queue, ^{
+        dispatch_async(queue, ^{
+            MCSession *session = weakSelf;
             [session linkClosed:link];
         });
     }];

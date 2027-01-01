@@ -25,6 +25,8 @@ local TLS_SOURCES = {
 
 local MODES = {
     "connection",
+    "lifetime",
+    "descriptors",
 }
 
 local function clang()

@@ -1,17 +1,20 @@
 #import "RevenantMCPrivate.h"
 #import <errno.h>
 #import <netinet/in.h>
+#import <poll.h>
 #import <sys/socket.h>
 #import <unistd.h>
 
 static const uint16_t kRevenantListenFirstPort = 49152;
 static const uint32_t kRevenantListenPortCount = 16384;
 static const int kRevenantListenAttempts = 64;
+static const int kRevenantAcceptTickMilliseconds = 200;
 
 @implementation RevenantMCListener {
     void (^_handler)(int descriptor);
     int _descriptor;
     uint16_t _port;
+    BOOL _stopped;
 }
 
 - (instancetype)initWithHandler:(void (^)(int descriptor))handler
@@ -99,10 +102,14 @@ static int revenant_listen(int family, uint16_t *port)
 
 - (void)acceptLoop:(int)descriptor
 {
-    while (YES) {
+    while (![self isStopped]) {
+        struct pollfd entry = {.fd = descriptor, .events = POLLIN, .revents = 0};
+        if (poll(&entry, 1, kRevenantAcceptTickMilliseconds) <= 0) {
+            continue;
+        }
         int accepted = accept(descriptor, NULL, NULL);
         if (accepted < 0) {
-            if (errno == EINTR) {
+            if (errno == EINTR || errno == ECONNABORTED || errno == EAGAIN) {
                 continue;
             }
             break;
@@ -113,13 +120,19 @@ static int revenant_listen(int family, uint16_t *port)
         }];
     }
     close(descriptor);
-    _descriptor = -1;
+}
+
+- (BOOL)isStopped
+{
+    @synchronized (self) {
+        return _stopped;
+    }
 }
 
 - (void)stop
 {
-    if (_descriptor >= 0) {
-        shutdown(_descriptor, SHUT_RDWR);
+    @synchronized (self) {
+        _stopped = YES;
     }
 }
 
