@@ -3,6 +3,7 @@
 #import "RevenantPlaybackEngine.h"
 
 static char RevenantOutputItemKey;
+static char RevenantSourceOutputKey;
 
 @interface RevenantWeakPlaybackItem : NSObject
 @property (nonatomic, weak) AVPlayerItem *item;
@@ -27,4 +28,21 @@ AVPlayerItem *RevenantVideoOutputItem(AVPlayerItemVideoOutput *output)
 {
     RevenantWeakPlaybackItem *holder = objc_getAssociatedObject(output, &RevenantOutputItemKey);
     return holder.item;
+}
+
+void RevenantSetSourceOutput(AVPlayerItem *item, AVPlayerItemOutput *output)
+{
+    objc_setAssociatedObject(item, &RevenantSourceOutputKey, output, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+NSArray *RevenantVisibleOutputs(AVPlayerItem *item, NSArray *outputs)
+{
+    AVPlayerItemOutput *source = objc_getAssociatedObject(item, &RevenantSourceOutputKey);
+    if (!source)
+        return outputs;
+    NSMutableArray *visible = [NSMutableArray arrayWithCapacity:outputs.count];
+    for (AVPlayerItemOutput *output in outputs)
+        if (output != source)
+            [visible addObject:output];
+    return visible;
 }

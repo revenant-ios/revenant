@@ -297,6 +297,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
     OSType _renderFormat;
     OSType _poolFormat;
     CMTime _requestedTime;
+    CMTime _position;
     CMTime _delivered;
     CMTime _presented;
     NSHashTable *_layers;
@@ -308,6 +309,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
         _item = item;
         _lock = [[NSLock alloc] init];
         _requestedTime = kCMTimeInvalid;
+        _position = kCMTimeInvalid;
         _delivered = kCMTimeInvalid;
         _presented = kCMTimeInvalid;
         _ready = [NSMutableArray array];
@@ -435,6 +437,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
     identity.instructions = @[instruction];
     if (!_sourceAttached) {
         [item addOutput:_source];
+        RevenantSetSourceOutput(item, _source);
         _sourceAttached = YES;
     }
     [item revenant_setVideoComposition:identity];
@@ -489,6 +492,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
     AVPlayerItem *item = _item;
     if (item && _sourceAttached) {
         [item removeOutput:_source];
+        RevenantSetSourceOutput(item, nil);
         _sourceAttached = NO;
     }
 }
@@ -579,7 +583,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
     CMTime now = item.currentTime;
     if (!CMTIME_IS_VALID(now))
         return;
-    [self requestFrameForItemTime:now];
+    [self requestFramesAheadOfItemTime:now];
     [_lock lock];
     RevenantReadyFrame *ready = _error ? nil : [self readyFrameAtTimeLocked:now];
     BOOL fresh = ready && (!CMTIME_IS_VALID(_presented) || CMTimeCompare(ready.time, _presented) != 0);
@@ -616,6 +620,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
 {
     _generation++;
     _requestedTime = kCMTimeInvalid;
+    _position = kCMTimeInvalid;
     id compositor = _compositor;
     if (!compositor)
         return;
@@ -639,6 +644,25 @@ static dispatch_queue_t RevenantRenderQueue(void)
     return source;
 }
 
+- (void)requestFramesAheadOfItemTime:(CMTime)time
+{
+    [_lock lock];
+    if (!_composition || !CMTIME_IS_VALID(time)) {
+        [_lock unlock];
+        return;
+    }
+    CMTime step = RevenantFrameStep(_composition);
+    if (CMTIME_IS_VALID(_position)) {
+        CMTime gap = CMTimeSubtract(time, _position);
+        if (CMTimeCompare(gap, kCMTimeZero) < 0 || CMTimeCompare(gap, CMTimeMultiply(step, 2)) > 0)
+            [self cancelPendingLocked];
+    }
+    _position = time;
+    [_lock unlock];
+    [self requestFrameForItemTime:time];
+    [self requestFrameForItemTime:CMTimeAdd(time, step)];
+}
+
 - (void)requestFrameForItemTime:(CMTime)time
 {
     [_lock lock];
@@ -647,11 +671,6 @@ static dispatch_queue_t RevenantRenderQueue(void)
         return;
     }
     CMTime step = RevenantFrameStep(_composition);
-    if (CMTIME_IS_VALID(_requestedTime)) {
-        CMTime gap = CMTimeSubtract(time, _requestedTime);
-        if (CMTimeCompare(gap, kCMTimeZero) < 0 || CMTimeCompare(gap, CMTimeMultiply(step, 2)) > 0)
-            [self cancelPendingLocked];
-    }
     if (_inFlight >= 2 || (CMTIME_IS_VALID(_requestedTime) && RevenantCovers(_requestedTime, time, step))) {
         [_lock unlock];
         return;
@@ -737,7 +756,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
 
 - (BOOL)hasComposedFrameForItemTime:(CMTime)time
 {
-    [self requestFrameForItemTime:time];
+    [self requestFramesAheadOfItemTime:time];
     [_lock lock];
     RevenantReadyFrame *frame = _error ? nil : [self readyFrameAtTimeLocked:time];
     BOOL covers = frame && _composition && RevenantCovers(frame.time, time, RevenantFrameStep(_composition));
@@ -748,7 +767,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
 
 - (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time displayTime:(CMTime *)displayTime pixelFormat:(OSType)format
 {
-    [self requestFrameForItemTime:time];
+    [self requestFramesAheadOfItemTime:time];
     [_lock lock];
     RevenantReadyFrame *frame = _error ? nil : [self readyFrameAtTimeLocked:time];
     CVPixelBufferRef buffer = frame ? (CVPixelBufferRef)CFRetain(frame.buffer) : NULL;
@@ -775,19 +794,6 @@ void RevenantDetachOverlay(AVPlayerLayer *layer)
 {
     RevenantOverlayLayer *overlay = RevenantOverlayOf(layer);
     [overlay.engine detachLayer:layer];
-}
-
-NSArray *RevenantVisibleOutputs(AVPlayerItem *item, NSArray *outputs)
-{
-    RevenantPlaybackEngine *engine = RevenantEngineOfItem(item);
-    if (!engine)
-        return outputs;
-    AVPlayerItemVideoOutput *source = engine.sourceOutput;
-    NSMutableArray *visible = [NSMutableArray arrayWithCapacity:outputs.count];
-    for (AVPlayerItemOutput *output in outputs)
-        if (output != source)
-            [visible addObject:output];
-    return visible;
 }
 
 RevenantPlaybackEngine *RevenantEngineOfItem(AVPlayerItem *item)
