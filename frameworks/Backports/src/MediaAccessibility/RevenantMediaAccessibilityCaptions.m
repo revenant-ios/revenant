@@ -48,10 +48,20 @@ static void revenant_ma_post_settings_changed(void)
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), kMACaptionAppearanceSettingsChangedNotification, NULL, NULL, true);
 }
 
+static NSArray<NSString *> *revenant_ma_selection(NSString *identifier)
+{
+    NSString *base = [[identifier componentsSeparatedByString:@"-"] firstObject];
+    return [base isEqualToString:identifier] ? @[identifier] : @[identifier, base];
+}
+
 static NSArray *revenant_ma_languages(NSString *name)
 {
     CFArrayRef stored = (CFArrayRef)revenant_ma_stored(name);
-    return stored ? CFBridgingRelease(stored) : @[];
+    if (stored) {
+        return CFBridgingRelease(stored);
+    }
+    NSString *preferred = [NSLocale preferredLanguages].firstObject;
+    return preferred ? revenant_ma_selection(preferred) : @[];
 }
 
 static NSString *revenant_ma_language_key(MACaptionAppearanceDomain domain)
@@ -79,14 +89,7 @@ bool MACaptionAppearanceAddSelectedLanguage(MACaptionAppearanceDomain domain, CF
         return false;
     }
     NSArray<NSString *> *previous = revenant_ma_languages(revenant_ma_language_key(domain));
-    NSMutableArray<NSString *> *languages = [previous mutableCopy];
-    NSString *base = [[identifier componentsSeparatedByString:@"-"] firstObject];
-    [languages removeObject:identifier];
-    [languages removeObject:base];
-    [languages insertObject:identifier atIndex:0];
-    if (![base isEqualToString:identifier]) {
-        [languages insertObject:base atIndex:1];
-    }
+    NSArray<NSString *> *languages = revenant_ma_selection(identifier);
     revenant_ma_store(revenant_ma_language_key(domain), (__bridge CFArrayRef)languages);
     if (domain == kMACaptionAppearanceDomainUser && ![languages isEqualToArray:previous]) {
         revenant_ma_post_settings_changed();

@@ -37,13 +37,14 @@ Setters persist under `com.revenant.mediaaccessibility` (the app's own preferenc
 `com.apple.mediaaccessibility`, so an app cannot change the user's system caption settings. The keys are `DisplayType` (one value
 for both domains, as the simulator's framework keeps it), `SelectedLanguages.Default` and `SelectedLanguages.User`.
 
-`MACaptionAppearanceAddSelectedLanguage` puts the language first and its base language second, without duplicates, and returns
-true. The simulator does the same (`fr-CA` then `fr`).
+`MACaptionAppearanceAddSelectedLanguage` sets the selected list to the language and then its base language (`fr-CA`, `fr`), and
+returns true. It replaces the list rather than adding to it: the simulator gives `de` alone after `de` is added to `fr-CA`, `fr`.
 
 ## Differences from Apple
 
-- The default selected languages are empty. The simulator returns the device's language list, for example
-  `en-US@rg=plzzzz` and `en` for the en_US device, in a form this backport does not reproduce.
+- The default selected languages are the first preferred language and its base (`NSLocale`), as the simulator's framework gives
+  two entries. The simulator's entry is `en-US@rg=plzzzz` (a region format suffix iOS 6 has no equivalent for), so the backport gives
+  `en-US` and `en`.
 - `kMACaptionAppearanceDomainVideoConferencing` (iOS 27) is read as the default domain.
 - `MACaptionAppearanceIsCustomized` and the profile functions are iOS 26 and iOS 27 additions outside the gap, and are not built.
 

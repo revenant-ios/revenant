@@ -109,6 +109,9 @@ int main(int argc, char **argv)
         CFArrayRef audible = MAAudibleMediaCopyPreferredCharacteristics();
         printf("audible %ld\n", (long)CFArrayGetCount(audible));
         CFRelease(audible);
+        CFArrayRef defaults = MACaptionAppearanceCopySelectedLanguages(kMACaptionAppearanceDomainUser);
+        printf("default languages %ld first is preferred %d\n", (long)CFArrayGetCount(defaults), [[(__bridge NSArray *)defaults firstObject] isEqualToString:[[NSLocale preferredLanguages] firstObject]]);
+        CFRelease(defaults);
         printf("add language %d\n", (int)MACaptionAppearanceAddSelectedLanguage(kMACaptionAppearanceDomainUser, CFSTR("fr-CA")));
         pump();
         printf("changes after language add local %d darwin %d\n", local_changes, darwin_changes);

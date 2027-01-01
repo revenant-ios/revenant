@@ -48,6 +48,7 @@ font 5 AvenirNext-Medium behavior 1
 font 6 .SavoyeLetPlainCC behavior 1
 font 7 Copperplate-Bold behavior 1
 audible 0
+default languages 2 first is preferred 1
 add language 1
 changes after language add local 1 darwin 1
 add language again 1
