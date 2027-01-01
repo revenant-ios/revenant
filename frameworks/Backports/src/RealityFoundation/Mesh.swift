@@ -470,7 +470,6 @@ open class ModelEntity: Entity, HasModel {
         set {
             if let newValue {
                 coreEntity.setComponent(newValue)
-                generateCollisionShapes(recursive: false)
             } else {
                 coreEntity.removeComponent(of: ModelComponent.self)
             }
