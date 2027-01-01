@@ -44,6 +44,7 @@ static void revenant_wait(NSTimeInterval seconds)
 
 REVENANT_CASE(multipeer_ui)
 {
+    revenant_text_host();
     UIWindow *window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     UIViewController *root = [[UIViewController alloc] init];
     window.rootViewController = root;
@@ -87,23 +88,27 @@ REVENANT_CASE(multipeer_ui)
         address.sin_family = AF_INET;
         address.sin_port = htons(port);
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        NSArray *addresses = @[[NSData dataWithBytes:&address length:sizeof address]];
+        struct sockaddr_in6 loopback6 = {0};
+        loopback6.sin6_len = sizeof loopback6;
+        loopback6.sin6_family = AF_INET6;
+        loopback6.sin6_port = htons(port);
+        loopback6.sin6_addr = in6addr_loopback;
+        NSArray *addresses = @[[NSData dataWithBytes:&address length:sizeof address], [NSData dataWithBytes:&loopback6 length:sizeof loopback6]];
         NSData *context = [@"accept" dataUsingEncoding:NSUTF8StringEncoding];
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             RevenantMCSendInvitation(addresses, hostPeer, remoteSession, context, 20, remotePeer, NO);
         });
     }
 
+    Ivar alertIvar = class_getInstanceVariable([assistant class], "_alert");
     UIAlertView *alert = nil;
     NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:10];
-    while (alert == nil && [limit timeIntervalSinceNow] > 0) {
+    while (alert.window == nil && [limit timeIntervalSinceNow] > 0) {
         revenant_wait(0.2);
-        for (UIWindow *candidate in [UIApplication sharedApplication].windows) {
-            UIView *found = revenant_find_view(candidate, [UIAlertView class]);
-            if (found) {
-                alert = (UIAlertView *)found;
-            }
-        }
+        alert = alertIvar ? (UIAlertView *)object_getIvar(assistant, alertIvar) : nil;
+    }
+    if (alert.window == nil || alert.hidden) {
+        alert = nil;
     }
     revenant_expect_true(@"an invitation is shown on the screen by the advertiser assistant", alert != nil && assistantDelegate.presented,
                          negative ? @"the assistant was never started, so no invitation was shown" : @"no alert appeared");

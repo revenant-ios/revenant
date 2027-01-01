@@ -139,7 +139,10 @@ REVENANT_CASE(multipeer_session)
     loopback6.sin6_port = htons(port);
     loopback6.sin6_addr = in6addr_loopback;
     NSArray *addresses = @[[NSData dataWithBytes:&address length:sizeof address], [NSData dataWithBytes:&loopback6 length:sizeof loopback6]];
-    RevenantMCSendInvitation(addresses, hostPeer, guest.session, [@"accept" dataUsingEncoding:NSUTF8StringEncoding], 20, guestPeer, NO);
+    NSData *accept = [@"accept" dataUsingEncoding:NSUTF8StringEncoding];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        RevenantMCSendInvitation(addresses, hostPeer, guest.session, accept, 20, guestPeer, NO);
+    });
 
     run_until(15, ^BOOL {
         return [guest hasState:MCSessionStateConnected] && [host hasState:MCSessionStateConnected];

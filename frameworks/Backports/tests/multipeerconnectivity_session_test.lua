@@ -122,6 +122,31 @@ local REFUSED_BROWSER = {
     "end browser",
 }
 
+local LEAVE_ADVERTISER = {
+    "ready advertiser",
+    "invitation sess-guest accept",
+    "state sess-guest connecting",
+    "certificate nil",
+    "state sess-guest connected",
+    "resource start resource.txt",
+}
+
+local LEAVE_BROWSER = {
+    "found sess-host host",
+    "state sess-host connecting",
+    "certificate nil",
+    "state sess-host connected",
+    "resource sent failed 1",
+    "state sess-host notConnected",
+    "lost sess-host",
+    "end browser",
+}
+
+local CONNECT_TIMEOUT = {
+    "expired deadline makes no connection",
+    "refused address fails at once",
+}
+
 local MESH_ADVERTISER = {
     "ready advertiser",
     "invitation sess-guest accept",
@@ -241,6 +266,14 @@ function main()
     compare("the IPv6 advertiser", DEFAULT_ADVERTISER, advertiser)
     compare("the IPv6 browser", DEFAULT_BROWSER, browser)
 
+    advertiser, browser = run_pair(binary, work, "leave", "none", "leave-advertiser", "leave-browser", "sess-guest")
+    compare("the leaving advertiser", LEAVE_ADVERTISER, advertiser)
+    compare("the browser that loses its resource", LEAVE_BROWSER, browser)
+
+    local timeout_out = path.join(work, "connect-timeout.out")
+    os.execv("sh", {"-c", string.format("'%s' connect-timeout '%s' connect-timeout none > '%s' 2>&1", binary, work, timeout_out)})
+    compare("the connect timeout", CONNECT_TIMEOUT, lines_of(io.readfile(timeout_out)))
+
     local mesh_out = {}
     local script = string.format("'%s' advertise '%s' mesh sess-guest none > '%s/mesh-host.out' 2>&1 & sleep 2; '%s' browse '%s' mesh sess-guest none > '%s/mesh-guest.out' 2>&1 & '%s' browse '%s' mesh sess-peer none > '%s/mesh-peer.out' 2>&1; wait",
         binary, work, work, binary, work, work, binary, work, work)
@@ -250,5 +283,5 @@ function main()
     contains_all("the mesh peer", MESH_PEER, lines_of(io.readfile(path.join(work, "mesh-peer.out"))))
 
     os.tryrm(work)
-    print("MULTIPEER_SESSION_TEST passed (plain, default encrypted with wire check, identities on both sides, rejected, refused, three-process mesh)")
+    print("MULTIPEER_SESSION_TEST passed (plain, default encrypted with wire check, identities on both sides, rejected, refused, a peer that leaves with a resource pending, the connect deadline, three-process mesh)")
 end

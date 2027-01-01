@@ -9,6 +9,7 @@
 #import <MultipeerConnectivity/MCNearbyServiceAdvertiser.h>
 #import <MultipeerConnectivity/MCNearbyServiceBrowser.h>
 #import <arpa/inet.h>
+#import <fcntl.h>
 #import <netinet/in.h>
 #import <pthread.h>
 #import <stdio.h>
@@ -193,6 +194,9 @@ static void start_relay(void)
 - (void)session:(MCSession *)session didStartReceivingResourceWithName:(NSString *)resourceName fromPeer:(MCPeerID *)peerID withProgress:(NSProgress *)progress
 {
     say([NSString stringWithFormat:@"resource start %@", resourceName]);
+    if ([mode isEqualToString:@"leave"]) {
+        exit(0);
+    }
 }
 
 - (void)session:(MCSession *)session didFinishReceivingResourceWithName:(NSString *)resourceName fromPeer:(MCPeerID *)peerID atURL:(NSURL *)localURL withError:(NSError *)error
@@ -234,6 +238,16 @@ static void start_relay(void)
     MCSession *session = self.session;
     MCPeerID *remote = self.remote;
     if ([mode isEqualToString:@"mesh"]) {
+        return;
+    }
+    if ([mode isEqualToString:@"leave"]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0), dispatch_get_main_queue(), ^{
+            NSURL *file = [NSURL fileURLWithPath:[scratchDirectory stringByAppendingPathComponent:@"resource.txt"]];
+            [bytes_of(@"resource-body") writeToURL:file atomically:NO];
+            [session sendResourceAtURL:file withName:@"resource.txt" toPeer:remote withCompletionHandler:^(NSError *error) {
+                say([NSString stringWithFormat:@"resource sent %@", error ? [NSString stringWithFormat:@"failed %ld", (long)error.code] : @"ok"]);
+            }];
+        });
         return;
     }
     if (![mode isEqualToString:@"plain"]) {
@@ -348,10 +362,35 @@ static void run_browser(Side *side)
     say(@"end browser");
 }
 
+static void run_connect_timeout(void)
+{
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in address = {0};
+    address.sin_len = sizeof address;
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(listener, (struct sockaddr *)&address, sizeof address);
+    listen(listener, 4);
+    socklen_t length = sizeof address;
+    getsockname(listener, (struct sockaddr *)&address, &length);
+    NSData *open = [NSData dataWithBytes:&address length:sizeof address];
+    int expired = RevenantMCConnectAny(@[open], [NSDate dateWithTimeIntervalSinceNow:-1]);
+    say(expired < 0 ? @"expired deadline makes no connection" : @"expired deadline connected");
+    close(listener);
+    NSDate *started = [NSDate date];
+    int refused = RevenantMCConnectAny(@[open], [NSDate dateWithTimeIntervalSinceNow:5]);
+    NSTimeInterval elapsed = -[started timeIntervalSinceNow];
+    say(refused < 0 && elapsed < 2 ? @"refused address fails at once" : [NSString stringWithFormat:@"refused address waited %.2f s", elapsed]);
+}
+
 int main(int argc, const char **argv)
 {
     @autoreleasepool {
         setlinebuf(stdout);
+        if (argc > 1 && strcmp(argv[1], "connect-timeout") == 0) {
+            run_connect_timeout();
+            return 0;
+        }
         BOOL advertise = argc > 1 && strcmp(argv[1], "advertise") == 0;
         scratchDirectory = argc > 2 ? [NSString stringWithUTF8String:argv[2]] : NSTemporaryDirectory();
         mode = argc > 3 ? [NSString stringWithUTF8String:argv[3]] : @"plain";
@@ -362,7 +401,7 @@ int main(int argc, const char **argv)
         side.me = [[MCPeerID alloc] initWithDisplayName:advertise ? @"sess-host" : guest];
         MCEncryptionPreference preference = MCEncryptionRequired;
         NSArray *own = nil;
-        if ([mode isEqualToString:@"plain"]) {
+        if ([mode isEqualToString:@"plain"] || [mode isEqualToString:@"leave"]) {
             preference = MCEncryptionNone;
         } else if ([mode isEqualToString:@"refused"]) {
             preference = advertise ? MCEncryptionNone : MCEncryptionRequired;
