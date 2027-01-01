@@ -55,12 +55,6 @@ static char revenant_legible_outputs_key;
     [self revenant_selectionDidChange];
 }
 
-- (void)revenant_selectMediaOptionAutomaticallyInMediaSelectionGroup:(AVMediaSelectionGroup *)group
-{
-    [self revenant_selectMediaOptionAutomaticallyInMediaSelectionGroup:group];
-    [self revenant_selectionDidChange];
-}
-
 - (void)revenant_selectionDidChange
 {
     NSArray *legible;
@@ -81,7 +75,6 @@ REVENANT_SETUP(start, revenant_install_legible_output7)
         {@selector(removeOutput:), @selector(revenant_removeOutput:)},
         {@selector(outputs), @selector(revenant_outputs)},
         {@selector(selectMediaOption:inMediaSelectionGroup:), @selector(revenant_selectMediaOption:inMediaSelectionGroup:)},
-        {@selector(selectMediaOptionAutomaticallyInMediaSelectionGroup:), @selector(revenant_selectMediaOptionAutomaticallyInMediaSelectionGroup:)},
     };
     for (size_t index = 0; index < sizeof(pairs) / sizeof(pairs[0]); index++) {
         revenant_exchange(cls, NO, pairs[index].original, pairs[index].replacement);
