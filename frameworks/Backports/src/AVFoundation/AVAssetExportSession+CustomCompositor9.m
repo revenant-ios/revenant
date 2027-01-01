@@ -442,6 +442,12 @@ static NSError *RevenantRunCompositionExport(RevenantExportState *state)
             AVAsynchronousVideoCompositionRequest *request = [[AVAsynchronousVideoCompositionRequest alloc]
                 initWithRevenantRenderContext:context time:frameTime instruction:instruction sources:frames samples:samples];
             [state setPendingRequest:request];
+            if ([state isCancelled]) {
+                [request finishCancelledRequest];
+                [state setPendingRequest:nil];
+                abandon();
+                return;
+            }
             [compositor startVideoCompositionRequest:request];
             [request revenant_waitUntilFinished];
             [state setPendingRequest:nil];
@@ -550,6 +556,7 @@ static void RevenantFinishExport(AVAssetExportSession *session, RevenantExportSt
         state.status = AVAssetExportSessionStatusCancelled;
         state.error = nil;
     } else if (error) {
+        [[NSFileManager defaultManager] removeItemAtURL:state.outputURL error:nil];
         state.status = AVAssetExportSessionStatusFailed;
         state.error = error;
     } else {

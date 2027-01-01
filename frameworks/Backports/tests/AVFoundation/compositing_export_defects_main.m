@@ -62,20 +62,33 @@ static void waitFor(dispatch_semaphore_t semaphore, NSTimeInterval seconds)
         pump(0.01);
 }
 
-static NSURL *writeMovie(NSString *name, int audioTracks)
+static NSURL *writeSingleTrack(NSString *name, BOOL video, int track)
 {
     NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
     [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
     AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeQuickTimeMovie error:nil];
-    AVAssetWriterInput *video = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
-        AVVideoCodecKey: AVVideoCodecH264, AVVideoWidthKey: @64, AVVideoHeightKey: @48}];
-    video.expectsMediaDataInRealTime = NO;
-    AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:video
-        sourcePixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
-    writer.shouldOptimizeForNetworkUse = YES;
-    [writer addInput:video];
-    NSMutableArray *audio = [NSMutableArray array];
-    for (int track = 0; track < audioTracks; track++) {
+    if (video) {
+        AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
+            AVVideoCodecKey: AVVideoCodecH264, AVVideoWidthKey: @64, AVVideoHeightKey: @48}];
+        input.expectsMediaDataInRealTime = NO;
+        AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:input
+            sourcePixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
+        [writer addInput:input];
+        [writer startWriting];
+        [writer startSessionAtSourceTime:kCMTimeZero];
+        for (int frame = 0; frame < 24; frame++) {
+            while (!input.readyForMoreMediaData)
+                [NSThread sleepForTimeInterval:0.001];
+            CVPixelBufferRef buffer = NULL;
+            CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer);
+            CVPixelBufferLockBaseAddress(buffer, 0);
+            memset(CVPixelBufferGetBaseAddress(buffer), 60 + frame, CVPixelBufferGetDataSize(buffer));
+            CVPixelBufferUnlockBaseAddress(buffer, 0);
+            [adaptor appendPixelBuffer:buffer withPresentationTime:CMTimeMake(frame, 12)];
+            CVPixelBufferRelease(buffer);
+        }
+        [input markAsFinished];
+    } else {
         AudioChannelLayout layout = {0};
         layout.mChannelLayoutTag = kAudioChannelLayoutTag_Mono;
         AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:@{
@@ -83,31 +96,15 @@ static NSURL *writeMovie(NSString *name, int audioTracks)
             AVChannelLayoutKey: [NSData dataWithBytes:&layout length:sizeof layout]}];
         input.expectsMediaDataInRealTime = NO;
         [writer addInput:input];
-        [audio addObject:input];
-    }
-    [writer startWriting];
-    [writer startSessionAtSourceTime:kCMTimeZero];
-    for (int frame = 0; frame < 24; frame++) {
-        while (!video.readyForMoreMediaData)
-            [NSThread sleepForTimeInterval:0.001];
-        CVPixelBufferRef buffer = NULL;
-        CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer);
-        CVPixelBufferLockBaseAddress(buffer, 0);
-        memset(CVPixelBufferGetBaseAddress(buffer), 60 + frame, CVPixelBufferGetDataSize(buffer));
-        CVPixelBufferUnlockBaseAddress(buffer, 0);
-        [adaptor appendPixelBuffer:buffer withPresentationTime:CMTimeMake(frame, 12)];
-        CVPixelBufferRelease(buffer);
-    }
-    [video markAsFinished];
-    for (int track = 0; track < audioTracks; track++) {
-        AVAssetWriterInput *input = audio[track];
-        int total = 44100 * 2;
-        int16_t *samples = calloc(total, sizeof(int16_t));
+        [writer startWriting];
+        [writer startSessionAtSourceTime:kCMTimeZero];
+        const int rate = 44100, total = rate * 2;
+        int16_t *pcm = calloc(total, sizeof(int16_t));
         for (int i = 0; i < total; i++)
-            samples[i] = (audioTracks > 1 && track == 0) ? 0 : (int16_t)(6000 * sin(2 * M_PI * (440 + 220 * track) * i / 44100.0));
+            pcm[i] = track == 0 ? 0 : (int16_t)(6000 * sin(2 * M_PI * (440 + 220 * track) * i / (double)rate));
         CMBlockBufferRef block = NULL;
-        CMBlockBufferCreateWithMemoryBlock(NULL, samples, total * 2, kCFAllocatorMalloc, NULL, 0, total * 2, 0, &block);
-        AudioStreamBasicDescription description = {44100, kAudioFormatLinearPCM, kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 2, 1, 2, 1, 16, 0};
+        CMBlockBufferCreateWithMemoryBlock(NULL, pcm, total * 2, kCFAllocatorMalloc, NULL, 0, total * 2, 0, &block);
+        AudioStreamBasicDescription description = {rate, kAudioFormatLinearPCM, kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 2, 1, 2, 1, 16, 0};
         CMAudioFormatDescriptionRef format = NULL;
         CMAudioFormatDescriptionCreate(NULL, &description, 0, NULL, 0, NULL, NULL, &format);
         CMSampleBufferRef sample = NULL;
@@ -121,6 +118,38 @@ static NSURL *writeMovie(NSString *name, int audioTracks)
     [writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
     waitFor(done, 30);
     return url;
+}
+
+static NSURL *composeInput(NSString *name, NSURL *videoFile, NSArray *audioFiles)
+{
+    AVMutableComposition *composition = [AVMutableComposition composition];
+    AVURLAsset *video = [AVURLAsset URLAssetWithURL:videoFile options:nil];
+    AVMutableCompositionTrack *vt = [composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+    [vt insertTimeRange:CMTimeRangeMake(kCMTimeZero, video.duration) ofTrack:[[video tracksWithMediaType:AVMediaTypeVideo] firstObject] atTime:kCMTimeZero error:nil];
+    for (NSURL *file in audioFiles) {
+        AVURLAsset *audio = [AVURLAsset URLAssetWithURL:file options:nil];
+        AVMutableCompositionTrack *at = [composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
+        [at insertTimeRange:CMTimeRangeMake(kCMTimeZero, audio.duration) ofTrack:[[audio tracksWithMediaType:AVMediaTypeAudio] firstObject] atTime:kCMTimeZero error:nil];
+    }
+    NSURL *out = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    [[NSFileManager defaultManager] removeItemAtURL:out error:nil];
+    AVAssetExportSession *session = [[AVAssetExportSession alloc] initWithAsset:composition presetName:AVAssetExportPresetPassthrough];
+    session.outputURL = out;
+    session.outputFileType = AVFileTypeQuickTimeMovie;
+    session.shouldOptimizeForNetworkUse = YES;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [session exportAsynchronouslyWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
+    waitFor(done, 60);
+    return out;
+}
+
+static NSURL *writeMovie(NSString *name, int audioTracks)
+{
+    NSURL *video = writeSingleTrack([NSString stringWithFormat:@"%@-video.mov", name], YES, 0);
+    NSMutableArray *audio = [NSMutableArray array];
+    for (int track = 0; track < audioTracks; track++)
+        [audio addObject:writeSingleTrack([NSString stringWithFormat:@"%@-audio%d.mov", name, track], NO, audioTracks == 1 ? 1 : track)];
+    return composeInput(name, video, audio);
 }
 
 static AVAssetExportSession *makeSession(NSURL *input, NSURL *output)
@@ -219,7 +248,7 @@ static void checkTruncated(NSURL *input, NSURL *output)
 {
     NSData *bytes = [NSData dataWithContentsOfURL:input];
     NSURL *cut = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"defects-cut.mov"]];
-    [[bytes subdataWithRange:NSMakeRange(0, bytes.length / 2)] writeToURL:cut atomically:YES];
+    [[bytes subdataWithRange:NSMakeRange(0, bytes.length - 16)] writeToURL:cut atomically:YES];
     [[NSFileManager defaultManager] removeItemAtURL:output error:nil];
     AVAssetExportSession *session = makeSession(cut, output);
     exportAndWait(session);
