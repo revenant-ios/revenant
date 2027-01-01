@@ -1,4 +1,5 @@
 local BUNDLE = "dev.revenant.snapshot.screens"
+local NAME = "revenant screens of process "
 local DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation"
 local RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 local SCREENS = {"buttonStyle", "primitiveButtonStyle", "toggleStyle", "textFieldStyle", "labelStyle",
@@ -8,6 +9,26 @@ local json = import("core.base.json")
 
 local function simctl(args, options)
     return os.iorunv("xcrun", table.join({"simctl"}, args), options)
+end
+
+local function running_process(pid)
+    return os.execv("/bin/ps", {"-p", pid}, {try = true, stdout = os.nuldev(), stderr = os.nuldev()}) == 0
+end
+
+local function delete(udid)
+    simctl({"shutdown", udid}, {try = true})
+    simctl({"delete", udid}, {try = true})
+end
+
+local function delete_left_behind()
+    for _, devices in pairs(json.decode(simctl({"list", "devices", "--json"})).devices) do
+        for _, device in ipairs(devices) do
+            local pid = device.name:match("^" .. NAME .. "(%d+)$")
+            if pid and not running_process(pid) then
+                delete(device.udid)
+            end
+        end
+    end
 end
 
 local function wait_until(predicate, seconds, message)
@@ -36,7 +57,8 @@ function main(out)
                        "--output-partial-info-plist", path.join(out, "partial.plist")})
     os.vrunv("codesign", {"-s", "-", "--force", app})
 
-    local udid = simctl({"create", "revenant-screens", DEVICE_TYPE, RUNTIME}):trim()
+    delete_left_behind()
+    local udid = simctl({"create", NAME .. os.getpid(), DEVICE_TYPE, RUNTIME}):trim()
     local ok, failure = true, nil
     try { function ()
         simctl({"boot", udid})
@@ -73,8 +95,7 @@ function main(out)
     end, catch { function (errors)
         ok, failure = false, errors
     end } }
-    simctl({"shutdown", udid}, {try = true})
-    simctl({"delete", udid}, {try = true})
+    delete(udid)
     if not ok then
         raise(failure)
     end
