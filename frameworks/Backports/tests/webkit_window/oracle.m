@@ -35,6 +35,7 @@ static NSString *const PopupPage =
     @"</script></body></html>";
 
 static int Listener;
+static _Atomic int Served;
 
 static void Reply(int client, NSString *status, NSString *body)
 {
@@ -63,6 +64,7 @@ static void *Serve(void *argument)
                 Reply(client, @"404 Not Found", @"");
         }
         close(client);
+        Served++;
     }
     return NULL;
 }
@@ -146,6 +148,9 @@ int main(int argc, const char *argv[])
         NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:30];
         while (!recorder.done && [deadline timeIntervalSinceNow] > 0)
             [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+        if (!recorder.done)
+            fprintf(stderr, "no answer in 30 s: requests served %d, opener loading %d at %.2f, popup %s\n", Served, opener.loading,
+                    opener.estimatedProgress, recorder.popup ? (recorder.popup.loading ? "loading" : "loaded") : "not opened");
         return recorder.done ? 0 : 1;
     }
 }
