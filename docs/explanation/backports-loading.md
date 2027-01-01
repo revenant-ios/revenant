@@ -19,7 +19,9 @@ How a symbol that iOS 6 lacks resolves to a backports library, and how one `.deb
   entry reads an empty one. Then a library sets itself up in three phases (`frameworks/Backports/src/setup.h`, `setup.c`): `load`, then
   `attach`, then `start`. A `load` entry sees the system as it is, so `instancesRespondToSelector:` answers for the system alone,
   and the entry wraps a system method only where the system lacks the feature. `attach` then adds the categories, after which the
-  same question answers for the library too. A `start` entry uses what `attach` added. An ordinary library runs the phases from
+  same question answers for the library too. A `start` entry uses what `attach` added. So a `load` entry must not exchange a system method with one of the library's own
+  category methods: that method is not there yet, the exchange would be skipped. `frameworks/Backports/tests/setup_phase_test.lua`
+  checks the sources for it, and `revenant_exchange` (`frameworks/Backports/src/revenant_exchange.h`) reports a failed exchange. An ordinary library runs the phases from
   its constructor, a gateway library when dyld reports its framework initialised.
 - **Methods are added when they are first asked for.** libobjc of iOS 6 takes one method at a time and drops the caches of the
   class and of every subclass each time, about 0.3 ms for a method on `NSObject`. `attach` therefore only lists the categories'

@@ -16,9 +16,16 @@ static const char RevenantTablePrefetchEnabled15Key;
 - (void)revenant_prefetchRows;
 @end
 
-REVENANT_SETUP(load, revenant_table_prefetch_enabled15_installer)
+static BOOL RevenantTablePrefetchMissing;
+
+REVENANT_SETUP(load, revenant_table_prefetch_enabled15_question)
 {
-    if ([UITableView instancesRespondToSelector:@selector(isPrefetchingEnabled)])
+    RevenantTablePrefetchMissing = ![UITableView instancesRespondToSelector:@selector(isPrefetchingEnabled)];
+}
+
+REVENANT_SETUP(start, revenant_table_prefetch_enabled15_installer)
+{
+    if (!RevenantTablePrefetchMissing)
         return;
     Method layout = class_getInstanceMethod([UITableView class], @selector(layoutSubviews));
     if (!layout)

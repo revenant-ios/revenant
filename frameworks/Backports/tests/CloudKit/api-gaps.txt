@@ -1,0 +1,66 @@
+Var CKRecord.SystemFieldKey.creationDate is now without @backDeployed	the iOS 26 back-deployment annotation: on iOS 6 these members are the same declarations, and no back-deployment applies
+Var CKRecord.SystemFieldKey.creatorUserRecordID is now without @backDeployed	the iOS 26 back-deployment annotation: on iOS 6 these members are the same declarations, and no back-deployment applies
+Var CKRecord.SystemFieldKey.lastModifiedUserRecordID is now without @backDeployed	the iOS 26 back-deployment annotation: on iOS 6 these members are the same declarations, and no back-deployment applies
+Var CKRecord.SystemFieldKey.modificationDate is now without @backDeployed	the iOS 26 back-deployment annotation: on iOS 6 these members are the same declarations, and no back-deployment applies
+Var CKRecord.SystemFieldKey.recordID is now without @backDeployed	the iOS 26 back-deployment annotation: on iOS 6 these members are the same declarations, and no back-deployment applies
+Var ID.default has been removed	the digester reports this static member as removed; the overlay declares it as Apple does, and tests/CloudKit/client.swift uses it against both modules, which the toolchain test typechecks
+Var ID.defaultZoneName has been removed	the digester reports this static member as removed; the overlay declares it as Apple does, and tests/CloudKit/client.swift uses it against both modules, which the toolchain test typechecks
+Constructor ID.init(zoneName:ownerName:) has been removed	the digester reports this initialiser as removed; the overlay declares it as Apple does, and tests/CloudKit/client.swift uses it against both modules, which the toolchain test typechecks
+Extension Data has removed conformance to Transferable	the CKShare transfer representation is not carried; it is the only CloudKit declaration that makes Data and String Transferable
+Extension String has removed conformance to Transferable	the CKShare transfer representation is not carried; it is the only CloudKit declaration that makes Data and String Transferable
+(CKNotification.h): Extension ID has ObjC name change from CKNotificationID to CKRecordZoneID	notification identifiers are not carried
+Class CKSyncEngine has been removed	CKSyncEngine is not carried; its state is kept on the server side
+Protocol CKSyncEngineDelegate has been removed	CKSyncEngine is not carried; its state is kept on the server side
+Constructor CKDatabaseSubscription.*	subscriptions and notification payloads are not carried; they need Apple's server
+Constructor CKQuerySubscription.*	subscriptions and notification payloads are not carried; they need Apple's server
+Constructor CKRecordZoneSubscription.*	subscriptions and notification payloads are not carried; they need Apple's server
+Constructor NotificationInfo.*	subscriptions and notification payloads are not carried; they need Apple's server
+TypeAlias CKSubscription.*	subscriptions and notification payloads are not carried; they need Apple's server
+Var CKDatabaseSubscription.*	subscriptions and notification payloads are not carried; they need Apple's server
+Var CKNotification.*	subscriptions and notification payloads are not carried; they need Apple's server
+Var CKQuerySubscription.*	subscriptions and notification payloads are not carried; they need Apple's server
+Var CKRecordZoneSubscription.*	subscriptions and notification payloads are not carried; they need Apple's server
+Var CKSubscription.*	subscriptions and notification payloads are not carried; they need Apple's server
+Var NotificationInfo.*	subscriptions and notification payloads are not carried; they need Apple's server
+Func CKShare.*	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+Enum CKShare.*	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+Struct CKShareTransferRepresentation has been removed	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+Func NSItemProvider.*	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+Var Participant.*	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+TypeAlias Participant.*	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+TypeAlias CKShare_Participant_AcceptanceStatus has been removed	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+TypeAlias CKShare_Participant_Permission has been removed	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+TypeAlias CKShare_Participant_Role has been removed	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+Var CKAcceptSharesOperation.*	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+Var CKFetchShareMetadataOperation.*	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+Var CKFetchShareParticipantsOperation.*	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+Var CKShareRequestAccessOperation.*	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+Var CKSystemSharingUIObserver.*	sharing (shares, participants, share metadata, access requests and the share UI) is not carried
+Func CKContainer.*	container and database members beyond records and zones are not carried: they need Apple's server, and the backport does not invent the app's token (docs/reference/backports/CloudKit/CKRecord.md)
+Enum CKContainer.*	container and database members beyond records and zones are not carried: they need Apple's server, and the backport does not invent the app's token (docs/reference/backports/CloudKit/CKRecord.md)
+TypeAlias CKContainer_Application_PermissionBlock has been removed	container and database members beyond records and zones are not carried: they need Apple's server, and the backport does not invent the app's token (docs/reference/backports/CloudKit/CKRecord.md)
+TypeAlias CKContainer_Application_PermissionStatus has been removed	container and database members beyond records and zones are not carried: they need Apple's server, and the backport does not invent the app's token (docs/reference/backports/CloudKit/CKRecord.md)
+TypeAlias CKContainer_Application_Permissions has been removed	container and database members beyond records and zones are not carried: they need Apple's server, and the backport does not invent the app's token (docs/reference/backports/CloudKit/CKRecord.md)
+Func CKDatabase.*	container and database members beyond records and zones are not carried: they need Apple's server, and the backport does not invent the app's token (docs/reference/backports/CloudKit/CKRecord.md)
+Enum CKDatabase.*	container and database members beyond records and zones are not carried: they need Apple's server, and the backport does not invent the app's token (docs/reference/backports/CloudKit/CKRecord.md)
+Constructor CKFetchRecordZoneChangesOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Constructor CKFetchSubscriptionsOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Constructor CKModifyRecordZonesOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Constructor CKModifyRecordsOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Constructor CKModifySubscriptionsOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Constructor ZoneConfiguration.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var ZoneConfiguration.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKDiscoverAllUserIdentitiesOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKDiscoverUserIdentitiesOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKFetchDatabaseChangesOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKFetchRecordZoneChangesOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKFetchRecordZonesOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKFetchRecordsOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKFetchSubscriptionsOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKFetchWebAuthTokenOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKModifyRecordZonesOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKModifyRecordsOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKModifySubscriptionsOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKQueryOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+Var CKOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)
+TypeAlias CKOperation.*	operation blocks and initialisers are not carried as Swift declarations; without an account the operations answer CKErrorNotAuthenticated (docs/reference/backports/CloudKit/CKRecord.md)

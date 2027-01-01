@@ -1,4 +1,5 @@
 #include "../setup.h"
+#include "../revenant_exchange.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "RevenantAnimationDuration.h"
@@ -16,10 +17,7 @@
 
 static void RevenantExchangeViewClassMethods(SEL original, SEL replacement)
 {
-    Method originalMethod = class_getClassMethod([UIView class], original);
-    Method replacementMethod = class_getClassMethod([UIView class], replacement);
-    if (originalMethod && replacementMethod)
-        method_exchangeImplementations(originalMethod, replacementMethod);
+    revenant_exchange([UIView class], YES, original, replacement);
 }
 
 @implementation UIView (RevenantInheritedAnimationDuration9)
@@ -92,7 +90,7 @@ static void RevenantExchangeViewClassMethods(SEL original, SEL replacement)
 
 @end
 
-REVENANT_SETUP(load, revenant_install_inherited_animation_duration9)
+REVENANT_SETUP(start, revenant_install_inherited_animation_duration9)
 {
     RevenantExchangeViewClassMethods(@selector(animateWithDuration:animations:), @selector(revenant_animateWithDuration:animations:));
     RevenantExchangeViewClassMethods(@selector(animateWithDuration:animations:completion:), @selector(revenant_animateWithDuration:animations:completion:));

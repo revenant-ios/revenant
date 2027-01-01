@@ -1,4 +1,5 @@
 #include "../setup.h"
+#include "../revenant_exchange.h"
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
 #import "RevenantLegibleOutput.h"
@@ -70,7 +71,7 @@ static char revenant_legible_outputs_key;
 
 @end
 
-REVENANT_SETUP(load, revenant_install_legible_output7)
+REVENANT_SETUP(start, revenant_install_legible_output7)
 {
     Class cls = [AVPlayerItem class];
     struct { SEL original; SEL replacement; } pairs[] = {
@@ -81,9 +82,6 @@ REVENANT_SETUP(load, revenant_install_legible_output7)
         {@selector(selectMediaOptionAutomaticallyInMediaSelectionGroup:), @selector(revenant_selectMediaOptionAutomaticallyInMediaSelectionGroup:)},
     };
     for (size_t index = 0; index < sizeof(pairs) / sizeof(pairs[0]); index++) {
-        Method original = class_getInstanceMethod(cls, pairs[index].original);
-        Method replacement = class_getInstanceMethod(cls, pairs[index].replacement);
-        if (original && replacement)
-            method_exchangeImplementations(original, replacement);
+        revenant_exchange(cls, NO, pairs[index].original, pairs[index].replacement);
     }
 }
