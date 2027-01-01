@@ -5,7 +5,7 @@
     toolchain = {
         repo = {
             branch = "main",
-            commit = "784bc77e62dc253a316bcf4e9b894d6b1ff1562d",
+            commit = "fa5b0f3782a4c33b3519e70c76686b2b5b0b7403",
             url = "https://github.com/revenant-ios/toolchain.git"
         },
         version = "fa5b0f37"
