@@ -4,7 +4,7 @@ package("emulator-guest-release")
     set_license("MIT")
 
     add_urls("https://github.com/revenant-ios/revenant/releases/download/emulator-guest-$(version)/emulator-guest-$(version)-armv7.tar.gz")
-    add_versions("1.0.0", "c2dd896bf130400c0bc345c3d64469012030c15191eb4e62fa53e4728fc0e8fe")
+    add_versions("1.0.1", "c2dd896bf130400c0bc345c3d64469012030c15191eb4e62fa53e4728fc0e8fe")
 
     on_install("macosx", function (package)
         os.vcp("private", package:installdir())
