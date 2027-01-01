@@ -171,50 +171,6 @@ end
 
 local implemented_cache = nil
 
-local function selector_of(signature)
-    local head = signature:match("^([^{;]*)")
-    local rest = head and head:match("^%s*%b()(.*)$")
-    if rest == nil then
-        return nil
-    end
-    if rest:find(":", 1, true) then
-        local parts = {}
-        for name in rest:gmatch("([%a_][%w_]*)%s*:") do
-            table.insert(parts, name .. ":")
-        end
-        return table.concat(parts)
-    end
-    return rest:match("^%s*([%a_][%w_]*)%s*$")
-end
-
-local function method_keys_in(text, into)
-    local container, sign, signature = nil, nil, nil
-    for line in (text .. "\n"):gmatch("(.-)\n") do
-        if signature then
-            signature = signature .. " " .. line
-        else
-            local class = line:match("^@implementation%s+([%a_][%w_]*)")
-            if class then
-                container = class
-            elseif line:match("^@end") then
-                container = nil
-            elseif container then
-                local mark, after = line:match("^([%-%+])%s*(%(.*)$")
-                if mark then
-                    sign, signature = mark, after
-                end
-            end
-        end
-        if signature and (signature:find("{", 1, true) or signature:find(";", 1, true)) then
-            local selector = selector_of(signature)
-            if selector and container then
-                into["method|" .. container .. "|" .. selector .. "|" .. sign] = true
-            end
-            signature = nil
-        end
-    end
-end
-
 function implemented_names()
     if implemented_cache then
         return implemented_cache
@@ -244,10 +200,6 @@ function implemented_names()
         if name then
             names[name] = true
         end
-    end
-    local sources = os.iorunv("/usr/bin/grep", {"-rlE", "--include=*.m", "--include=*.mm", "^[-+][[:space:]]*\\(", sdkfiles.src_root()})
-    for file in sources:gmatch("[^\n]+") do
-        method_keys_in(io.readfile(file), names)
     end
     implemented_cache = names
     return names
@@ -910,8 +862,8 @@ function main(...)
                 skipped = skipped + count
             end
         end
-        print(string.format("skeleton: %d ObjC methods, %d classes, %d protocols, %d globals (%d not copied, %d bound to the device image), %d C functions, %d trampolines, %d implemented in src (%d of them absent from the facts), %d Swift symbols, %d unavailable on iOS (not stubbed) under %s",
-            totals.objc, totals.classes, totals.protocols, totals.globals, totals.globals_uncopied, totals.device_bound, totals.c, totals.trampolines, totals.c_in_src, totals.src_only, totals.swift, skipped,
+        print(string.format("skeleton: %d classes, %d protocols, %d globals (%d not copied, %d bound to the device image), %d C functions, %d trampolines, %d implemented in src (%d of them absent from the facts), %d Swift symbols, %d unavailable on iOS (not stubbed) under %s",
+            totals.classes, totals.protocols, totals.globals, totals.globals_uncopied, totals.device_bound, totals.c, totals.trampolines, totals.c_in_src, totals.src_only, totals.swift, skipped,
             path.join(sdkfiles.build_root(), "skeleton")))
         print(string.format("constant values: %d of %d globals carry a recorded value, used where the system lacks the name (%s)", totals.globals_valued,
             totals.globals, constant_values_file()))
