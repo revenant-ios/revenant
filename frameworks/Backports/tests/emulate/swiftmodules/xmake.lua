@@ -8,7 +8,7 @@ if is_plat("iphoneos") then
     includes(path.join(root, "packages", "apple_sdk.lua"))
 end
 local MODULES = {"realityfoundation", "realitykit", "widgetkit"}
-add_requires("revenant@backports", {alias = "backports", configs = {libraries = "SceneKitBackports,FoundationBackports"}})
+add_requires("revenant@backports", {alias = "backports", configs = {libraries = "SceneKitBackports,CoreSpotlightBackports,FoundationBackports"}})
 add_requires("revenant@swift-runtime", {alias = "swift-runtime"})
 add_requires("revenant@libcxx", {alias = "libcxx"})
 for _, name in ipairs(MODULES) do

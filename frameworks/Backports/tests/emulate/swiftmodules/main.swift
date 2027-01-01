@@ -4,7 +4,8 @@ import WidgetKit
 
 func shown(_ value: Float) -> String {
     let rounded = (value * 1000).rounded() / 1000
-    return String(format: "%.3f", rounded == 0 ? 0 : rounded)
+    let unsigned: Float = rounded == 0 ? 0 : rounded
+    return String(format: "%.3f", unsigned)
 }
 
 func shown(_ value: SIMD3<Float>) -> String {
