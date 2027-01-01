@@ -84,16 +84,18 @@ Measured on an iPhone 4S with iOS 6.1.3. A program that links only the libraries
 40 times per series, in three series alternating between the builds. Each figure is the minimum and the median of the 120
 starts, from spawn to exit, in milliseconds.
 
-| Program | Before | After the handle cache | After `RTLD_FIRST` |
-| --- | --- | --- | --- |
-| `UIKitBackports` alone | 960 / 968 | 792 / 797 | 474 / 478 |
-| `FoundationBackports` alone | 187 / 188 | 111 / 113 | 94 / 96 |
-| the 16 ordinary libraries in one ObjC program (`SceneKit`, `CoreSpotlight`, `AVFoundation`, `Metal`, `UIKit`, `Foundation` and their dependencies) | 1763 / 1771 | 1559 / 1564 | 820 / 824 |
+| Program | Before | After the handle cache | After `RTLD_FIRST` | Without method stubs |
+| --- | --- | --- | --- | --- |
+| `UIKitBackports` alone | 960 / 968 | 792 / 797 | 474 / 478 | 224 / 228 |
+| `FoundationBackports` alone | 187 / 188 | 111 / 113 | 94 / 96 | 62 / 62 |
+| the 16 ordinary libraries in one ObjC program (`SceneKit`, `CoreSpotlight`, `AVFoundation`, `Metal`, `UIKit`, `Foundation` and their dependencies) | 1763 / 1771 | 1559 / 1564 | 820 / 824 | 382 / 383 |
 
-A program with no backports starts in 27 ms (measured before the change).
+The last column was measured in a run of its own, three series of 40 starts that alternated with the libraries of the column
+before it; those gave 475 / 479, 95 / 96 and 817 / 821 ms there. An empty C program starts in 6.5 ms.
 
-Two changes made this. The first keeps a failed `dlopen` of an image that the system lacks with the handles, so each global of
+Three changes made this. The first keeps a failed `dlopen` of an image that the system lacks with the handles, so each global of
 that image stops retrying it (about 170 ms of the `UIKitBackports` start). The second opens the handles with `RTLD_FIRST`.
+The third removes the method stubs (below).
 A `dlsym` on a plain handle searches the image and everything it depends on; for UIKit that is hundreds of images, so each name
 the system lacks cost about 0.5 ms. With `RTLD_FIRST` the search is the image and its re-exports, about 0.05 ms per miss
 (measured on the phone: UIKit 0.49 ms to 0.045 ms, Foundation 0.14 to 0.043, CoreImage 0.32 to 0.04).
@@ -108,8 +110,7 @@ The registration of the stubs was the largest single part of the start of `UIKit
 took about 207 ms of the 478 ms a `UIKitBackports`-only program needs, and about 37 ms in `FoundationBackports`, about 30 µs a
 stub (one `class_respondsToSelector` each). The method stubs are no longer generated, so that part is gone. The phase
 figures of `UIKitBackports` are about 54 ms for its `load` entries and about 14 ms for its `start` entries; the earlier
-figure of 92 ms for the start entries is not right. The before and after starts of the removal itself are not in
-this table yet: the phone was locked during the run that was to measure them.
+figure of 92 ms for the start entries is not right.
 
 Where `define` (copying the system's globals) still goes, from timed probes after `RTLD_FIRST`:
 
@@ -118,7 +119,7 @@ Where `define` (copying the system's globals) still goes, from timed probes afte
 | `define` of `UIKitBackports`, `GraphicsBackports`, `FoundationBackports`, the rest | about 36, 48, 17, 8 ms |
 | the `dlsym` misses of the UIKit process: 1390 names the system lacks | about 69 ms, 0.05 ms each |
 | the `dlopen` of images that are not loaded yet (MapKit for one global: 15 ms) | about 31 ms |
-| the `start` entries of the 16 libraries (`UIKitBackports` about 92 ms, `FoundationBackports` 17 ms) | about 109 ms |
+| the `start` entries of `UIKitBackports` | about 14 ms |
 | `attach` of all the libraries | about 11 to 35 ms |
 
 The `dlsym` miss is about 50 microseconds, not the few microseconds of a trie walk; the rest of the call is not measured. The
