@@ -8,6 +8,7 @@ local COMPOSITING = {
     path.join(SOURCES, "AVAsynchronousVideoCompositionRequest9.m"),
     path.join(SOURCES, "AVVideoCompositionRenderContext9.m"),
     path.join(SOURCES, "AVVideoComposition+CustomCompositor9.m"),
+    path.join(SOURCES, "RevenantCompositing9.m"),
 }
 
 local EXPECTED = {

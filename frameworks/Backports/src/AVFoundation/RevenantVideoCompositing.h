@@ -18,3 +18,10 @@
 - (BOOL)revenant_isFinished;
 - (void)revenant_waitUntilFinished;
 @end
+
+extern NSString *const RevenantCompositionErrorDomain;
+NSError *RevenantCompositionError(NSString *reason);
+Class RevenantCompositorClassOf(AVVideoComposition *composition);
+BOOL RevenantSupportedPixelFormat(id format);
+CMPersistentTrackID RevenantTrackIDOf(id value);
+NSSet *RevenantRequiredTrackIDs(AVVideoComposition *composition, AVAsset *asset);
