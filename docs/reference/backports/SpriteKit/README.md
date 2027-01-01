@@ -341,3 +341,39 @@ solver, the contact update and the time of impact against the edge loop (about 2
 (the pending list, the transform writes and the node reads) is about 1%. Writing each body's transform every frame was
 removed, which made no measurable host difference (100.7 to 102.5 µs for 100 bodies, within the noise). So the fixed
 cost on the phone is inside the Box2D step, and a profile on the phone is needed to split it further.
+
+## Keyframe sequences: SKKeyframeSequence
+
+`frameworks/Backports/src/SpriteKit/SKKeyframeSequence8.m`. The test is `frameworks/Backports/tests/spritekit_keyframes_test.lua`:
+it compiles `tests/SpriteKit/keyframes_main.m` against the macOS framework and against the backport, compares 158 lines
+exactly, and checks that the archive the framework writes is read by the backport. The class is not on the frame path yet
+(no action or node reads it), so no frame time is claimed for it.
+
+What the framework does, measured:
+
+- Values are numbers (`NSNumber`) or colours, interpolated component by component (RGBA, in the device RGB space). Any other
+  value is stored, the framework logs `SKKeyframeSequence values must be either SKColors or NSNumbers`, and a sample between
+  two keys of which one is such a value returns nil (measured with a string value at 0.5). The backport logs the same
+  message and returns nil there; a sample before the first or after the last key with such a value was not measured.
+- Times are single precision, and so is the interpolation: 7.66666651, not 7.66666667. The backport computes in `float`.
+- A sample at `t` finds the first keyframe whose time is greater than `t` (in array order). Before it there is no such
+  key: the result is the first value. Past the last key, no key is greater: the result is the last value. Otherwise the
+  pair of keys before and after is used. For keys in time order this is the usual rule; for keys out of order it is the
+  same search, so the result follows the array (measured with times 2, 1, 4).
+- `SKInterpolationModeStep` gives the value of the key before that first greater key.
+- `SKRepeatModeLoop` wraps `t` by the last key's time (`t mod lastTime`, so `-1` becomes `2` for times 0, 1, 3), not by the
+  span of the keys. With a last time of 0 there is no wrap.
+- `copy` keeps the keys and resets `interpolationMode` and `repeatMode` to linear and clamp. The framework does this; the
+  backport does the same.
+- Errors: a count mismatch raises `NSInvalidArgumentException`; an index out of range raises `NSRangeException` for get,
+  set and remove.
+- The archive keys are `_interpolationMode`, `_repeatMode` (integers), `_times` and `_values` (arrays). The framework's
+  archive decodes in the backport. The backport's archive has not been read by the framework.
+
+Not built: `SKInterpolationModeSpline`. Sampling in that mode raises `NSInvalidArgumentException` with the name of the
+mode, so that no wrong curve is returned silently. The framework's curve is not one this was fitted to: with keys at times
+0, 1, 3 and values 0, 10, 20 the slope just before the key at 1 is 10 and just after it is about 5, so the curve is not C1
+there. With two keys it is the smoothstep `10 (3u² − 2u³)`. A curve that matches the framework at every sample is not
+known yet, so the mode stays unimplemented.
+
+Not compared: `removeLastKeyframe` on an empty sequence (the backport does nothing; the framework was not measured).
