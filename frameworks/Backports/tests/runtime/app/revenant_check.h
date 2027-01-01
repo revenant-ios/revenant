@@ -34,6 +34,7 @@ static inline NSUInteger revenant_registered_count(const char *name)
     return found;
 }
 
+void revenant_text_host(void);
 void revenant_register_case(const char *name, revenant_case_function function);
 void revenant_expect(BOOL ok, NSString *check, NSString *detail);
 void revenant_expect_string(NSString *check, NSString *value, NSString *expected);
