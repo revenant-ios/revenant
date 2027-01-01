@@ -49,6 +49,9 @@ local LIBRARIES = {
     {name = "CoreMIDIBackports", folder = "CoreMIDI", frameworks = {"CoreMIDI", "CoreFoundation", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "CallKitBackports", folder = "CallKit", frameworks = {"CoreTelephony", "AVFoundation", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "ContactsBackports", folder = "Contacts", frameworks = {"AddressBook", "CoreFoundation", "Foundation"}, libraries = {"FoundationBackports", "CoreFoundationBackports"}, archives = {}, system = {}},
+    {name = "ContactsUIBackports", folder = "ContactsUI", frameworks = {"ContactsUI", "AddressBookUI", "AddressBook", "Contacts", "UIKit", "Foundation"}, libraries = {"FoundationBackports", "ContactsBackports"}, archives = {}, system = {}},
+    {name = "SocialBackports", folder = "Social", frameworks = {"Social", "UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
+    {name = "CoreAudioKitBackports", folder = "CoreAudioKit", frameworks = {"CoreAudioKit", "AudioToolbox", "UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "HomeKitBackports", folder = "HomeKit", frameworks = {"CoreLocation", "UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {"monocypher"}, system = {}},
     {name = "CoreSpotlightBackports", folder = "CoreSpotlight", frameworks = {"CoreSpotlight", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "PushKitBackports", folder = "PushKit", frameworks = {"UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
@@ -84,7 +87,7 @@ local LIBRARIES = {
     {name = "AccessibilityBackports", folder = "Accessibility", frameworks = {"Accessibility", "Foundation", "CoreGraphics"}, libraries = {"FoundationBackports"}, archives = {"RevenantCoding"}, system = {}},
     {name = "IntentsUIBackports", folder = "IntentsUI", frameworks = {"IntentsUI", "Intents", "UIKit", "Foundation", "CoreGraphics"}, libraries = {"FoundationBackports", "IntentsBackports"}, archives = {}, system = {}},
     {name = "ARKitBackports", folder = "ARKit", frameworks = {"ARKit", "AVFoundation", "CoreMotion", "CoreLocation", "CoreMedia", "CoreVideo", "CoreGraphics", "ImageIO", "QuartzCore", "OpenGLES", "SpriteKit", "UIKit", "Foundation"}, libraries = {"FoundationBackports", "AVFoundationBackports", "SceneKitBackports"}, archives = {}, system = {}},
-    {name = "HealthKitBackports", folder = "HealthKit", frameworks = {"HealthKit", "UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {"sqlite3"}},
+    {name = "HealthKitBackports", folder = "HealthKit", frameworks = {"HealthKit", "HealthKitUI", "CoreGraphics", "QuartzCore", "UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {"sqlite3"}},
     {name = "MLComputeBackports", folder = "MLCompute", frameworks = {"Accelerate", "Foundation"}, libraries = {"FoundationBackports", "AccelerateBackports"}, archives = {"ggml"}, system = {}},
     {name = "VideoToolboxBackports", folder = "VideoToolbox", frameworks = {"VideoToolbox", "CoreMedia", "CoreVideo", "CoreGraphics", "CoreFoundation", "Foundation"},libraries = {"FoundationBackports", "CoreMediaBackports"}, archives = {"ffmpeg-hevc"}, system = {}},
     {name = "ModelIOBackports", folder = "ModelIO", frameworks = {"ModelIO", "CoreGraphics", "ImageIO", "MobileCoreServices", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
@@ -93,6 +96,8 @@ local LIBRARIES = {
     {name = "NetworkExtensionBackports", folder = "NetworkExtension", frameworks = {"NetworkExtension", "Foundation", "SystemConfiguration"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "WatchConnectivityBackports", folder = "WatchConnectivity", frameworks = {"WatchConnectivity", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "VideoSubscriberAccountBackports", folder = "VideoSubscriberAccount", frameworks = {"VideoSubscriberAccount", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
+    {name = "ImageCaptureCoreBackports", folder = "ImageCaptureCore", frameworks = {"ImageCaptureCore", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
+    {name = "CryptoTokenKitBackports", folder = "CryptoTokenKit", frameworks = {"CryptoTokenKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "MultipeerConnectivityBackports", folder = "MultipeerConnectivity", frameworks = {"UIKit", "Foundation", "Security", "CoreFoundation"}, libraries = {"FoundationBackports", "TLSBackports"}, archives = {}, system = {}},
 }
 
