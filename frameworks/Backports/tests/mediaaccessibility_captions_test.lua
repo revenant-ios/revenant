@@ -1,3 +1,4 @@
+local exclusive = import("revenant.exclusive", {anonymous = true})
 local workspace = import("revenant.workspace", {anonymous = true})
 local TESTS = path.absolute(os.scriptdir())
 local BACKPORTS = path.absolute(path.join(TESTS, ".."))
@@ -74,18 +75,21 @@ function main()
         "-framework", "CoreText", "-framework", "MediaAccessibility", MAIN, SOURCE, "-o", program})
     local count = 0
     local failure = nil
-    try {
-        function ()
-            count = compare(program)
-        end,
-        catch {
-            function (errors)
-                failure = errors or "the caption appearance check failed"
-            end
+    local leftover = nil
+    exclusive.run(path.join(workspace.home(), "mediaaccessibility-captions.lock"), "the caption preferences and notifications", function ()
+        try {
+            function ()
+                count = compare(program)
+            end,
+            catch {
+                function (errors)
+                    failure = errors or "the caption appearance check failed"
+                end
+            }
         }
-    }
-    os.vrunv(program, {"clear"})
-    local leftover = domain_contents()
+        os.vrunv(program, {"clear"})
+        leftover = domain_contents()
+    end)
     os.tryrm(work)
     if failure then
         raise("%s", failure)
