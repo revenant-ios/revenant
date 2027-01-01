@@ -51,4 +51,24 @@ REVENANT_CASE(playback_compositor)
     BOOL plainFailed = plain.status == AVPlayerItemStatusFailed;
     revenant_expect_true(@"an item with a composition that has no custom compositor is not failed by the library",
                          (!plainFailed) != flip, [NSString stringWithFormat:@"status %ld", (long)plain.status]);
+
+    AVPlayerItem *failing = [AVPlayerItem playerItemWithAsset:empty];
+    AVPlayerLayer *shown = [AVPlayerLayer playerLayerWithPlayer:[AVPlayer playerWithPlayerItem:failing]];
+    shown.hidden = YES;
+    AVMutableVideoComposition *refused = [AVMutableVideoComposition videoComposition];
+    refused.renderSize = CGSizeMake(320, 240);
+    refused.frameDuration = CMTimeMake(1, 30);
+    refused.customVideoCompositorClass = [RevenantPlaybackNoopCompositor class];
+    failing.videoComposition = refused;
+    NSDate *overlayDeadline = [NSDate dateWithTimeIntervalSinceNow:5];
+    while (failing.status != AVPlayerItemStatusFailed && [overlayDeadline timeIntervalSinceNow] > 0)
+        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    BOOL overlaid = NO;
+    for (CALayer *sublayer in shown.sublayers)
+        if ([sublayer.name isEqualToString:@"revenant.playback.overlay"])
+            overlaid = YES;
+    revenant_expect_true(@"a layer made by playerLayerWithPlayer: gets the overlay of a failed item", overlaid != flip,
+                         [NSString stringWithFormat:@"status %ld", (long)failing.status]);
+    revenant_expect_true(@"a failed item leaves the application's hidden value alone", shown.hidden == YES,
+                         [NSString stringWithFormat:@"hidden %d", shown.hidden]);
 }
