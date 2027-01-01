@@ -1,4 +1,5 @@
 #include "../setup.h"
+#include "../revenant_exchange.h"
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
 #import "RevenantVideoCompositing.h"
@@ -636,7 +637,7 @@ static void RevenantFinishExport(AVAssetExportSession *session, RevenantExportSt
 
 @end
 
-REVENANT_SETUP(load, revenant_install_custom_compositor_export9)
+REVENANT_SETUP(start, revenant_install_custom_compositor_export9)
 {
     Class cls = [AVAssetExportSession class];
     struct { SEL original; SEL replacement; } pairs[] = {
@@ -647,9 +648,6 @@ REVENANT_SETUP(load, revenant_install_custom_compositor_export9)
         {@selector(progress), @selector(revenant_progress)},
     };
     for (size_t index = 0; index < sizeof(pairs) / sizeof(pairs[0]); index++) {
-        Method original = class_getInstanceMethod(cls, pairs[index].original);
-        Method replacement = class_getInstanceMethod(cls, pairs[index].replacement);
-        if (original && replacement)
-            method_exchangeImplementations(original, replacement);
+        revenant_exchange(cls, NO, pairs[index].original, pairs[index].replacement);
     }
 }
