@@ -201,6 +201,7 @@ public struct MusicCatalogSearchResponse: Equatable, Hashable, Codable {
 public struct MusicCatalogResourceRequest<MusicItemType>: Sendable where MusicItemType: MusicItem & Decodable {
 
     public var limit: Int?
+    public var properties: [PartialMusicAsyncProperty<MusicItemType>] = []
 
     private let resourceName: String?
     private let filterName: String?
@@ -241,6 +242,7 @@ public struct MusicCatalogResourceRequest<MusicItemType>: Sendable where MusicIt
         if let limit {
             query.append(URLQueryItem(name: "limit", value: String(limit)))
         }
+        query += RevenantPropertyLoader.query(properties.map { $0 as AnyMusicProperty })
         let path = RevenantMusicTransport.catalogPath(resourceName, storefront: try RevenantMusicTransport.storefront())
         let data = try await RevenantMusicTransport.fetch(path: path, query: query)
         return try JSONDecoder().decode(MusicCatalogResourceResponse<MusicItemType>.self, from: data)

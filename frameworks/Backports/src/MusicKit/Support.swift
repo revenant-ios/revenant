@@ -6,14 +6,99 @@ protocol RevenantResourceAttributes: Codable, Hashable, Sendable {
     init()
 }
 
-struct RevenantResource<Attributes: RevenantResourceAttributes>: Codable, Hashable, Sendable {
+protocol RevenantResourceLinks: Codable, Hashable, Sendable {
+    init()
+}
+
+struct RevenantNoLinks: RevenantResourceLinks {
+    init() {}
+    init(from decoder: any Decoder) throws {}
+    func encode(to encoder: any Encoder) throws {}
+}
+
+struct RevenantKey: CodingKey {
+    let stringValue: String
+    let intValue: Int? = nil
+
+    init(_ stringValue: String) {
+        self.stringValue = stringValue
+    }
+
+    init?(stringValue: String) {
+        self.stringValue = stringValue
+    }
+
+    init?(intValue: Int) {
+        return nil
+    }
+}
+
+struct RevenantLinkReader {
+
+    private let relationships: KeyedDecodingContainer<RevenantKey>?
+    private let views: KeyedDecodingContainer<RevenantKey>?
+
+    init(_ decoder: any Decoder) throws {
+        let root = try decoder.container(keyedBy: RevenantKey.self)
+        relationships = try RevenantLinkReader.section("relationships", in: root)
+        views = try RevenantLinkReader.section("views", in: root)
+    }
+
+    private static func section(_ name: String, in root: KeyedDecodingContainer<RevenantKey>) throws -> KeyedDecodingContainer<RevenantKey>? {
+        guard root.contains(RevenantKey(name)) else { return nil }
+        return try root.nestedContainer(keyedBy: RevenantKey.self, forKey: RevenantKey(name))
+    }
+
+    func relation<T: Decodable>(_ name: String, _ type: T.Type) throws -> T? {
+        try RevenantLinkReader.value(name, type, in: relationships)
+    }
+
+    func view<T: Decodable>(_ name: String, _ type: T.Type) throws -> T? {
+        try RevenantLinkReader.value(name, type, in: views)
+    }
+
+    private static func value<T: Decodable>(_ name: String, _ type: T.Type, in section: KeyedDecodingContainer<RevenantKey>?) throws -> T? {
+        guard let section, section.contains(RevenantKey(name)) else { return nil }
+        return try section.decodeIfPresent(T.self, forKey: RevenantKey(name))
+    }
+}
+
+struct RevenantAnyEncodable: Encodable {
+    let value: any Encodable
+
+    func encode(to encoder: any Encoder) throws {
+        try value.encode(to: encoder)
+    }
+}
+
+struct RevenantLinkWriter {
+
+    static func write(relations: [(String, (any Encodable)?)], views: [(String, (any Encodable)?)], to encoder: any Encoder) throws {
+        var root = encoder.container(keyedBy: RevenantKey.self)
+        try write(relations, section: "relationships", in: &root)
+        try write(views, section: "views", in: &root)
+    }
+
+    private static func write(_ values: [(String, (any Encodable)?)], section: String, in root: inout KeyedEncodingContainer<RevenantKey>) throws {
+        let present = values.filter { $0.1 != nil }
+        guard !present.isEmpty else { return }
+        var container = root.nestedContainer(keyedBy: RevenantKey.self, forKey: RevenantKey(section))
+        for (name, value) in present {
+            try container.encode(RevenantAnyEncodable(value: value!), forKey: RevenantKey(name))
+        }
+    }
+}
+
+struct RevenantResource<Attributes: RevenantResourceAttributes, Links: RevenantResourceLinks>: Codable, Hashable, Sendable {
 
     let id: MusicItemID
     let attributes: Attributes
+    let links: Links
 
-    init(id: MusicItemID, attributes: Attributes) {
+    init(id: MusicItemID, attributes: Attributes, links: Links = Links()) {
         self.id = id
         self.attributes = attributes
+        self.links = links
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -24,6 +109,7 @@ struct RevenantResource<Attributes: RevenantResourceAttributes>: Codable, Hashab
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(MusicItemID.self, forKey: .id)
         attributes = try container.decodeIfPresent(Attributes.self, forKey: .attributes) ?? Attributes()
+        links = try Links(from: decoder)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -31,6 +117,7 @@ struct RevenantResource<Attributes: RevenantResourceAttributes>: Codable, Hashab
         try container.encode(id, forKey: .id)
         try container.encode(Attributes.resourceType, forKey: .type)
         try container.encode(attributes, forKey: .attributes)
+        try links.encode(to: encoder)
     }
 }
 
@@ -64,6 +151,7 @@ public struct Artwork: Equatable, Hashable, Sendable, Codable {
         self.attributes = attributes
     }
 
+    public var alternateText: String? { attributes.alt }
     public var maximumWidth: Int { attributes.width ?? 0 }
     public var maximumHeight: Int { attributes.height ?? 0 }
 
@@ -93,6 +181,7 @@ public struct Artwork: Equatable, Hashable, Sendable, Codable {
 }
 
 struct ArtworkAttributes: Codable, Hashable, Sendable {
+    var alt: String?
     var width: Int?
     var height: Int?
     var url: String?

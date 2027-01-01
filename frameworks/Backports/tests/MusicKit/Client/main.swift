@@ -130,7 +130,29 @@ func load<T: Decodable>(_ directory: String, _ name: String, _ type: T.Type) -> 
     }
 }
 
+func showRelations(_ directory: String) {
+    if let song = load(directory, "relations_song", Song.self) {
+        print("relations song: albums=\(text(song.albums?.map { $0.title })) artists=\(text(song.artists?.map { $0.name })) station=\(text(song.station?.name)) composers=\(text(song.composers?.count)) videos=\(text(song.musicVideos?.count))")
+    }
+    if let artist = load(directory, "relations_artist", Artist.self) {
+        print("relations artist: topSongs=\(text(artist.topSongs?.map { $0.title })) latest=\(text(artist.latestRelease?.title)) similar=\(text(artist.similarArtists?.map { $0.name })) albums=\(text(artist.albums?.map { $0.title })) singles=\(text(artist.singles?.count))")
+    }
+    if let playlist = load(directory, "relations_playlist", Playlist.self) {
+        print("relations playlist: tracks=\(text(playlist.tracks?.map { $0.title })) curator=\(text(playlist.curator?.name)) radio=\(text(playlist.radioShow?.name)) featured=\(text(playlist.featuredArtists?.map { $0.name }))")
+        for entry in playlist.entries ?? [] {
+            print("  entry id=\(entry.id) position=\(entry.position) title=\(entry.title) artist=\(entry.artistName) duration=\(text(entry.duration)) item=\(entry.item.map { "\($0.id)" } ?? "nil")")
+        }
+    }
+    if let label = load(directory, "relations_label", RecordLabel.self) {
+        print("relations label: latest=\(text(label.latestReleases?.map { $0.title })) top=\(text(label.topReleases?.count))")
+    }
+    if let video = load(directory, "relations_video", MusicVideo.self) {
+        print("relations video: songs=\(text(video.songs?.map { $0.title })) albums=\(text(video.albums?.count)) moreInGenre=\(text(video.moreInGenre?.map { $0.title }))")
+    }
+}
+
 func run(_ directory: String) {
+    showRelations(directory)
     if let song = load(directory, "song", Song.self) { print("song:"); show(song) }
     if let song = load(directory, "song_sparse", Song.self) { print("song_sparse:"); show(song) }
     if load(directory, "song_no_id", Song.self) != nil { print("song_no_id: decoded") } else { print("song_no_id: refused") }

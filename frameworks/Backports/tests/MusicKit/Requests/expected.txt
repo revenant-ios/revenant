@@ -12,3 +12,14 @@ missing: MusicDataRequest.Error status=404 code=404 title=Resource not found det
 next batch: ["Third"]  hasNextBatch=false
 default provider: MusicTokenRequestError.developerTokenRequestFailed
 no user account: MusicTokenRequestError.userNotSignedIn
+  request GET /v1/catalog/{storefront}/songs?ids=1469&include=albums,artists,station auth=Bearer dev-token user=none
+properties: 1
+  request GET /v1/catalog/{storefront}/songs/1469?include=albums,artists auth=Bearer dev-token user=none
+with albums: Song One
+  request GET /v1/catalog/{storefront}/songs/1469?include=genres auth=Bearer dev-token user=none
+with genres: Song One
+with: MusicTokenRequestError.userNotSignedIn
+  request GET /v1/catalog/{storefront}/artists/r1?views=top-songs,latest-release auth=Bearer dev-token user=none
+with views: Song One
+  request GET /v1/catalog/{storefront}/albums/a1?extend=audioVariants,artistUrl auth=Bearer dev-token user=none
+with extended: Al

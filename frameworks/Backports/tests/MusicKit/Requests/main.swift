@@ -139,3 +139,34 @@ do {
 } catch {
     flush("no user account: \(describe(error))")
 }
+
+do {
+    MusicDataRequest.tokenProvider = StubProvider(developer: "dev-token")
+    var request = MusicCatalogResourceRequest<Song>(matching: \.id, equalTo: MusicItemID("1469"))
+    request.properties = [.albums, .artists, .station]
+    let response = try await request.response()
+    flush("properties: \(response.items.count)")
+}
+
+do {
+    let song = try JSONDecoder().decode(Song.self, from: Data(#"{"id":"1469","type":"songs","attributes":{"name":"Song One"}}"#.utf8))
+    let loaded = try await song.with([.albums, .artists])
+    flush("with albums: \(loaded.title)")
+    let withSource = try await song.with(.genres, preferredSource: .catalog)
+    flush("with genres: \(withSource.title)")
+    _ = try await song.with([.albums], preferredSource: .library)
+    flush("with library: returned")
+} catch {
+    flush("with: \(describe(error))")
+}
+
+do {
+    let artist = try JSONDecoder().decode(Artist.self, from: Data(#"{"id":"r1","type":"artists","attributes":{"name":"Ar"}}"#.utf8))
+    let loaded = try await artist.with(.topSongs, .latestRelease, preferredSource: .catalog)
+    flush("with views: \(loaded.name)")
+    let album = try JSONDecoder().decode(Album.self, from: Data(#"{"id":"a1","type":"albums","attributes":{"name":"Al"}}"#.utf8))
+    _ = try await album.with([.audioVariants, .artistURL])
+    flush("with extended: \(album.title)")
+} catch {
+    flush("with views: \(describe(error))")
+}

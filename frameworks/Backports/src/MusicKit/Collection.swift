@@ -19,6 +19,10 @@ public struct MusicItemCollection<MusicItemType: MusicItem>: RandomAccessCollect
         self.collectionTitle = collectionTitle
     }
 
+    init(revenantItems items: [MusicItemType], nextHref: String?) {
+        self.init(items: items, nextHref: nextHref, collectionTitle: nil)
+    }
+
     public init(arrayLiteral elements: MusicItemType...) {
         self.init(items: elements, nextHref: nil, collectionTitle: nil)
     }
@@ -82,7 +86,7 @@ extension MusicItemCollection: Decodable where MusicItemType: Decodable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: MusicItemCollectionKeys.self)
-        items = try container.decode([MusicItemType].self, forKey: .data)
+        items = try container.decodeIfPresent([MusicItemType].self, forKey: .data) ?? []
         nextHref = try container.decodeIfPresent(String.self, forKey: .next)
         collectionTitle = try container.decodeIfPresent(String.self, forKey: .title)
     }

@@ -1,6 +1,6 @@
 import Foundation
 
-protocol RevenantCatalogResource {
+protocol RevenantCatalogResource: RevenantRelatable {
     static var catalogName: String { get }
     static var filters: [(AnyKeyPath, String)] { get }
 }
@@ -66,6 +66,69 @@ public protocol RecordLabelFilter {
     var id: MusicItemID { get }
 }
 
+protocol RevenantRelatable {
+    static func accepts(_ type: String) -> Bool
+}
+
+extension RevenantCatalogResource {
+    static func accepts(_ type: String) -> Bool { type == catalogName }
+}
+
+struct RevenantTypedElement<T: RevenantRelatable & Decodable>: Decodable {
+
+    let value: T?
+
+    private enum TypeKey: String, CodingKey {
+        case type
+    }
+
+    init(from decoder: any Decoder) throws {
+        let type = try decoder.container(keyedBy: TypeKey.self).decodeIfPresent(String.self, forKey: .type)
+        value = try type.flatMap { T.accepts($0) ? try T(from: decoder) : nil }
+    }
+}
+
+struct RevenantRelation<T: RevenantRelatable & Decodable>: Decodable {
+
+    let items: [T]
+    let next: String?
+
+    private enum Keys: String, CodingKey {
+        case data, next
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: Keys.self)
+        items = try container.decodeIfPresent([RevenantTypedElement<T>].self, forKey: .data)?.compactMap { $0.value } ?? []
+        next = try container.decodeIfPresent(String.self, forKey: .next)
+    }
+}
+
+extension RevenantLinkReader {
+
+    func relations<T: MusicItem & RevenantRelatable & Decodable>(_ name: String, _ type: T.Type) throws -> MusicItemCollection<T>? {
+        try relation(name, RevenantRelation<T>.self).map { MusicItemCollection(revenantItems: $0.items, nextHref: $0.next) }
+    }
+
+    func first<T: MusicItem & RevenantRelatable & Decodable>(_ name: String, _ type: T.Type) throws -> T? {
+        try relations(name, type)?.first
+    }
+
+    func firstView<T: MusicItem & RevenantRelatable & Decodable>(_ name: String, _ type: T.Type) throws -> T? {
+        try views(name, type)?.first
+    }
+
+    func views<T: MusicItem & RevenantRelatable & Decodable>(_ name: String, _ type: T.Type) throws -> MusicItemCollection<T>? {
+        try view(name, RevenantRelation<T>.self).map { MusicItemCollection(revenantItems: $0.items, nextHref: $0.next) }
+    }
+}
+
+func revenantSingle<T: MusicItem>(_ value: T?) -> MusicItemCollection<T>? {
+    value.map { MusicItemCollection([$0]) }
+}
+
+// MARK: Songs
+
 struct SongAttributes: RevenantResourceAttributes {
     static var resourceType: String { "songs" }
     var name: String?
@@ -95,14 +158,41 @@ struct SongAttributes: RevenantResourceAttributes {
     var workName: String?
 }
 
-public struct Song: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, PlayableMusicItem, FilterableMusicItem, MusicCatalogSearchable {
+struct SongLinks: RevenantResourceLinks {
+    var albums: MusicItemCollection<Album>?
+    var artists: MusicItemCollection<Artist>?
+    var genres: MusicItemCollection<Genre>?
+    var station: Station?
+    var composers: MusicItemCollection<Artist>?
+    var musicVideos: MusicItemCollection<MusicVideo>?
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let links = try RevenantLinkReader(decoder)
+        albums = try links.relations("albums", Album.self)
+        artists = try links.relations("artists", Artist.self)
+        genres = try links.relations("genres", Genre.self)
+        station = try links.first("station", Station.self)
+        composers = try links.relations("composers", Artist.self)
+        musicVideos = try links.relations("music-videos", MusicVideo.self)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try RevenantLinkWriter.write(relations: [("albums", albums), ("artists", artists), ("genres", genres),
+                                                 ("station", revenantSingle(station)), ("composers", composers), ("music-videos", musicVideos)],
+                                     views: [], to: encoder)
+    }
+}
+
+public struct Song: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, PlayableMusicItem, FilterableMusicItem, MusicCatalogSearchable, MusicPropertyContainer {
 
     public typealias ID = MusicItemID
     public typealias FilterType = SongFilter
 
-    let resource: RevenantResource<SongAttributes>
+    let resource: RevenantResource<SongAttributes, SongLinks>
 
-    init(resource: RevenantResource<SongAttributes>) {
+    init(resource: RevenantResource<SongAttributes, SongLinks>) {
         self.resource = resource
     }
 
@@ -142,6 +232,13 @@ public struct Song: MusicItem, Equatable, Hashable, Identifiable, Sendable, Coda
     public var trackNumber: Int? { attributes.trackNumber }
     public var url: URL? { RevenantDate.url(attributes.url) }
     public var workName: String? { attributes.workName }
+
+    public var albums: MusicItemCollection<Album>? { resource.links.albums }
+    public var artists: MusicItemCollection<Artist>? { resource.links.artists }
+    public var genres: MusicItemCollection<Genre>? { resource.links.genres }
+    public var station: Station? { resource.links.station }
+    public var composers: MusicItemCollection<Artist>? { resource.links.composers }
+    public var musicVideos: MusicItemCollection<MusicVideo>? { resource.links.musicVideos }
 }
 
 extension Song: RevenantCatalogResource {
@@ -150,6 +247,8 @@ extension Song: RevenantCatalogResource {
         [(\SongFilter.id as AnyKeyPath, "ids"), (\SongFilter.isrc as AnyKeyPath, "filter[isrc]")]
     }
 }
+
+// MARK: Albums
 
 struct AlbumAttributes: RevenantResourceAttributes {
     static var resourceType: String { "albums" }
@@ -174,14 +273,45 @@ struct AlbumAttributes: RevenantResourceAttributes {
     var url: String?
 }
 
-public struct Album: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, PlayableMusicItem, FilterableMusicItem, MusicCatalogSearchable {
+struct AlbumLinks: RevenantResourceLinks {
+    var artists: MusicItemCollection<Artist>?
+    var genres: MusicItemCollection<Genre>?
+    var tracks: MusicItemCollection<Track>?
+    var recordLabels: MusicItemCollection<RecordLabel>?
+    var appearsOn: MusicItemCollection<Playlist>?
+    var otherVersions: MusicItemCollection<Album>?
+    var relatedAlbums: MusicItemCollection<Album>?
+    var relatedVideos: MusicItemCollection<MusicVideo>?
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let links = try RevenantLinkReader(decoder)
+        artists = try links.relations("artists", Artist.self)
+        genres = try links.relations("genres", Genre.self)
+        tracks = try links.relations("tracks", Track.self)
+        recordLabels = try links.relations("record-labels", RecordLabel.self)
+        appearsOn = try links.views("appears-on", Playlist.self)
+        otherVersions = try links.views("other-versions", Album.self)
+        relatedAlbums = try links.views("related-albums", Album.self)
+        relatedVideos = try links.views("related-videos", MusicVideo.self)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try RevenantLinkWriter.write(relations: [("artists", artists), ("genres", genres), ("tracks", tracks), ("record-labels", recordLabels)],
+                                     views: [("appears-on", appearsOn), ("other-versions", otherVersions),
+                                             ("related-albums", relatedAlbums), ("related-videos", relatedVideos)], to: encoder)
+    }
+}
+
+public struct Album: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, PlayableMusicItem, FilterableMusicItem, MusicCatalogSearchable, MusicPropertyContainer {
 
     public typealias ID = MusicItemID
     public typealias FilterType = AlbumFilter
 
-    let resource: RevenantResource<AlbumAttributes>
+    let resource: RevenantResource<AlbumAttributes, AlbumLinks>
 
-    init(resource: RevenantResource<AlbumAttributes>) {
+    init(resource: RevenantResource<AlbumAttributes, AlbumLinks>) {
         self.resource = resource
     }
 
@@ -215,6 +345,15 @@ public struct Album: MusicItem, Equatable, Hashable, Identifiable, Sendable, Cod
     public var trackCount: Int { attributes.trackCount ?? 0 }
     public var upc: String? { attributes.upc }
     public var url: URL? { RevenantDate.url(attributes.url) }
+
+    public var artists: MusicItemCollection<Artist>? { resource.links.artists }
+    public var genres: MusicItemCollection<Genre>? { resource.links.genres }
+    public var tracks: MusicItemCollection<Track>? { resource.links.tracks }
+    public var recordLabels: MusicItemCollection<RecordLabel>? { resource.links.recordLabels }
+    public var appearsOn: MusicItemCollection<Playlist>? { resource.links.appearsOn }
+    public var otherVersions: MusicItemCollection<Album>? { resource.links.otherVersions }
+    public var relatedAlbums: MusicItemCollection<Album>? { resource.links.relatedAlbums }
+    public var relatedVideos: MusicItemCollection<MusicVideo>? { resource.links.relatedVideos }
 }
 
 extension Album: RevenantCatalogResource {
@@ -223,6 +362,8 @@ extension Album: RevenantCatalogResource {
         [(\AlbumFilter.id as AnyKeyPath, "ids"), (\AlbumFilter.upc as AnyKeyPath, "filter[upc]")]
     }
 }
+
+// MARK: Artists
 
 struct ArtistAttributes: RevenantResourceAttributes {
     static var resourceType: String { "artists" }
@@ -233,14 +374,65 @@ struct ArtistAttributes: RevenantResourceAttributes {
     var url: String?
 }
 
-public struct Artist: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, FilterableMusicItem, MusicCatalogSearchable {
+struct ArtistLinks: RevenantResourceLinks {
+    var albums: MusicItemCollection<Album>?
+    var genres: MusicItemCollection<Genre>?
+    var musicVideos: MusicItemCollection<MusicVideo>?
+    var playlists: MusicItemCollection<Playlist>?
+    var station: Station?
+    var appearsOnAlbums: MusicItemCollection<Album>?
+    var compilationAlbums: MusicItemCollection<Album>?
+    var featuredAlbums: MusicItemCollection<Album>?
+    var featuredPlaylists: MusicItemCollection<Playlist>?
+    var fullAlbums: MusicItemCollection<Album>?
+    var latestRelease: Album?
+    var liveAlbums: MusicItemCollection<Album>?
+    var similarArtists: MusicItemCollection<Artist>?
+    var singles: MusicItemCollection<Album>?
+    var topMusicVideos: MusicItemCollection<MusicVideo>?
+    var topSongs: MusicItemCollection<Song>?
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let links = try RevenantLinkReader(decoder)
+        albums = try links.relations("albums", Album.self)
+        genres = try links.relations("genres", Genre.self)
+        musicVideos = try links.relations("music-videos", MusicVideo.self)
+        playlists = try links.relations("playlists", Playlist.self)
+        station = try links.first("station", Station.self)
+        appearsOnAlbums = try links.views("appears-on-albums", Album.self)
+        compilationAlbums = try links.views("compilation-albums", Album.self)
+        featuredAlbums = try links.views("featured-albums", Album.self)
+        featuredPlaylists = try links.views("featured-playlists", Playlist.self)
+        fullAlbums = try links.views("full-albums", Album.self)
+        latestRelease = try links.firstView("latest-release", Album.self)
+        liveAlbums = try links.views("live-albums", Album.self)
+        similarArtists = try links.views("similar-artists", Artist.self)
+        singles = try links.views("singles", Album.self)
+        topMusicVideos = try links.views("top-music-videos", MusicVideo.self)
+        topSongs = try links.views("top-songs", Song.self)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try RevenantLinkWriter.write(relations: [("albums", albums), ("genres", genres), ("music-videos", musicVideos),
+                                                 ("playlists", playlists), ("station", revenantSingle(station))],
+                                     views: [("appears-on-albums", appearsOnAlbums), ("compilation-albums", compilationAlbums),
+                                             ("featured-albums", featuredAlbums), ("featured-playlists", featuredPlaylists),
+                                             ("full-albums", fullAlbums), ("latest-release", revenantSingle(latestRelease)),
+                                             ("live-albums", liveAlbums), ("similar-artists", similarArtists), ("singles", singles),
+                                             ("top-music-videos", topMusicVideos), ("top-songs", topSongs)], to: encoder)
+    }
+}
+
+public struct Artist: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, FilterableMusicItem, MusicCatalogSearchable, MusicPropertyContainer {
 
     public typealias ID = MusicItemID
     public typealias FilterType = ArtistFilter
 
-    let resource: RevenantResource<ArtistAttributes>
+    let resource: RevenantResource<ArtistAttributes, ArtistLinks>
 
-    init(resource: RevenantResource<ArtistAttributes>) {
+    init(resource: RevenantResource<ArtistAttributes, ArtistLinks>) {
         self.resource = resource
     }
 
@@ -260,6 +452,23 @@ public struct Artist: MusicItem, Equatable, Hashable, Identifiable, Sendable, Co
     public var editorialNotes: EditorialNotes? { attributes.editorialNotes }
     public var genreNames: [String]? { attributes.genreNames }
     public var url: URL? { RevenantDate.url(attributes.url) }
+
+    public var albums: MusicItemCollection<Album>? { resource.links.albums }
+    public var genres: MusicItemCollection<Genre>? { resource.links.genres }
+    public var musicVideos: MusicItemCollection<MusicVideo>? { resource.links.musicVideos }
+    public var playlists: MusicItemCollection<Playlist>? { resource.links.playlists }
+    public var station: Station? { resource.links.station }
+    public var appearsOnAlbums: MusicItemCollection<Album>? { resource.links.appearsOnAlbums }
+    public var compilationAlbums: MusicItemCollection<Album>? { resource.links.compilationAlbums }
+    public var featuredAlbums: MusicItemCollection<Album>? { resource.links.featuredAlbums }
+    public var featuredPlaylists: MusicItemCollection<Playlist>? { resource.links.featuredPlaylists }
+    public var fullAlbums: MusicItemCollection<Album>? { resource.links.fullAlbums }
+    public var latestRelease: Album? { resource.links.latestRelease }
+    public var liveAlbums: MusicItemCollection<Album>? { resource.links.liveAlbums }
+    public var similarArtists: MusicItemCollection<Artist>? { resource.links.similarArtists }
+    public var singles: MusicItemCollection<Album>? { resource.links.singles }
+    public var topMusicVideos: MusicItemCollection<MusicVideo>? { resource.links.topMusicVideos }
+    public var topSongs: MusicItemCollection<Song>? { resource.links.topSongs }
 }
 
 extension Artist: RevenantCatalogResource {
@@ -268,6 +477,8 @@ extension Artist: RevenantCatalogResource {
         [(\ArtistFilter.id as AnyKeyPath, "ids")]
     }
 }
+
+// MARK: Playlists
 
 struct PlaylistAttributes: RevenantResourceAttributes {
     static var resourceType: String { "playlists" }
@@ -287,14 +498,40 @@ struct PlaylistAttributes: RevenantResourceAttributes {
     }
 }
 
-public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, PlayableMusicItem, FilterableMusicItem, MusicCatalogSearchable {
+struct PlaylistLinks: RevenantResourceLinks {
+    var tracks: MusicItemCollection<Track>?
+    var entries: MusicItemCollection<Playlist.Entry>?
+    var curator: Curator?
+    var radioShow: RadioShow?
+    var featuredArtists: MusicItemCollection<Artist>?
+    var moreByCurator: MusicItemCollection<Playlist>?
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let links = try RevenantLinkReader(decoder)
+        tracks = try links.relations("tracks", Track.self)
+        entries = try links.relations("tracks", Playlist.Entry.self).map { Playlist.Entry.placed($0) }
+        curator = try links.first("curator", Curator.self)
+        radioShow = try links.first("curator", RadioShow.self)
+        featuredArtists = try links.views("featured-artists", Artist.self)
+        moreByCurator = try links.views("more-by-curator", Playlist.self)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try RevenantLinkWriter.write(relations: [("tracks", tracks), ("curator", revenantSingle(curator))],
+                                     views: [("featured-artists", featuredArtists), ("more-by-curator", moreByCurator)], to: encoder)
+    }
+}
+
+public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, PlayableMusicItem, FilterableMusicItem, MusicCatalogSearchable, MusicPropertyContainer {
 
     public typealias ID = MusicItemID
     public typealias FilterType = PlaylistFilter
 
-    let resource: RevenantResource<PlaylistAttributes>
+    let resource: RevenantResource<PlaylistAttributes, PlaylistLinks>
 
-    init(resource: RevenantResource<PlaylistAttributes>) {
+    init(resource: RevenantResource<PlaylistAttributes, PlaylistLinks>) {
         self.resource = resource
     }
 
@@ -320,6 +557,13 @@ public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, 
     public var standardDescription: String? { attributes.playlistDescription?.standard }
     public var url: URL? { RevenantDate.url(attributes.url) }
 
+    public var tracks: MusicItemCollection<Track>? { resource.links.tracks }
+    public var entries: MusicItemCollection<Playlist.Entry>? { resource.links.entries }
+    public var curator: Curator? { resource.links.curator }
+    public var radioShow: RadioShow? { resource.links.radioShow }
+    public var featuredArtists: MusicItemCollection<Artist>? { resource.links.featuredArtists }
+    public var moreByCurator: MusicItemCollection<Playlist>? { resource.links.moreByCurator }
+
     public enum Kind: Equatable, Hashable, Sendable, Codable {
         case editorial
         case external
@@ -340,6 +584,95 @@ public struct Playlist: MusicItem, Equatable, Hashable, Identifiable, Sendable, 
             try RevenantRawTable.encode(self, Kind.names, encoder)
         }
     }
+
+    public struct Entry: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, PlayableMusicItem, MusicPropertyContainer, RevenantRelatable {
+
+        public typealias ID = MusicItemID
+
+        static func accepts(_ type: String) -> Bool { true }
+
+        let trackID: MusicItemID
+        let occurrence: Int
+        let placement: Int
+        let attributes: SongAttributes
+        public let item: Item?
+
+        private enum TypeKey: String, CodingKey {
+            case type
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let resource = try RevenantResource<SongAttributes, RevenantNoLinks>(from: decoder)
+            let type = try decoder.container(keyedBy: TypeKey.self).decodeIfPresent(String.self, forKey: .type)
+            trackID = resource.id
+            occurrence = 0
+            placement = 0
+            attributes = resource.attributes
+            switch type {
+            case "songs": item = .song(try Song(from: decoder))
+            case "music-videos": item = .musicVideo(try MusicVideo(from: decoder))
+            default: item = nil
+            }
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            try RevenantResource<SongAttributes, RevenantNoLinks>(id: trackID, attributes: attributes).encode(to: encoder)
+        }
+
+        init(trackID: MusicItemID, occurrence: Int, placement: Int, attributes: SongAttributes, item: Item?) {
+            self.trackID = trackID
+            self.occurrence = occurrence
+            self.placement = placement
+            self.attributes = attributes
+            self.item = item
+        }
+
+        static func placed(_ entries: MusicItemCollection<Playlist.Entry>) -> MusicItemCollection<Playlist.Entry> {
+            var seen: [MusicItemID: Int] = [:]
+            return MusicItemCollection(entries.enumerated().map { index, entry in
+                let occurrence = seen[entry.trackID, default: 0]
+                seen[entry.trackID] = occurrence + 1
+                return Playlist.Entry(trackID: entry.trackID, occurrence: occurrence, placement: index,
+                                      attributes: entry.attributes, item: entry.item)
+            })
+        }
+
+        public var id: MusicItemID { MusicItemID("\(trackID.rawValue)_\(occurrence)") }
+        public var position: Int { placement }
+        public var title: String { attributes.name ?? "" }
+        public var artistName: String { attributes.artistName ?? "" }
+        public var albumTitle: String? { attributes.albumName }
+        public var artistURL: URL? { RevenantDate.url(attributes.artistUrl) }
+        public var artwork: Artwork? { attributes.artwork.map { Artwork(attributes: $0) } }
+        public var contentRating: ContentRating? { attributes.contentRating }
+        public var duration: TimeInterval? { attributes.durationInMillis.map { TimeInterval($0) / 1000 } }
+        public var editorialNotes: EditorialNotes? { attributes.editorialNotes }
+        public var genreNames: [String] { attributes.genreNames ?? [] }
+        public var isrc: String? { attributes.isrc }
+        public var playParameters: PlayParameters? { attributes.playParams }
+        public var previewAssets: [PreviewAsset]? { attributes.previews }
+        public var releaseDate: Date? { RevenantDate.parse(attributes.releaseDate) }
+        public var url: URL? { RevenantDate.url(attributes.url) }
+
+        public enum Item: MusicItem, Equatable, Hashable, Identifiable, Sendable, PlayableMusicItem {
+            case song(Song)
+            case musicVideo(MusicVideo)
+
+            public var id: MusicItemID {
+                switch self {
+                case .song(let song): return song.id
+                case .musicVideo(let video): return video.id
+                }
+            }
+
+            public var playParameters: PlayParameters? {
+                switch self {
+                case .song(let song): return song.playParameters
+                case .musicVideo(let video): return video.playParameters
+                }
+            }
+        }
+    }
 }
 
 extension Playlist: RevenantCatalogResource {
@@ -348,6 +681,8 @@ extension Playlist: RevenantCatalogResource {
         [(\PlaylistFilter.id as AnyKeyPath, "ids")]
     }
 }
+
+// MARK: Music videos
 
 struct MusicVideoAttributes: RevenantResourceAttributes {
     static var resourceType: String { "music-videos" }
@@ -371,14 +706,40 @@ struct MusicVideoAttributes: RevenantResourceAttributes {
     var workName: String?
 }
 
-public struct MusicVideo: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, PlayableMusicItem, FilterableMusicItem, MusicCatalogSearchable {
+struct MusicVideoLinks: RevenantResourceLinks {
+    var albums: MusicItemCollection<Album>?
+    var artists: MusicItemCollection<Artist>?
+    var genres: MusicItemCollection<Genre>?
+    var songs: MusicItemCollection<Song>?
+    var moreByArtist: MusicItemCollection<MusicVideo>?
+    var moreInGenre: MusicItemCollection<MusicVideo>?
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let links = try RevenantLinkReader(decoder)
+        albums = try links.relations("albums", Album.self)
+        artists = try links.relations("artists", Artist.self)
+        genres = try links.relations("genres", Genre.self)
+        songs = try links.relations("songs", Song.self)
+        moreByArtist = try links.views("more-by-artist", MusicVideo.self)
+        moreInGenre = try links.views("more-in-genre", MusicVideo.self)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try RevenantLinkWriter.write(relations: [("albums", albums), ("artists", artists), ("genres", genres), ("songs", songs)],
+                                     views: [("more-by-artist", moreByArtist), ("more-in-genre", moreInGenre)], to: encoder)
+    }
+}
+
+public struct MusicVideo: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, PlayableMusicItem, FilterableMusicItem, MusicCatalogSearchable, MusicPropertyContainer {
 
     public typealias ID = MusicItemID
     public typealias FilterType = MusicVideoFilter
 
-    let resource: RevenantResource<MusicVideoAttributes>
+    let resource: RevenantResource<MusicVideoAttributes, MusicVideoLinks>
 
-    init(resource: RevenantResource<MusicVideoAttributes>) {
+    init(resource: RevenantResource<MusicVideoAttributes, MusicVideoLinks>) {
         self.resource = resource
     }
 
@@ -411,6 +772,13 @@ public struct MusicVideo: MusicItem, Equatable, Hashable, Identifiable, Sendable
     public var trackNumber: Int? { attributes.trackNumber }
     public var url: URL? { RevenantDate.url(attributes.url) }
     public var workName: String? { attributes.workName }
+
+    public var albums: MusicItemCollection<Album>? { resource.links.albums }
+    public var artists: MusicItemCollection<Artist>? { resource.links.artists }
+    public var genres: MusicItemCollection<Genre>? { resource.links.genres }
+    public var songs: MusicItemCollection<Song>? { resource.links.songs }
+    public var moreByArtist: MusicItemCollection<MusicVideo>? { resource.links.moreByArtist }
+    public var moreInGenre: MusicItemCollection<MusicVideo>? { resource.links.moreInGenre }
 }
 
 extension MusicVideo: RevenantCatalogResource {
@@ -419,6 +787,8 @@ extension MusicVideo: RevenantCatalogResource {
         [(\MusicVideoFilter.id as AnyKeyPath, "ids"), (\MusicVideoFilter.isrc as AnyKeyPath, "filter[isrc]")]
     }
 }
+
+// MARK: Stations
 
 struct StationAttributes: RevenantResourceAttributes {
     static var resourceType: String { "stations" }
@@ -439,9 +809,9 @@ public struct Station: MusicItem, Equatable, Hashable, Identifiable, Sendable, C
     public typealias ID = MusicItemID
     public typealias FilterType = StationFilter
 
-    let resource: RevenantResource<StationAttributes>
+    let resource: RevenantResource<StationAttributes, RevenantNoLinks>
 
-    init(resource: RevenantResource<StationAttributes>) {
+    init(resource: RevenantResource<StationAttributes, RevenantNoLinks>) {
         self.resource = resource
     }
 
@@ -475,6 +845,8 @@ extension Station: RevenantCatalogResource {
     }
 }
 
+// MARK: Genres
+
 struct GenreAttributes: RevenantResourceAttributes {
     static var resourceType: String { "genres" }
     var name: String?
@@ -487,9 +859,9 @@ public struct Genre: MusicItem, Equatable, Hashable, Identifiable, Sendable, Cod
     public typealias ID = MusicItemID
     public typealias FilterType = GenreFilter
 
-    let resource: RevenantResource<GenreAttributes>
+    let resource: RevenantResource<GenreAttributes, RevenantNoLinks>
 
-    init(resource: RevenantResource<GenreAttributes>) {
+    init(resource: RevenantResource<GenreAttributes, RevenantNoLinks>) {
         self.resource = resource
     }
 
@@ -517,6 +889,8 @@ extension Genre: RevenantCatalogResource {
     }
 }
 
+// MARK: Curators
+
 struct CuratorAttributes: RevenantResourceAttributes {
     static var resourceType: String { "curators" }
     var name: String?
@@ -526,14 +900,28 @@ struct CuratorAttributes: RevenantResourceAttributes {
     var url: String?
 }
 
-public struct Curator: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, FilterableMusicItem, MusicCatalogSearchable {
+struct CuratorLinks: RevenantResourceLinks {
+    var playlists: MusicItemCollection<Playlist>?
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        playlists = try RevenantLinkReader(decoder).relations("playlists", Playlist.self)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try RevenantLinkWriter.write(relations: [("playlists", playlists)], views: [], to: encoder)
+    }
+}
+
+public struct Curator: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, FilterableMusicItem, MusicCatalogSearchable, MusicPropertyContainer {
 
     public typealias ID = MusicItemID
     public typealias FilterType = CuratorFilter
 
-    let resource: RevenantResource<CuratorAttributes>
+    let resource: RevenantResource<CuratorAttributes, CuratorLinks>
 
-    init(resource: RevenantResource<CuratorAttributes>) {
+    init(resource: RevenantResource<CuratorAttributes, CuratorLinks>) {
         self.resource = resource
     }
 
@@ -551,6 +939,7 @@ public struct Curator: MusicItem, Equatable, Hashable, Identifiable, Sendable, C
     public var kind: Kind { resource.attributes.kind ?? .external }
     public var name: String { resource.attributes.name ?? "" }
     public var url: URL? { RevenantDate.url(resource.attributes.url) }
+    public var playlists: MusicItemCollection<Playlist>? { resource.links.playlists }
 
     public enum Kind: Equatable, Hashable, Sendable, Codable {
         case editorial
@@ -575,6 +964,8 @@ extension Curator: RevenantCatalogResource {
     }
 }
 
+// MARK: Record labels
+
 struct RecordLabelAttributes: RevenantResourceAttributes {
     static var resourceType: String { "record-labels" }
     var name: String?
@@ -588,14 +979,31 @@ struct RecordLabelAttributes: RevenantResourceAttributes {
     }
 }
 
-public struct RecordLabel: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, FilterableMusicItem, MusicCatalogSearchable {
+struct RecordLabelLinks: RevenantResourceLinks {
+    var latestReleases: MusicItemCollection<Album>?
+    var topReleases: MusicItemCollection<Album>?
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let links = try RevenantLinkReader(decoder)
+        latestReleases = try links.views("latest-releases", Album.self)
+        topReleases = try links.views("top-releases", Album.self)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try RevenantLinkWriter.write(relations: [], views: [("latest-releases", latestReleases), ("top-releases", topReleases)], to: encoder)
+    }
+}
+
+public struct RecordLabel: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, FilterableMusicItem, MusicCatalogSearchable, MusicPropertyContainer {
 
     public typealias ID = MusicItemID
     public typealias FilterType = RecordLabelFilter
 
-    let resource: RevenantResource<RecordLabelAttributes>
+    let resource: RevenantResource<RecordLabelAttributes, RecordLabelLinks>
 
-    init(resource: RevenantResource<RecordLabelAttributes>) {
+    init(resource: RevenantResource<RecordLabelAttributes, RecordLabelLinks>) {
         self.resource = resource
     }
 
@@ -613,6 +1021,8 @@ public struct RecordLabel: MusicItem, Equatable, Hashable, Identifiable, Sendabl
     public var standardDescription: String? { resource.attributes.recordLabelDescription?.standard }
     public var name: String { resource.attributes.name ?? "" }
     public var url: URL? { RevenantDate.url(resource.attributes.url) }
+    public var latestReleases: MusicItemCollection<Album>? { resource.links.latestReleases }
+    public var topReleases: MusicItemCollection<Album>? { resource.links.topReleases }
 }
 
 extension RecordLabel: RevenantCatalogResource {
@@ -621,6 +1031,8 @@ extension RecordLabel: RevenantCatalogResource {
         [(\RecordLabelFilter.id as AnyKeyPath, "ids")]
     }
 }
+
+// MARK: Radio shows
 
 struct RadioShowAttributes: RevenantResourceAttributes {
     static var resourceType: String { "radio-shows" }
@@ -631,14 +1043,28 @@ struct RadioShowAttributes: RevenantResourceAttributes {
     var url: String?
 }
 
-public struct RadioShow: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, FilterableMusicItem, MusicCatalogSearchable {
+struct RadioShowLinks: RevenantResourceLinks {
+    var playlists: MusicItemCollection<Playlist>?
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        playlists = try RevenantLinkReader(decoder).relations("playlists", Playlist.self)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        try RevenantLinkWriter.write(relations: [("playlists", playlists)], views: [], to: encoder)
+    }
+}
+
+public struct RadioShow: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, FilterableMusicItem, MusicCatalogSearchable, MusicPropertyContainer {
 
     public typealias ID = MusicItemID
     public typealias FilterType = RadioShowFilter
 
-    let resource: RevenantResource<RadioShowAttributes>
+    let resource: RevenantResource<RadioShowAttributes, RadioShowLinks>
 
-    init(resource: RevenantResource<RadioShowAttributes>) {
+    init(resource: RevenantResource<RadioShowAttributes, RadioShowLinks>) {
         self.resource = resource
     }
 
@@ -656,6 +1082,7 @@ public struct RadioShow: MusicItem, Equatable, Hashable, Identifiable, Sendable,
     public var hostName: String? { resource.attributes.hostName }
     public var name: String { resource.attributes.name ?? "" }
     public var url: URL? { RevenantDate.url(resource.attributes.url) }
+    public var playlists: MusicItemCollection<Playlist>? { resource.links.playlists }
 }
 
 extension RadioShow: RevenantCatalogResource {
@@ -665,7 +1092,9 @@ extension RadioShow: RevenantCatalogResource {
     }
 }
 
-public enum Track: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable {
+// MARK: Tracks
+
+public enum Track: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codable, RevenantRelatable {
     case song(Song)
     case musicVideo(MusicVideo)
 
@@ -723,6 +1152,29 @@ public enum Track: MusicItem, Equatable, Hashable, Identifiable, Sendable, Codab
         case .song(let song): return song.playParameters
         case .musicVideo(let video): return video.playParameters
         }
+    }
+
+    public var albums: MusicItemCollection<Album>? {
+        if case .song(let song) = self { return song.albums }
+        return nil
+    }
+
+    public var artists: MusicItemCollection<Artist>? {
+        switch self {
+        case .song(let song): return song.artists
+        case .musicVideo(let video): return video.artists
+        }
+    }
+
+    public var genres: MusicItemCollection<Genre>? {
+        switch self {
+        case .song(let song): return song.genres
+        case .musicVideo(let video): return video.genres
+        }
+    }
+
+    static func accepts(_ type: String) -> Bool {
+        type == "songs" || type == "music-videos"
     }
 
     private enum TypeKey: String, CodingKey {
