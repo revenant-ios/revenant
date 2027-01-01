@@ -68,5 +68,10 @@ the interface (`response()` is not run: it needs the network and a token).
 Run by hand on the Mac, both compile, both run, and the outputs of the two clients are identical (76 lines, one fixture per type, the
 collection, the search, the resource response, a sparse song, and a song without `id` that both refuse).
 
-Not verified: the armv7 build of the module for iOS 6 (the swift-runtime of the shared store was being reinstalled while this was
-written), the `MPMusicPlayerController` calls on a device, the requests over the network, and `nextBatch`. The token is not tested.
+The module type-checks for `armv7-apple-ios6.0` with the swift-runtime and iOS 26.2 SDK of the shared store, `Player.swift` included,
+with warnings only: `URL` and `URLRequest` are not `Sendable` in that release, so the `Sendable` conformances warn. This is a type-check,
+not a build or a link, and no client has been built for armv7.
+
+Not verified: the link and run on iOS 6, the `MPMusicPlayerController` calls on a device, the requests over the network, `nextBatch`,
+and the Lua suite (its syntax was not checked by a Lua interpreter, and the host suite was not run through xmake: the steps it runs
+were run by hand). The token is not tested.
