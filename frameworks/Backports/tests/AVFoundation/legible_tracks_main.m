@@ -131,13 +131,18 @@ static NSURL *writeSubtitleFile(NSString *name, NSString *text)
     return url;
 }
 
+static NSString *optionLanguage(AVMediaSelectionOption *option)
+{
+    return [[option.locale objectForKey:NSLocaleLanguageCode] description] ?: @"none";
+}
+
 static NSURL *writeVideoFile(NSString *name)
 {
     NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
     [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
     AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeQuickTimeMovie error:nil];
     AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
-        AVVideoCodecKey: AVVideoCodecH264, AVVideoWidthKey: @64, AVVideoHeightKey: @48}];
+        AVVideoCodecKey: AVVideoCodecH264, AVVideoWidthKey: @320, AVVideoHeightKey: @240}];
     input.expectsMediaDataInRealTime = NO;
     AVAssetWriterInputPixelBufferAdaptor *adaptor = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:input
         sourcePixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
@@ -148,7 +153,10 @@ static NSURL *writeVideoFile(NSString *name)
         while (!input.readyForMoreMediaData)
             [NSThread sleepForTimeInterval:0.001];
         CVPixelBufferRef buffer = NULL;
-        CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer);
+        if (adaptor.pixelBufferPool)
+            CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &buffer);
+        else
+            CVPixelBufferCreate(NULL, 320, 240, kCVPixelFormatType_32BGRA, NULL, &buffer);
         CVPixelBufferLockBaseAddress(buffer, 0);
         memset(CVPixelBufferGetBaseAddress(buffer), 60 + frame, CVPixelBufferGetDataSize(buffer));
         CVPixelBufferUnlockBaseAddress(buffer, 0);
@@ -159,6 +167,10 @@ static NSURL *writeVideoFile(NSString *name)
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     [writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
     waitFor(done, 30);
+    if (writer.status != AVAssetWriterStatusCompleted) {
+        fprintf(stderr, "video writer failed: %s\n", [[writer.error description] UTF8String]);
+        exit(1);
+    }
     return url;
 }
 
@@ -432,12 +444,26 @@ static NSString *languageOf(AVAsset *asset, CMPersistentTrackID trackID)
     return track.languageCode ?: @"none";
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     setlinebuf(stdout);
+    if (argc < 2) {
+        fprintf(stderr, "usage: legible_tracks MOVIE\n");
+        return 2;
+    }
     @autoreleasepool {
-        NSURL *video = writeVideoFile(@"legible-tracks-video.mov");
-        NSURL *file = muxSubtitleTracks(video, @[@"deu", @"eng", @"fra"], @[@"Cue deu", @"Cue eng", @"Cue fra"]);
+        NSString *moviePath = [NSString stringWithUTF8String:argv[1]];
+        NSURL *file = [NSURL fileURLWithPath:moviePath];
+        if (![[NSFileManager defaultManager] fileExistsAtPath:moviePath]) {
+            NSURL *video = writeVideoFile(@"legible-tracks-video.mov");
+            NSURL *muxed = muxSubtitleTracks(video, @[@"deu", @"eng", @"fra"], @[@"Cue deu", @"Cue eng", @"Cue fra"]);
+            NSError *error = nil;
+            if (![[NSFileManager defaultManager] moveItemAtURL:muxed toURL:file error:&error]) {
+                fprintf(stderr, "cannot write %s: %s\n", argv[1], [[error description] UTF8String]);
+                return 1;
+            }
+            [[NSFileManager defaultManager] removeItemAtURL:video error:nil];
+        }
         AVURLAsset *asset = [AVURLAsset URLAssetWithURL:file options:nil];
         dispatch_semaphore_t loaded = dispatch_semaphore_create(0);
         [asset loadValuesAsynchronouslyForKeys:@[@"availableMediaCharacteristicsWithMediaSelectionOptions", @"tracks"] completionHandler:^{ dispatch_semaphore_signal(loaded); }];
@@ -446,8 +472,8 @@ int main(void)
         NSMutableArray *optionLanguages = [NSMutableArray array];
         for (AVMediaSelectionOption *option in group.options) {
             NSNumber *trackID = [option respondsToSelector:@selector(trackID)] ? @([(id)option trackID]) : nil;
-            [optionLanguages addObject:[option.extendedLanguageTag description] ?: @"none"];
-            printf("OPTION index %lu language %s trackID %s\n", (unsigned long)[optionLanguages count] - 1, [[option.extendedLanguageTag description] UTF8String],
+            [optionLanguages addObject:optionLanguage(option)];
+            printf("OPTION index %lu language %s trackID %s\n", (unsigned long)[optionLanguages count] - 1, [optionLanguage(option) UTF8String],
                    trackID ? [[trackID description] UTF8String] : "none");
         }
         NSMutableArray *trackLanguages = [NSMutableArray array];
@@ -471,12 +497,10 @@ int main(void)
             [player play];
             pump(2.5);
             [player pause];
-            printf("DELIVERED language %s texts %s\n", [[option.extendedLanguageTag description] UTF8String],
+            printf("DELIVERED language %s texts %s\n", [optionLanguage(option) UTF8String],
                    [[sink.texts componentsJoinedByString:@"|"] UTF8String]);
             [item removeOutput:output];
         }
-        [[NSFileManager defaultManager] removeItemAtURL:file error:nil];
-        [[NSFileManager defaultManager] removeItemAtURL:video error:nil];
     }
     return 0;
 }

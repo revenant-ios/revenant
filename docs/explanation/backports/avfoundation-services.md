@@ -124,8 +124,25 @@ has not been measured.
 
 `AVPlayerItemLegibleOutput` is implemented for subtitle tracks, and the reference page lists the differences from Apple's output. The
 cues are read with `AVAssetReader` (which reads `tx3g` on iOS 6.1.3, measured above). The output follows the item's selected legible
-option: the selection is read with `selectedMediaOptionInMediaSelectionGroup:` on the item when iOS 6 has it, and with
-`currentMediaSelection` otherwise (that one is a backport, not a system method).
+option, and the track is the one named by the option's own `trackID`; the cues are read from that track by id, never by the position
+of the option. An option that names no track delivers nothing.
+
+The selection is read with `selectedMediaOptionInMediaSelectionGroup:` on the item, which iOS 6 has. A change made with
+`selectMediaOption:inMediaSelectionGroup:` or `selectMediaOptionAutomaticallyInMediaSelectionGroup:` runs a delivery check at once,
+because the backport exchanges those two methods on `AVPlayerItem`. Any other change is seen at the output's next wake-up: 0.5 s
+while paused, up to 2 s while playing with no cue due. Without that check, a cue that starts inside the gap after a selection is
+late or lost. The host track test failed intermittently for that reason before the check was added.
+
+Multi-track check on the iPhone 4S (iOS 6.1.3): a file with video, and three `tx3g` subtitle tracks (`deu`, `eng`, `fra`), each with a
+normal and a forced option (six options). Each option was selected in turn and played for 2.5 s. Each option delivered the cue of its
+own track (`Cue deu`, `Cue eng`, `Cue fra`), as on the host. The options came in file track order on this system, so the run does
+not show a mapping by position; a different option order could not be produced. The program that ran on the phone was the host track
+program with one extra step at start: it runs the library's load-phase entries (`__rv_load`) itself, after AVFoundation is loaded.
+The library's own constructor had run earlier, found no `AVPlayerItem` class, and skipped the method exchanges. The gateway
+mechanism, which waits for the owner image, is what installs them on a real device; that path is not exercised here.
+
+On the phone the reader also returns the lead-in sample of a `tx3g` track as a zero-length text, which the host reader does not
+return. So the phone run can deliver an empty text in addition to the cue. The macOS behaviour for that sample was not measured.
 
 Measured on the iPhone 4S (iOS 6.1.3), with a file that has video, audio and an English `tx3g` track (the file AVPlayer selects a
 legible option for on its own):

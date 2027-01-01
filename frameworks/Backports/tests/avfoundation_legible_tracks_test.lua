@@ -25,7 +25,8 @@ function main()
     local flags = {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-I", SOURCES, "-framework", "Foundation", "-framework", "AVFoundation",
                    "-framework", "CoreMedia", "-framework", "CoreVideo"}
     os.vrunv(clang(), table.join(flags, {MAIN}, LEGIBLE, {"-o", program}))
-    local text = os.iorunv(program, {})
+    local movie = path.join(work, "legible-tracks.mov")
+    local text = os.iorunv(program, {movie})
     local options, delivered = 0, {}
     for line in string.gmatch(text, "([^\n]*)\n") do
         if string.match(line, "^OPTION ") then
