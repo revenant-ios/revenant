@@ -1,0 +1,37 @@
+# AudioToolbox parameter listeners on iOS 6
+
+The iOS 6.1.3 AudioToolbox image does not export the AUListener functions (the gap report lists `AUListenerCreate`,
+`AUListenerCreateWithDispatchQueue`, `AUListenerDispose`, `AUListenerAddParameter`, `AUListenerRemoveParameter`,
+`AUParameterSet` and `AUParameterListenerNotify`), although the SDK declares them for iOS 6.0. The backport is
+`frameworks/Backports/src/AudioToolbox/RevenantAUListeners.m`, library `AudioToolboxBackports`. It changes parameters with
+`AudioUnitSetParameter` and `AudioUnitGetParameter`, which iOS 6 has.
+
+## Behaviour measured on macOS
+
+Measured with a built-in delay effect (`kAudioUnitSubType_Delay`) on macOS; `frameworks/Backports/tests/AudioToolbox/listeners_main.m`
+runs the same calls on both.
+
+- `AUParameterSet` sets the value first, then calls every registered listener with the value the unit now holds. A failed set
+  returns its status and calls nobody.
+- A registration is the pair (listener, object) for one parameter, added with `AUListenerAddParameter`. The callback receives the
+  object of that registration, not the object of the sender.
+- The sending listener is skipped only for its own registration whose object equals the sending object. Measured: sender `s`
+  with object `0x4444` skips `s`'s registration (object `0x4444`) and calls `l`; sender `s` with object `0x3333` calls both.
+- `AUListenerRemoveParameter` with the same object and parameter stops the calls; a disposed listener is never called.
+- A run-loop listener and a main-queue listener, set from the main thread, are called before `AUParameterSet` returns.
+
+## Checked
+
+- `frameworks/Backports/tests/audiotoolbox_listeners_test.lua` runs the same 46 output lines on the macOS framework and on the backport,
+  and they agree line for line. The lines cover the sender rule, the object of each registration, removal, disposal, the block
+  listener on the main queue, and the run-loop listener on the main run loop.
+
+## Not built
+
+- The notification interval (`inNotificationInterval`) does not throttle: every change is delivered. No interval was measured.
+- Run-loop and dispatch-queue listeners are delivered synchronously on the main thread, as macOS does; on another thread the
+  backport hands them to the run loop or the queue. Behaviour off the main thread was not measured on macOS.
+- Return codes other than `noErr` and `paramErr` (for NULL arguments) were not measured.
+- `AUEventListener*`, `AUParameterValueFromLinear`, `AUParameterValueToLinear` and `AUParameterFormatValue` are not built.
+- `AudioCodec*` and `AUAudioUnitV2Bridge` are not built. They need a codec component and an audio unit bridge that the
+  backport does not have.
