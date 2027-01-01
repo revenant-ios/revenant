@@ -27,6 +27,7 @@ local MODES = {
     "connection",
     "lifetime",
     "descriptors",
+    "disconnect",
 }
 
 local function clang()

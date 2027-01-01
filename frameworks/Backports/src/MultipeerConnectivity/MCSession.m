@@ -7,6 +7,7 @@ NSString *const MCErrorDomain = @"MCSession";
 NSUInteger const kMCSessionMinimumNumberOfPeers = 2;
 NSUInteger const kMCSessionMaximumNumberOfPeers = 8;
 NSString *const RevenantMCSessionStateChanged = @"org.revenant.multipeer.sessionStateChanged";
+static const NSTimeInterval kRevenantDisconnectDrainSeconds = 5;
 
 RevenantMCSecurity RevenantMCDecideSecurity(MCEncryptionPreference local, MCEncryptionPreference remote)
 {
@@ -323,13 +324,27 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
     }
     dispatch_async(_queue, ^{
         for (RevenantMCLink *link in links) {
-            [link.connection queueFrameType:RevenantMCFrameGoodbye payload:[NSData data]];
-            [self closeLink:link];
+            [self retireLink:link];
             if (link.state == MCSessionStateConnected) {
                 [self revenantDidChangePeer:link.peer state:MCSessionStateNotConnected];
             }
         }
     });
+}
+
+- (void)retireLink:(RevenantMCLink *)link
+{
+    NSDictionary *pending;
+    @synchronized (link) {
+        link.closed = YES;
+        pending = [link.outboundResources copy];
+        [link.outboundResources removeAllObjects];
+    }
+    for (RevenantMCOutboundResource *resource in pending.allValues) {
+        resource.completion(revenant_error(MCErrorNotConnected, revenant_not_connected(link.peer)));
+    }
+    [link.connection queueFrameType:RevenantMCFrameGoodbye payload:[NSData data]];
+    [link.connection closeAfterDraining:kRevenantDisconnectDrainSeconds];
 }
 
 - (uint16_t)revenantMeshPort
@@ -566,6 +581,9 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
 
 - (void)handleFrameType:(uint8_t)type payload:(NSData *)payload fromLink:(RevenantMCLink *)link
 {
+    if (link.closed) {
+        return;
+    }
     id<MCSessionDelegate> delegate = self.delegate;
     switch (type) {
         case RevenantMCFrameReliableData:

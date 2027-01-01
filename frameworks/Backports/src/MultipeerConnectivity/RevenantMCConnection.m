@@ -448,4 +448,16 @@ NSString *RevenantMCRemoteHost(int descriptor)
     }
 }
 
+- (void)closeAfterDraining:(NSTimeInterval)seconds
+{
+    dispatch_semaphore_t drained = dispatch_semaphore_create(0);
+    dispatch_async(_writes, ^{
+        dispatch_semaphore_signal(drained);
+    });
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        dispatch_semaphore_wait(drained, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)));
+        [self close];
+    });
+}
+
 @end

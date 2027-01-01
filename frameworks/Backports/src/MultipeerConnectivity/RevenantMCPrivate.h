@@ -79,6 +79,7 @@ typedef void (^RevenantMCCloseHandler)(void);
 - (BOOL)isSecure;
 - (NSString *)remoteHost;
 - (void)startReadingWithFrames:(RevenantMCFrameHandler)frames closed:(RevenantMCCloseHandler)closed;
+- (void)closeAfterDraining:(NSTimeInterval)seconds;
 - (void)close;
 @end
 
