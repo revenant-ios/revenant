@@ -28,14 +28,13 @@ that `PKAddPassesViewController` shows, so the user always reviews it there.
 
 ## How the members are installed
 
-The generated skeleton stubs every member the release lacks with a function that aborts, and registers the stub on the class
-when the class does not answer the selector yet. A category method is added only when a lookup misses, so the stub answered
-first and the category never ran: `-[PKAddPassesViewController initWithPasses:]` aborted the app on iOS 6.1.3.
+The members the release lacks are ordinary category methods of `PKAddPassesViewController`, `PKPassLibrary` and `PKPass`
+in `PKWallet.m`. The generator emits no Objective-C method, so nothing answers for a member before the category is attached.
+`attach` adds a category method when a lookup first asks for it, and a category method does not replace a method the release
+has, so on iOS 7 and later the release's own members are used.
 
-`PKWallet.m` therefore installs its members itself, in its `start` entry. A member is installed when the class has no method
-of that selector or only a stub, which is a method whose type encoding is empty. A member the release has is left alone, so on
-iOS 7 and later the release's own members are used. `setDelegate:` and `delegate` are wrapped only where the release lacks
-`initWithPasses:`, so that a chained controller keeps the app's delegate.
+`setDelegate:` and `delegate` are the one hook: they are exchanged in a load entry, and only where the release lacks
+`initWithPasses:` (the load entry sees the release alone). A controller that the chain made keeps the app's delegate.
 
 ## Checks
 
@@ -49,6 +48,8 @@ iOS 7 and later the release's own members are used. `setDelegate:` and `delegate
 - A real pass cannot be made on the emulator or the Mac (a pass needs a signature), so the chain of several passes and the
   sheet of `addPasses:` with passes are not run. The code path is the same as the one-pass sheet, and the delegate wrap is not
   exercised by the test.
+- `initWithPasses:` with one pass returns the release's `initWithPass:` unchanged, so a nil for a valid pass comes from the
+  release's check of that pass. No signed pass exists in the emulator, so that answer is not reproduced.
 - iPad is not run. The emulator profile is an iPhone (`iPhone4,1`), so the iPad answers come from the release alone.
 - Apple's answer to `addPasses:` with passes on a device without Wallet is not measured. The macOS oracle (Catalyst) gives
   `canAddPasses` NO and `initWithPasses:` with no passes nil, and an empty `addPasses:` completes with
