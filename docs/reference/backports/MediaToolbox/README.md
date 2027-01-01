@@ -28,10 +28,14 @@ Measured on macOS with `frameworks/Backports/tests/MediaToolbox/names_main.m`:
   the output agrees line for line. The inputs are the four-character types and the type-and-subtype keys of the iOS 6.1.3 English
   table, plus numeric and non-printable codes.
 - The host inputs exclude `soun` with `paac`. The iOS Simulator (iOS 27.2) decides: its framework answers `MPEG-4 AAC` for
-  `soun` `paac`, while the `sounpaac` key in the same framework's table says `AAC (protected)`, and the backport reads that key.
-  So on iOS the backport answers `AAC (protected)` where Apple answers `MPEG-4 AAC`. The simulator's framework does not read the
-  table for this key, and the mechanism was not found (the string is not in the MediaToolbox or CoreMedia resources of the
-  runtime). The backport does not special-case the key. This is an open difference.
+  `soun` `paac` and for `soun` `aac ` (with a trailing space), while the `sounpaac` key of the same table says `AAC (protected)`
+  and there is no `sounaac ` key. The backport reads the table, so on iOS it answers `AAC (protected)` for `paac` and `aac ` for
+  `aac `, where Apple answers `MPEG-4 AAC` for both.
+  The framework's answer is not a rule about protected types. Measured on the simulator: `vide` `pavc` gives `pavc`, `soun`
+  `drms` gives `drms`, `soun` `enca` gives `enca`, `soun` `mp4a` gives `mp4a`, and `vide` `avc1` gives `H.264` from the table.
+  The only other answer for an AAC code is `MPEG-4 AAC`, which the iOS 6.1.3 and 27.2 tables do not contain; the string is in the
+  dyld shared cache, so the framework has an AAC alias in code. No rule that fits the measured answers is known, so the backport
+  does not special-case these codes. This is an open difference.
 - On the simulator, the backport and the framework agree on the 190 inputs of the host test (which exclude `paac`).
 - The gateway checks (`xmake test -P . 'backports_packages/*' 'gateway*/*'`) pass with `MediaToolbox` in the iOS 6 list.
 
