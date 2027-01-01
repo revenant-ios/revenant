@@ -139,10 +139,15 @@ browser has not found is ignored.
 The browser tries every resolved address of the peer in the order Bonjour gives them, IPv4 and IPv6 alike; a refused
 address is followed by the next one.
 
+`RevenantMCSendInvitation` blocks its calling thread until the accept, the decline or the timeout. The advertiser hands an
+invitation to its delegate on the main queue, so a caller that sends on the main thread waits for an answer that can only
+come from that thread: a deadlock. `invitePeer` and the mesh introduction therefore send from a detached thread.
+
 ## Delegate queues
 
 Advertiser, browser and the browser view controller callbacks run on the main queue. Session callbacks run on a private
 serial queue. `MCAdvertiserAssistant` shows one invitation at a time and declines another that arrives while one is shown.
+The assistant's answer is the accept or decline the user gives its alert; until then the invitation waits.
 
 ## Limits and choices
 
@@ -170,32 +175,52 @@ serial queue. `MCAdvertiserAssistant` shows one invitation at a time and decline
   - the browser rejecting the advertiser's certificate;
   - required encryption against none, refused;
   - the IPv6 case;
-  - a three-process mesh: the advertiser and two browsers; the two browsers connect to each other and exchange data.
+  - a three-process mesh: the advertiser and two browsers; the two browsers connect to each other and exchange data;
+  - a peer that leaves with a resource pending: the advertiser exits on the resource's first frame, and the browser's
+    completion gets `MCErrorNotConnected` (code 1) and the peer's disconnection;
+  - the connect deadline (`RevenantMCConnectAny`): an expired deadline makes no connection, and a refused address fails at
+    once without waiting for the deadline.
+
+  The connect-timeout path itself (a SYN that is never answered) is not in the suite: on the host, loopback connections
+  complete or are refused at once, so a pending connect cannot be produced there.
 - `tests/multipeerconnectivity_peer_test.lua` checks `MCPeerID` against the framework (45 lines, see above).
 
 ## Verified, and where
 
 - Host, macOS: the API oracle against Apple's framework (45 lines), the `MCPeerID` oracle (45 lines), and the session
-  suite (the plain, default encrypted with the wire check, identities on both sides, rejected, refused and three-process
-  mesh cases) on the test host.
+  suite (the plain, default encrypted with the wire check, identities on both sides, rejected, refused, IPv6, a peer that
+  leaves with a resource pending, the connect deadline, and the three-process mesh) on the test host.
 - Armv7 (iOS 6 deployment): `MultipeerConnectivityBackports` builds.
 
 ## Emulated iOS 6.1.3 runtime
 
-Both cases run in the emulator's guest. Neither passes yet.
+Both cases run in the emulator's guest, on the loopback network. Each passes, and each negative control fails as designed.
 
-- `multipeer_session`: the guest's advertiser listens on a port. Its invitation cannot connect: the guest refuses
-  connections to both the IPv4 and the IPv6 loopback address with `ENETUNREACH` (errno 51), while its listening sockets
-  bind. The guest's network is isolated and has no loopback route, so two sessions cannot reach each other there; the
-  case needs a guest with a loopback route, or a second guest. The negative control fails as designed.
-- `multipeer_ui`: the browser view controller aborts in its navigation bar before the first check. The abort is
-  `__builtin_trap()` in `CFAutorelease` (`frameworks/Backports/src/CoreFoundation/CFAutorelease.m`), called while the
-  navigation bar takes its first item (`setItems:` and `pushNavigationItem:animated:` both reach it). The UIKit backport
-  path of `UINavigationBar` on the guest is the next thing to fix; the view controller is not at fault.
+- `multipeer_ui`: the browser view controller's abort was not in the view controller or its navigation bar. The runtime app
+  does not run `UIApplicationMain`, so GraphicsServices is not initialised, and the first font the case created (the
+  font-cascade wrapper's `systemFontOfSize:`) reached CoreFoundation's instance creation, which halted. The UI cases that
+  pass call `revenant_text_host()` (UIKit plus `GSInitialize`) first; the case now does too. Two more limits of the runtime
+  shape the check: UIApplication does not register the case's windows (`windows` stays empty), so an alert cannot be found
+  through the window list, and `UIAlertView`'s fade-in never completes, so `visible` stays NO. The check therefore takes the
+  assistant's alert and requires it to be attached to a window and not hidden. That shows the alert is in the window
+  hierarchy, not that pixels are drawn.
+- `multipeer_session`: the case ran the synchronous invitation on the main thread. The advertiser delivers the invitation on
+  the main queue, so the guest waited on the main thread for an accept that the main thread had to send. The case now sends
+  from a background queue, as `invitePeer` does. The emulator also does not honour `SO_RCVTIMEO`: a `recv` with a 2 s
+  timeout did not return in 85 s, while `poll` with a 2 s timeout returned after 2 s. A silent peer therefore is not timed
+  out on the emulator, because the library's invitation read deadline relies on that option. The library is unchanged here;
+  the emulator's socket option is the gap, in `revenant-ios/emulator`, not in this repository.
+
+Open, in `multipeer_session`: in one of four runs of the final code (the pass with the background invitation), the negative
+pass crashed with SIGSEGV in `-[MCSession certifyLink:]` on a session queue block, before its first check, after the
+positive pass had passed every check. Three other runs of the same code did not crash, and a run with extra prints on
+attach, certify and close did not reproduce it. Its cause is not established.
 
 ## Not verified
 
 - Two real devices over Wi-Fi or Bluetooth PAN: no device was used.
 - A peer running Apple's own framework: not possible here (see above); no session with Apple's framework was ever made.
-- The resource completion path when the peer leaves, the connect-phase timeout, and mesh duplicates under load: not tested.
-- The UI classes on a device, and the assistant's alert in the emulator: not run to completion.
+- The connect-phase timeout path (a SYN that is never answered): no host or emulator check produces it (see Tests).
+- Mesh duplicates under load, and the session crash above: not explained, not reproduced on demand.
+- The UI classes on a device, and the alert drawn on screen: not run on a device; the emulator checks the alert's window only.
+- The `SO_RCVTIMEO` behaviour on a real iOS 6 device: not measured; only the emulator was probed.
