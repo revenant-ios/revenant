@@ -18,6 +18,8 @@ resource `foundation` of the package and compiled with `FOUNDATION_OVERLAY`:
 
 - `Predicate`, `Expression` and `PredicateExpressions`, with the macros `#Predicate` and `#Expression`. The compiler expands them through the
   program of `revenant@foundation-macros`, which the runtime names in `REVENANT_SWIFT_PLUGINS`.
+- In predicates, the functions Apple's Foundation adds to swift-foundation's: `localizedStandardContains`, `localizedCompare`,
+  `caseInsensitiveCompare` and `evaluate` of another predicate.
 - `SortComparator`, `SortDescriptor`, `KeyPathComparator`, `ComparableComparator`, `String.StandardComparator` and `String.Comparator`, with the
   conversion to and from `NSSortDescriptor`.
 
@@ -25,7 +27,7 @@ Not carried, because swift-foundation builds them only inside Apple's Foundation
 `Expression`, and the initializer of `NSPredicate` that takes a `Predicate`.
 
 `LocalizedStringResource`, `String.LocalizationValue` and `String(localized:)` are this component's own
-(`src/swift-runtime/overlay/Foundation/LocalizedString.swift`).
+(`src/swift-runtime/overlay/Foundation/LocalizedStringResource.swift`).
 
 Run the suites on the host with `xmake test -P .`. The rules and the frontend flags are in
 [the toolchain's rules reference](https://github.com/revenant-ios/toolchain/blob/main/docs/reference/toolchain/rules.md).

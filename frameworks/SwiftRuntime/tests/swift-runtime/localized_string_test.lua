@@ -1,7 +1,7 @@
 local workspace = import("revenant.workspace", {anonymous = true})
 local swift_runtime = path.absolute(os.scriptdir())
 local toolchain = path.directory(path.directory(swift_runtime))
-local source = path.join(toolchain, "src", "swift-runtime", "overlay", "Foundation", "LocalizedString.swift")
+local source = path.join(toolchain, "src", "swift-runtime", "overlay", "Foundation", "LocalizedStringResource.swift")
 local fixture = path.join(swift_runtime, "Foundation", "localized_string", "main.swift")
 
 local NAMES = {

@@ -4,8 +4,8 @@ package("foundation-macros")
     set_license("Apache-2.0")
     set_policy("package.strict_compatibility", true)
 
-    add_urls("https://github.com/revenant-ios/swift-foundation/archive/304ce51a239ce3947a80fc406206bddfd16bac24.tar.gz")
-    add_versions("6.4.0", "c83173b15c9a562cc74a97747a7f6d153d85b5d59af47298bb6e27f38f1c2682")
+    add_urls("https://github.com/revenant-ios/swift-foundation/archive/b2b81852c4668c7cd228bc9d4312f1efe6fa8d1f.tar.gz")
+    add_versions("6.4.0", "9604692a5939dc271224b1cf9b15cc62f6ed5b574e940421f7a1bbfe22817d47")
     add_deps("cmake", "ninja", {kind = "binary"})
 
     on_load(function (package)
@@ -24,6 +24,7 @@ package("foundation-macros")
                                  "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_OSX_SYSROOT=" .. sdk,
                                  "-DCMAKE_Swift_COMPILER=" .. swiftc,
                                  "-DFoundationMacros_BuildLocalExecutable=YES",
+                                 "-DCMAKE_Swift_FLAGS=-DFOUNDATION_OVERLAY",
                                  "-DSwiftSyntax_DIR=" .. syntax})
         os.vrunv(cmake.program, {"--build", build})
         os.cp(path.join(build, "bin", "FoundationMacros"), package:installdir("bin"))
