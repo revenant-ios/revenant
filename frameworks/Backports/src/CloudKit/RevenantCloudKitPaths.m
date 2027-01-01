@@ -237,7 +237,7 @@ id RevenantCKValueToJSON(id value)
         return value;
     }
     if ([value isKindOfClass:[NSDate class]]) {
-        return RevenantCKDateString(value);
+        return @(RevenantCKMilliseconds(value));
     }
     if ([value isKindOfClass:[NSData class]]) {
         return [value base64EncodedStringWithOptions:0];
@@ -285,7 +285,7 @@ NSDictionary *RevenantCKFieldsToJSON(NSDictionary *fields)
 {
     NSMutableDictionary *out = [NSMutableDictionary dictionaryWithCapacity:fields.count];
     for (id key in fields) {
-        out[key] = RevenantCKValueToJSON(fields[key]);
+        out[key] = @{@"value": RevenantCKValueToJSON(fields[key])};
     }
     return out;
 }
@@ -297,7 +297,11 @@ NSDictionary *RevenantCKFieldsFromJSON(NSDictionary *json)
     }
     NSMutableDictionary *out = [NSMutableDictionary dictionaryWithCapacity:json.count];
     for (id key in json) {
-        id value = RevenantCKValueFromJSON(json[key], NULL);
+        id field = json[key];
+        if ([field isKindOfClass:[NSDictionary class]] && ((NSDictionary *)field)[@"value"]) {
+            field = ((NSDictionary *)field)[@"value"];
+        }
+        id value = RevenantCKValueFromJSON(field, NULL);
         if (value) {
             out[key] = value;
         }

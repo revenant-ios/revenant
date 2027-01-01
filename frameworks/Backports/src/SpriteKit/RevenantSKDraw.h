@@ -1,0 +1,93 @@
+#ifndef RevenantSKDraw_h
+#define RevenantSKDraw_h
+
+#import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <SpriteKit/SpriteKit.h>
+#import <objc/runtime.h>
+
+typedef struct {
+    float x;
+    float y;
+    float u;
+    float v;
+    unsigned char r;
+    unsigned char g;
+    unsigned char b;
+    unsigned char a;
+} RevenantSKVertex;
+
+typedef struct {
+    __unsafe_unretained SKTexture *texture;
+    CGImageRef image;
+    SKBlendMode blendMode;
+    NSUInteger tile;
+    NSUInteger first;
+    NSUInteger count;
+} RevenantSKRun;
+
+typedef struct {
+    float z;
+    NSUInteger sequence;
+    __unsafe_unretained SKTexture *texture;
+    CGImageRef image;
+    SKBlendMode blendMode;
+    NSUInteger tile;
+    RevenantSKVertex vertices[6];
+} RevenantSKQuad;
+
+typedef struct {
+    RevenantSKVertex *vertices;
+    NSUInteger vertexCount;
+    RevenantSKRun *runs;
+    NSUInteger runCount;
+    RevenantSKQuad *quads;
+    NSUInteger quadCount;
+    NSUInteger quadCapacity;
+    RevenantSKQuad **sorted;
+    NSUInteger sortedCapacity;
+    NSUInteger runCapacity;
+    NSUInteger vertexCapacity;
+    NSUInteger sequence;
+    NSUInteger maximumTexture;
+} RevenantSKDrawList;
+
+typedef struct {
+    size_t coreX0, coreX1, coreY0, coreY1;
+    size_t extentX0, extentX1, extentY0, extentY1;
+} RevenantSKTile;
+
+@interface RevenantSKRasterCache : NSObject
+@property (nonatomic, strong) SKTexture *texture;
+@property (nonatomic) CGRect rect;
+@property (nonatomic, strong) NSString *text;
+@property (nonatomic, strong) NSString *fontName;
+@property (nonatomic) CGFloat fontSize;
+@property (nonatomic, strong) id colour;
+@property (nonatomic, strong) id other;
+@property (nonatomic) NSInteger horizontal;
+@property (nonatomic) NSInteger vertical;
+@property (nonatomic) CGPathRef path;
+@property (nonatomic) CGImageRef image;
+@property (nonatomic) CGFloat lineWidth;
+@property (nonatomic) CGFloat glowWidth;
+@property (nonatomic) CGLineCap lineCap;
+@property (nonatomic) CGLineJoin lineJoin;
+@property (nonatomic) CGFloat miterLimit;
+@property (nonatomic) CGFloat scaleX;
+@property (nonatomic) CGFloat scaleY;
+- (void)setPathReference:(CGPathRef)path;
+- (void)setImageReference:(CGImageRef)image;
+@end
+
+RevenantSKRasterCache *RevenantSKRasterFor(SKNode *node, CGFloat pixelsPerPointX, CGFloat pixelsPerPointY);
+CGImageRef RevenantSKTextureImage(SKTexture *texture);
+
+NSUInteger RevenantSKTileCount(size_t width, size_t height, NSUInteger maximum);
+RevenantSKTile RevenantSKTileFor(size_t width, size_t height, NSUInteger maximum, NSUInteger index);
+
+CGAffineTransform RevenantSKSceneTransform(SKScene *scene, CGSize viewSize);
+void RevenantSKDrawListBuild(RevenantSKDrawList *list, SKScene *scene, CGSize viewSize, NSUInteger maximumTexture);
+void RevenantSKDrawListFree(RevenantSKDrawList *list);
+
+#endif
