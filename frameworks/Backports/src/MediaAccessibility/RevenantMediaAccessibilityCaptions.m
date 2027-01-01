@@ -70,6 +70,8 @@ static NSString *revenant_ma_language_key(MACaptionAppearanceDomain domain)
 }
 
 static NSString *const revenant_ma_display_key = @"DisplayType";
+static NSString *const revenant_ma_videos_domain = @"com.apple.videos";
+static NSString *const revenant_ma_closed_captioning_key = @"MovieClosedCaptioningEnabledSetting";
 
 static NSString *const revenant_ma_font_names[] = {
     @".AppleSystemUIFontMedium",
@@ -102,10 +104,15 @@ CFArrayRef MACaptionAppearanceCopySelectedLanguages(MACaptionAppearanceDomain do
     return (CFArrayRef)CFBridgingRetain(revenant_ma_languages(revenant_ma_language_key(domain)));
 }
 
-MACaptionAppearanceDisplayType MACaptionAppearanceGetDisplayType(MACaptionAppearanceDomain domain)
+MACaptionAppearanceDisplayType MACaptionAppearanceGetDisplayType(__unused MACaptionAppearanceDomain domain)
 {
     NSNumber *stored = (__bridge_transfer NSNumber *)revenant_ma_stored(revenant_ma_display_key);
-    return stored ? (MACaptionAppearanceDisplayType)stored.integerValue : kMACaptionAppearanceDisplayTypeForcedOnly;
+    if (stored) {
+        return (MACaptionAppearanceDisplayType)stored.integerValue;
+    }
+    NSNumber *captioning = (__bridge_transfer NSNumber *)CFPreferencesCopyAppValue((__bridge CFStringRef)revenant_ma_closed_captioning_key,
+        (__bridge CFStringRef)revenant_ma_videos_domain);
+    return captioning.boolValue ? kMACaptionAppearanceDisplayTypeAlwaysOn : kMACaptionAppearanceDisplayTypeForcedOnly;
 }
 
 void MACaptionAppearanceSetDisplayType(MACaptionAppearanceDomain domain, MACaptionAppearanceDisplayType displayType)

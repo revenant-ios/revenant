@@ -21,8 +21,11 @@ settings. The same calls on macOS give the same answers, line for line. The meas
   for foreground, window, foreground opacity, relative size, edge style and the fonts, and 0 for background, background opacity,
   window opacity and corner radius. This is the table the simulator gives.
 - Preferred captioning characteristics and audible characteristics are empty arrays.
-- Display type defaults to `ForcedOnly` (0), as macOS gives it. The simulator gave 1 for the default domain on one device and 0
-  on another, so the default is not stable there; the backport keeps 0.
+- Display type, while nothing is stored, follows the iOS 6 Closed Captions switch in Settings > Videos. On gives `AlwaysOn` (2);
+  off or unset gives `ForcedOnly` (0), as macOS gives for a device with no setting. The switch is the key
+  `MovieClosedCaptioningEnabledSetting` in the `com.apple.videos` domain: the firmware's `VideoSettings.bundle/Video.plist` lists it
+  with default false, and the iOS 6 media code in the dyld shared cache reads it. The simulator gave 1 (`Automatic`) on one fresh
+  device and 0 on another, and iOS 6 has no such answer, so the backport does not copy it.
 
 ## Change notification
 
@@ -50,6 +53,10 @@ returns true. It replaces the list rather than adding to it: the simulator gives
 
 ## Checked
 
+- The switch is checked on the simulator: with `MovieClosedCaptioningEnabledSetting` set to true in its own `com.apple.videos`
+  domain the backport gives 2, with false or absent 0; the commit before it gave 0 in every case. The host Mac has no
+  `com.apple.videos` domain, so the host test sees the default. Whether an iOS 6 app can read another app's domain with
+  `CFPreferencesCopyAppValue` is not checked on a device here.
 - `frameworks/Backports/tests/mediaaccessibility_captions_test.lua` runs the backport on the host and compares its 53 lines with
   `expected_simulator.txt`: they agree.
 - The same 53 lines agree when the backport and the simulator's framework both run in the iOS 27.2 simulator.
