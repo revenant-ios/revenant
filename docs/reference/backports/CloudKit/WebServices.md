@@ -104,6 +104,25 @@ The body of `records/modify` is `operations`, `zoneID` and `atomic`, and each op
 `atomic` for custom zones. A record with encrypted values, a parent or a share is refused, as the reference documents no way to
 send them.
 
+## Records in several zones
+
+The reference takes one zone per `records/modify` request. `CKModifyRecordsOperation` with records or deletions of several
+zones sends one request per zone, in the order in which the zones first appear, and the requests are sent together.
+
+- `atomic` is sent with each request. The reference says it applies to custom zones, and each request is one zone, so
+  atomicity holds within a zone. No transaction spans zones, because the reference has none; a zone that fails does not
+  undo a zone that succeeded.
+- A record that has no form in the reference (encrypted values, a parent or a share, a list of assets) is refused with
+  `CKErrorInvalidArguments` in `CKPartialErrorsByItemIDKey`, keyed by its `CKRecordID`; the other records of its zone are
+  sent.
+- A request that fails as a whole fails each of its records with that error. The operation finishes with
+  `CKErrorPartialFailure` when any record failed, and with the saved records and the deleted record IDs otherwise.
+- The answer of a request gives one result per record, in the same order as the operations. A success is a Record
+  Dictionary, or a deletion when it has `deleted`; an error has `serverErrorCode`.
+
+The planning of the requests is `RevenantCKModifyRecordsPlans`, which `cloudkit_request_bodies` checks on the host. The
+requests themselves are not sent to Apple's service.
+
 ## Assets
 
 An asset is uploaded in the three steps of the reference's "Uploading Assets" page, and the backport runs them for each save

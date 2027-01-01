@@ -296,13 +296,13 @@ static void checkAssetDocuments(void)
                                      @"photo", @"image") isEqualToString:@"https://upload.example/1"],
            "the upload URL of a token is found by its record name and field");
     NSDictionary *single = @{@"wrappingKey": @"wk", @"fileChecksum": @"sig", @"receipt": @"rc", @"referenceChecksum": @"rf", @"size": @42};
-    NSDictionary *body = RevenantCKModifyRecordsDocumentWithAssets(@[photo], @[], CKRecordSaveAllKeys, YES, @{@"photo": @{@"image": single}}, &error);
+    NSDictionary *body = RevenantCKModifyRecordsDocumentWithAssets(@[photo], @[], CKRecordSaveAllKeys, YES, @{@"photo": @{@"image": single}}, NULL, &error);
     NSDictionary *fields = body[@"operations"][0][@"record"][@"fields"];
     expect([fields[@"image"][@"value"] isEqualToDictionary:single], "an uploaded asset is saved as its singleFile dictionary under value");
     expect(fields[@"image"][@"value"][@"singleFile"] == nil && [fields[@"title"][@"value"] isEqualToString:@"Sunrise"],
            "the asset keeps no singleFile wrapper, and the other fields are sent");
     NSError *notUploaded = nil;
-    NSDictionary *unsent = RevenantCKModifyRecordsDocumentWithAssets(@[photo], @[], CKRecordSaveAllKeys, YES, @{}, &notUploaded);
+    NSDictionary *unsent = RevenantCKModifyRecordsDocumentWithAssets(@[photo], @[], CKRecordSaveAllKeys, YES, @{}, NULL, &notUploaded);
     NSError *itemError = notUploaded.userInfo[CKPartialErrorsByItemIDKey][photo.recordID];
     expect(unsent == nil && notUploaded.code == CKErrorPartialFailure && itemError.code == CKErrorInvalidArguments,
            "an asset that is not uploaded is not sent, and its record fails with CKErrorInvalidArguments");
@@ -375,6 +375,39 @@ static void checkAssetUpload(const char *directory)
            "the server receives the whole file, as a POST with its Content-Length");
     expect(memcmp(server.digest, expectedDigest, CC_MD5_DIGEST_LENGTH) == 0, "the server receives the bytes of the file");
     expect(growth < 32LL * 1024 * 1024, "the file is streamed: a 64 MB upload grows the peak memory by less than 32 MB");
+}
+
+static void checkSeveralZones(void)
+{
+    CKRecord *first = recordNamed(@"first", @"Notes");
+    first[@"title"] = @"One";
+    CKRecord *second = recordNamed(@"second", @"Other");
+    second[@"title"] = @"Two";
+    CKRecord *third = recordNamed(@"third", @"Notes");
+    CKRecordID *gone = [[CKRecordID alloc] initWithRecordName:@"gone" zoneID:zoneNamed(@"Notes")];
+    NSDictionary *refused = nil;
+    NSArray *plans = RevenantCKModifyRecordsPlans(@[first, second, third], @[gone], CKRecordSaveAllKeys, YES, @{}, &refused);
+    expect(plans.count == 2, "records of two zones make two requests, one per zone");
+    expect([plans[0][@"zoneID"] isEqual:zoneNamed(@"Notes")] && [plans[1][@"zoneID"] isEqual:zoneNamed(@"Other")],
+           "the requests are in the order of the zones of the records");
+    expect([plans[0][@"body"][@"zoneID"][@"zoneName"] isEqualToString:@"Notes"] && [plans[0][@"body"][@"operations"] count] == 3,
+           "the Notes request holds its two saves and the deletion, and no other zone's record");
+    expect([plans[1][@"body"][@"zoneID"][@"zoneName"] isEqualToString:@"Other"] && [plans[1][@"body"][@"operations"] count] == 1,
+           "the Other request holds only its record");
+    expect([plans[0][@"body"][@"atomic"] boolValue] && [plans[1][@"body"][@"atomic"] boolValue],
+           "each request carries atomic: one zone is one request, so atomicity is per zone");
+    expect(refused.count == 0, "no record is refused when every record can be sent");
+    CKRecord *child = recordNamed(@"child", @"Notes");
+    [child setParentReferenceFromRecordID:[[CKRecordID alloc] initWithRecordName:@"root" zoneID:zoneNamed(@"Notes")]];
+    CKRecord *lonely = recordNamed(@"lonely", @"Other");
+    lonely.encryptedValues[@"pin"] = @"1";
+    NSDictionary *partlyRefused = nil;
+    NSArray *partial = RevenantCKModifyRecordsPlans(@[first, child, lonely], @[], CKRecordSaveAllKeys, NO, @{}, &partlyRefused);
+    expect(partial.count == 1 && [partial[0][@"body"][@"operations"] count] == 1 && ![partial[0][@"body"][@"atomic"] boolValue],
+           "a record refused in one zone does not stop the other records of that zone, nor the other zones");
+    expect(partlyRefused.count == 2 && [partlyRefused[child.recordID] code] == CKErrorInvalidArguments
+           && [partlyRefused[lonely.recordID] code] == CKErrorInvalidArguments,
+           "each refused record is reported with its own CKErrorInvalidArguments");
 }
 
 int main(int argc, const char *argv[])
@@ -491,6 +524,7 @@ int main(int argc, const char *argv[])
     checkAnswers();
     checkAssetDocuments();
     checkAssetUpload(argv[1]);
+    checkSeveralZones();
 
     printf("REQUEST-BODIES checks=%d failures=%d\n", checks, failures);
     return 0;

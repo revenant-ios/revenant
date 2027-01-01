@@ -58,12 +58,16 @@ extern NSDictionary *_Nullable RevenantCKModifySubscriptionsDocument(NSArray<CKS
 extern NSDictionary *_Nullable RevenantCKLookupRecordsDocument(NSArray<CKRecordID *> *recordIDs, NSArray *_Nullable desiredKeys, NSError **error);
 extern NSDictionary *RevenantCKFetchChangesDocument(CKRecordZoneID *zoneID, NSString *_Nullable syncToken, NSUInteger resultsLimit, NSArray *_Nullable desiredKeys);
 extern NSError *_Nullable RevenantCKItemError(NSDictionary *_Nullable document);
+extern NSArray<NSDictionary *> *RevenantCKModifyRecordsPlans(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
+                                                      CKRecordSavePolicy policy, BOOL atomic, NSDictionary *uploaded,
+                                                      NSDictionary *_Nullable *_Nullable refused);
 extern NSDictionary *RevenantCKAnswerInZone(NSDictionary *document, CKRecordZoneID *_Nullable zoneID);
 extern NSDictionary *RevenantCKFieldsSnapshot(CKRecord *record);
 extern NSDictionary *_Nullable RevenantCKModifyRecordsDocument(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
                                                                CKRecordSavePolicy policy, BOOL atomic, NSError **error);
 extern NSDictionary *_Nullable RevenantCKModifyRecordsDocumentWithAssets(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
-                                                                        CKRecordSavePolicy policy, BOOL atomic, NSDictionary *uploaded, NSError **error);
+                                                                        CKRecordSavePolicy policy, BOOL atomic, NSDictionary *uploaded,
+                                                                        NSDictionary *_Nullable *_Nullable refused, NSError **error);
 extern NSArray<NSString *> *_Nullable RevenantCKRecordAssetKeys(CKRecord *record, NSError **error);
 extern NSArray *_Nullable RevenantCKAssetTokens(NSArray<CKRecord *> *records, NSError **error);
 extern NSString *_Nullable RevenantCKAssetUploadURL(NSDictionary *answer, NSString *recordName, NSString *fieldName);

@@ -434,15 +434,28 @@ static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecor
 NSDictionary *RevenantCKModifyRecordsDocument(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
                                               CKRecordSavePolicy policy, BOOL atomic, NSError **error)
 {
-    return RevenantCKModifyRecordsDocumentWithAssets(saves, deletes, policy, atomic, @{}, error);
+    NSDictionary *refused = nil;
+    NSDictionary *body = RevenantCKModifyRecordsDocumentWithAssets(saves, deletes, policy, atomic, @{}, &refused, error);
+    if (body && refused.count) {
+        if (error) {
+            *error = RevenantCKError(CKErrorPartialFailure, @"Some records cannot be sent", @{CKPartialErrorsByItemIDKey: refused});
+        }
+        return nil;
+    }
+    return body;
 }
 
 NSDictionary *RevenantCKModifyRecordsDocumentWithAssets(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
-                                                        CKRecordSavePolicy policy, BOOL atomic, NSDictionary *uploaded, NSError **error)
+                                                        CKRecordSavePolicy policy, BOOL atomic, NSDictionary *uploaded,
+                                                        NSDictionary **refused, NSError **error)
 {
+    __autoreleasing NSError *unused = nil;
+    if (!error) {
+        error = &unused;
+    }
     CKRecordZoneID *zone = nil;
     NSMutableArray *operations = [NSMutableArray array];
-    NSMutableDictionary *refused = [NSMutableDictionary dictionary];
+    NSMutableDictionary *refusedItems = [NSMutableDictionary dictionary];
     for (CKRecord *record in saves) {
         if (!zone) {
             zone = record.recordID.zoneID;
@@ -455,7 +468,7 @@ NSDictionary *RevenantCKModifyRecordsDocumentWithAssets(NSArray<CKRecord *> *sav
         if (operation) {
             [operations addObject:operation];
         } else {
-            refused[record.recordID] = itemError;
+            refusedItems[record.recordID] = itemError;
         }
     }
     for (CKRecordID *recordID in deletes) {
@@ -467,12 +480,15 @@ NSDictionary *RevenantCKModifyRecordsDocumentWithAssets(NSArray<CKRecord *> *sav
         }
         [operations addObject:@{@"operationType": @"forceDelete", @"record": @{@"recordName": recordID.recordName}}];
     }
-    if (refused.count) {
-        *error = RevenantCKError(CKErrorPartialFailure, @"Some records cannot be sent", @{CKPartialErrorsByItemIDKey: refused});
-        return nil;
+    if (refused) {
+        *refused = refusedItems;
     }
-    if (!zone) {
-        *error = RevenantCKError(CKErrorInvalidArguments, @"The request has no records", nil);
+    if (!operations.count) {
+        if (refusedItems.count) {
+            *error = RevenantCKError(CKErrorPartialFailure, @"Some records cannot be sent", @{CKPartialErrorsByItemIDKey: refusedItems});
+        } else {
+            *error = RevenantCKError(CKErrorInvalidArguments, @"The request has no records", nil);
+        }
         return nil;
     }
     return @{@"operations": operations, @"zoneID": RevenantCKZoneIDDocument(zone), @"atomic": @(atomic)};
@@ -569,6 +585,50 @@ NSDictionary *RevenantCKFetchChangesDocument(CKRecordZoneID *zoneID, NSString *s
         zone[@"desiredKeys"] = desiredKeys;
     }
     return @{@"zones": @[zone]};
+}
+
+NSArray<NSDictionary *> *RevenantCKModifyRecordsPlans(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
+                                                      CKRecordSavePolicy policy, BOOL atomic, NSDictionary *uploaded,
+                                                      NSDictionary **refused)
+{
+    NSMutableArray<CKRecordZoneID *> *zones = [NSMutableArray array];
+    NSMutableDictionary *zoneSaves = [NSMutableDictionary dictionary];
+    NSMutableDictionary *zoneDeletes = [NSMutableDictionary dictionary];
+    for (CKRecord *record in saves) {
+        CKRecordZoneID *zone = record.recordID.zoneID;
+        if (![zones containsObject:zone]) {
+            [zones addObject:zone];
+        }
+        NSMutableArray *list = zoneSaves[zone] ?: [NSMutableArray array];
+        [list addObject:record];
+        zoneSaves[zone] = list;
+    }
+    for (CKRecordID *recordID in deletes) {
+        CKRecordZoneID *zone = recordID.zoneID;
+        if (![zones containsObject:zone]) {
+            [zones addObject:zone];
+        }
+        NSMutableArray *list = zoneDeletes[zone] ?: [NSMutableArray array];
+        [list addObject:recordID];
+        zoneDeletes[zone] = list;
+    }
+    NSMutableArray *plans = [NSMutableArray array];
+    NSMutableDictionary *refusedItems = [NSMutableDictionary dictionary];
+    for (CKRecordZoneID *zone in zones) {
+        NSArray *recordsInZone = zoneSaves[zone] ?: @[];
+        NSArray *deletesInZone = zoneDeletes[zone] ?: @[];
+        NSDictionary *zoneRefused = nil;
+        NSDictionary *body = RevenantCKModifyRecordsDocumentWithAssets(recordsInZone, deletesInZone, policy, atomic, uploaded,
+                                                                       &zoneRefused, NULL);
+        [refusedItems addEntriesFromDictionary:zoneRefused ?: @{}];
+        if (body) {
+            [plans addObject:@{@"zoneID": zone, @"saves": recordsInZone, @"deletes": deletesInZone, @"body": body}];
+        }
+    }
+    if (refused) {
+        *refused = refusedItems;
+    }
+    return plans;
 }
 
 NSDictionary *RevenantCKAnswerInZone(NSDictionary *document, CKRecordZoneID *zoneID)

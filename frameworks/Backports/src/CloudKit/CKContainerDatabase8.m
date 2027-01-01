@@ -232,7 +232,7 @@
         }
         NSError *requestError = nil;
         NSDictionary *request = RevenantCKModifyRecordsDocumentWithAssets(@[record], @[], CKRecordSaveIfServerRecordUnchanged, YES,
-                                                                          uploaded, &requestError);
+                                                                          uploaded, NULL, &requestError);
         if (!request) {
             completionHandler(nil, requestError);
             return;

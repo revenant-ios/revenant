@@ -165,6 +165,21 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 
 @end
 
+static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID *recordID, CKRecord *record, NSError *error,
+                                 NSMutableDictionary *failures)
+{
+    if (!recordID) {
+        return;
+    }
+    failures[recordID] = error;
+    if (operation.perRecordSaveBlock) {
+        operation.perRecordSaveBlock(recordID, nil, error);
+    }
+    if (operation.perRecordCompletionBlock) {
+        operation.perRecordCompletionBlock(record, error);
+    }
+}
+
 #pragma mark - CKModifyRecordsOperation
 
 @implementation CKModifyRecordsOperation
@@ -207,11 +222,6 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
         [self revenant_finish];
         return;
     }
-    CKRecordZoneID *zone = saves.firstObject ? saves.firstObject.recordID.zoneID : deletes.firstObject.zoneID;
-    NSMutableDictionary *savesByID = [NSMutableDictionary dictionary];
-    for (CKRecord *record in saves) {
-        savesByID[record.recordID] = record;
-    }
     __unsafe_unretained CKModifyRecordsOperation *weakSelf = self;
     RevenantCKUploadAssets(self.database.ck_container, self.database, saves, ^(NSDictionary *uploaded, NSError *uploadError) {
         CKModifyRecordsOperation *operation = weakSelf;
@@ -225,43 +235,54 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
             [operation revenant_finish];
             return;
         }
-        NSError *documentError = nil;
-        NSDictionary *document = RevenantCKModifyRecordsDocumentWithAssets(saves, deletes, operation.savePolicy, operation.atomic, uploaded, &documentError);
-        if (!document) {
-            if (operation.modifyRecordsCompletionBlock) {
-                operation.modifyRecordsCompletionBlock(nil, nil, documentError);
-            }
-            [operation revenant_finish];
+        [operation revenant_modifyRecords:saves deletes:deletes uploaded:uploaded];
+    });
+}
+
+- (void)revenant_modifyRecords:(NSArray<CKRecord *> *)saves deletes:(NSArray<CKRecordID *> *)deletes uploaded:(NSDictionary *)uploaded
+{
+    NSMutableDictionary *savesByID = [NSMutableDictionary dictionary];
+    for (CKRecord *record in saves) {
+        savesByID[record.recordID] = record;
+    }
+    NSDictionary *refused = nil;
+    NSArray *plans = RevenantCKModifyRecordsPlans(saves, deletes, self.savePolicy, self.atomic, uploaded, &refused);
+    NSMutableDictionary *failures = [NSMutableDictionary dictionary];
+    for (CKRecordID *recordID in refused) {
+        RevenantCKFailRecord(self, recordID, savesByID[recordID], refused[recordID], failures);
+    }
+    NSMutableArray *requests = [NSMutableArray array];
+    for (NSDictionary *plan in plans) {
+        [requests addObject:@{@"method": @"POST", @"path": @"records/modify", @"body": plan[@"body"]}];
+    }
+    __unsafe_unretained CKModifyRecordsOperation *weakSelf = self;
+    [self revenant_sendAll:requests completion:^(NSArray *answers, NSArray *errors) {
+        CKModifyRecordsOperation *strongSelf = weakSelf;
+        if (!strongSelf) {
             return;
         }
-        [operation runMethod:@"POST" path:@"records/modify" body:document completion:^(id answer, NSError *error) {
-            CKModifyRecordsOperation *strongSelf = weakSelf;
-            if (!strongSelf) {
-                return;
-            }
-            if (error) {
-                if (strongSelf.modifyRecordsCompletionBlock) {
-                    strongSelf.modifyRecordsCompletionBlock(nil, nil, error);
+        NSMutableArray *saved = [NSMutableArray array];
+        NSMutableArray *deleted = [NSMutableArray array];
+        for (NSUInteger index = 0; index < plans.count; index++) {
+            NSDictionary *plan = plans[index];
+            CKRecordZoneID *zone = plan[@"zoneID"];
+            NSError *requestError = [errors[index] isKindOfClass:[NSError class]] ? errors[index] : nil;
+            if (requestError) {
+                for (CKRecord *record in plan[@"saves"]) {
+                    RevenantCKFailRecord(strongSelf, record.recordID, record, requestError, failures);
                 }
-                return;
+                for (CKRecordID *recordID in plan[@"deletes"]) {
+                    RevenantCKFailRecord(strongSelf, recordID, nil, requestError, failures);
+                }
+                continue;
             }
-            NSMutableDictionary *failures = [NSMutableDictionary dictionary];
-            NSMutableArray *saved = [NSMutableArray array];
-            NSMutableArray *deleted = [NSMutableArray array];
-            for (NSDictionary *document in answer[@"records"]) {
+            NSDictionary *answer = [answers[index] isKindOfClass:[NSDictionary class]] ? answers[index] : nil;
+            for (NSDictionary *document in [answer[@"records"] isKindOfClass:[NSArray class]] ? answer[@"records"] : @[]) {
                 NSDictionary *placed = RevenantCKAnswerInZone(document, zone);
                 CKRecordID *recordID = RevenantCKRecordIDFromDocument(placed);
                 NSError *itemError = RevenantCKItemError(document);
                 if (itemError) {
-                    if (recordID) {
-                        failures[recordID] = itemError;
-                        if (strongSelf.perRecordSaveBlock) {
-                            strongSelf.perRecordSaveBlock(recordID, nil, itemError);
-                        }
-                        if (strongSelf.perRecordCompletionBlock) {
-                            strongSelf.perRecordCompletionBlock(savesByID[recordID], itemError);
-                        }
-                    }
+                    RevenantCKFailRecord(strongSelf, recordID, savesByID[recordID], itemError, failures);
                     continue;
                 }
                 if ([document[@"deleted"] boolValue]) {
@@ -285,12 +306,13 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
                     strongSelf.perRecordProgressBlock(record, 1.0);
                 }
             }
-            NSError *overall = [strongSelf partialFailureWithItems:failures];
-            if (strongSelf.modifyRecordsCompletionBlock) {
-                strongSelf.modifyRecordsCompletionBlock(saved, deleted, overall);
-            }
-        }];
-    });
+        }
+        NSError *overall = [strongSelf partialFailureWithItems:failures];
+        if (strongSelf.modifyRecordsCompletionBlock) {
+            strongSelf.modifyRecordsCompletionBlock(saved, deleted, overall);
+        }
+        [strongSelf revenant_finish];
+    }];
 }
 
 @end
