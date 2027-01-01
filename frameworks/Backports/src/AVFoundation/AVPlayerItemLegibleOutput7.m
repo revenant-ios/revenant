@@ -193,6 +193,10 @@ static const NSTimeInterval RevenantLegibleJump = 1.0;
     AVPlayerItem *item = _item;
     if (!_attached || !item)
         return;
+    if (item.status != AVPlayerItemStatusReadyToPlay) {
+        [self revenant_arm:RevenantLegiblePausedCheck];
+        return;
+    }
     CMPersistentTrackID track = [self revenant_selectedTrackID:item];
     if (track != _cueTrack) {
         _cueTrack = track;
