@@ -8,6 +8,13 @@
 - (void)revenant_finish;
 @end
 
+static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
+{
+    NSError *error = nil;
+    [[RevenantCKCredentials shared] tokenForContainer:[database ck_container].containerIdentifier error:&error];
+    return error;
+}
+
 #pragma mark - CKOperation
 
 @implementation CKOperation
@@ -172,8 +179,9 @@
         [deletes addObject:@{@"operationType": @"forceDelete", @"recordID": RevenantCKRecordIDDocument(recordID)}];
     }
     if (!saves.count && !deletes.count) {
+        NSError *error = RevenantCKEmptyRequestError(self.database);
         if (self.modifyRecordsCompletionBlock) {
-            self.modifyRecordsCompletionBlock(@[], @[], nil);
+            self.modifyRecordsCompletionBlock(error ? nil : @[], error ? nil : @[], error);
         }
         [self revenant_finish];
         return;
@@ -300,8 +308,9 @@
         body[@"zoneIDs"] = ids;
     }
     if (!body.count) {
+        NSError *error = RevenantCKEmptyRequestError(self.database);
         if (self.modifyRecordZonesCompletionBlock) {
-            self.modifyRecordZonesCompletionBlock(nil, nil, nil);
+            self.modifyRecordZonesCompletionBlock(error ? nil : @[], error ? nil : @[], error);
         }
         [self revenant_finish];
         return;
@@ -404,8 +413,9 @@
         body[@"subscriptionIDs"] = self.subscriptionIDsToDelete;
     }
     if (!body.count) {
+        NSError *error = RevenantCKEmptyRequestError(self.database);
         if (self.modifySubscriptionsCompletionBlock) {
-            self.modifySubscriptionsCompletionBlock(nil, nil, nil);
+            self.modifySubscriptionsCompletionBlock(error ? nil : @[], error ? nil : @[], error);
         }
         [self revenant_finish];
         return;

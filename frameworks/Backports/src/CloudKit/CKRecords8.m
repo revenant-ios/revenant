@@ -10,11 +10,17 @@ static void RevenantCKRefuse(NSString *name, NSString *reason)
     [[NSException exceptionWithName:name reason:reason userInfo:nil] raise];
 }
 
-static BOOL RevenantCKFieldKeyIsValid(NSString *key)
+static void RevenantCKFieldKeyIsValid(id key)
 {
-    if (![key isKindOfClass:[NSString class]] || key.length == 0) {
+    if (!key) {
+        RevenantCKRefuse(RevenantCKInvalidArgumentName, @"recordKey can not be nil");
+    }
+    if (![key isKindOfClass:[NSString class]]) {
+        RevenantCKRefuse(RevenantCKInvalidArgumentName, [NSString stringWithFormat:@"recordKey (%@) contains invalid characters", key]);
+    }
+    NSString *name = key;
+    if (name.length == 0) {
         RevenantCKRefuse(RevenantCKInvalidArgumentName, @"recordKey can not be empty");
-        return NO;
     }
     static NSCharacterSet *first = nil;
     static NSCharacterSet *rest = nil;
@@ -26,19 +32,55 @@ static BOOL RevenantCKFieldKeyIsValid(NSString *key)
         [letters addCharactersInString:@"0123456789$"];
         rest = [letters copy];
     });
-    if (![first characterIsMember:[key characterAtIndex:0]]) {
+    if (![first characterIsMember:[name characterAtIndex:0]]) {
         RevenantCKRefuse(RevenantCKInvalidArgumentName,
-                       [NSString stringWithFormat:@"recordKey (%@) contains invalid characters", key]);
-        return NO;
+                       [NSString stringWithFormat:@"recordKey (%@) contains invalid characters", name]);
     }
-    for (NSUInteger at = 1; at < key.length; at++) {
-        if (![rest characterIsMember:[key characterAtIndex:at]]) {
+    for (NSUInteger at = 1; at < name.length; at++) {
+        if (![rest characterIsMember:[name characterAtIndex:at]]) {
             RevenantCKRefuse(RevenantCKInvalidArgumentName,
-                           [NSString stringWithFormat:@"recordKey (%@) contains invalid characters", key]);
-            return NO;
+                           [NSString stringWithFormat:@"recordKey (%@) contains invalid characters", name]);
         }
     }
-    return YES;
+}
+
+static BOOL RevenantCKConformsToRecordValue(id value)
+{
+    return [value conformsToProtocol:@protocol(CKRecordValue)];
+}
+
+static void RevenantCKCheckRecordValue(id value, NSString *store)
+{
+    if (!value) {
+        return;
+    }
+    if (![value isKindOfClass:[NSArray class]]) {
+        if (!RevenantCKConformsToRecordValue(value)) {
+            RevenantCKRefuse(RevenantCKInvalidArgumentName,
+                           [NSString stringWithFormat:@"Objects of class %@ cannot be set on %@", NSStringFromClass([value class]), store]);
+        }
+        return;
+    }
+    Class first = nil;
+    for (id member in (NSArray *)value) {
+        if (!first) {
+            first = [member class];
+        }
+        if ([member class] != first) {
+            RevenantCKRefuse(RevenantCKExceptionName,
+                           [NSString stringWithFormat:@"Array members can't be mixed class: %@ (%@ != %@)", value,
+                            NSStringFromClass([member class]), NSStringFromClass(first)]);
+        }
+        if ([member isKindOfClass:[NSArray class]]) {
+            RevenantCKRefuse(RevenantCKExceptionName,
+                           [NSString stringWithFormat:@"Nested arrays are not allowed as CKRecord value: %@", value]);
+        }
+        if (![member isKindOfClass:[NSNull class]] && !RevenantCKConformsToRecordValue(member)) {
+            RevenantCKRefuse(RevenantCKExceptionName,
+                           [NSString stringWithFormat:@"Array members must conform to CKRecordValue: %@ (%@)", value,
+                            NSStringFromClass([member class])]);
+        }
+    }
 }
 
 #pragma mark - CKRecordZoneID
@@ -102,7 +144,7 @@ static BOOL RevenantCKFieldKeyIsValid(NSString *key)
 
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"<CKRecordZoneID: %@/%@>", _zoneName, _ownerName];
+    return [NSString stringWithFormat:@"<CKRecordZoneID: %p; zoneName=%@, ownerName=%@>", self, _zoneName, _ownerName];
 }
 
 
@@ -142,6 +184,9 @@ static BOOL RevenantCKFieldKeyIsValid(NSString *key)
 {
     if (!recordName) {
         RevenantCKRefuse(RevenantCKExceptionName, @"recordName can not be nil");
+    }
+    if (recordName.length == 0) {
+        RevenantCKRefuse(RevenantCKExceptionName, @"recordName can not be empty");
     }
     if (!zoneID) {
         RevenantCKRefuse(RevenantCKExceptionName, @"zoneID can not be nil");
@@ -183,7 +228,8 @@ static BOOL RevenantCKFieldKeyIsValid(NSString *key)
 
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"<CKRecordID: %@ in %@>", _recordName, _zoneID];
+    return [NSString stringWithFormat:@"<CKRecordID: %p; recordName=%@, zoneID=%@:%@>", self, _recordName,
+            _zoneID.zoneName, _zoneID.ownerName];
 }
 
 
@@ -213,11 +259,18 @@ static BOOL RevenantCKFieldKeyIsValid(NSString *key)
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
+    NSData *token = [coder decodeObjectOfClass:[NSData class] forKey:@"data"];
     self = [super init];
+    if (self) {
+        _token = [token copy];
+    }
     return self;
 }
 
-- (void)encodeWithCoder:(NSCoder *)coder { }
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    [coder encodeObject:_token forKey:@"data"];
+}
 
 - (id)copyWithZone:(NSZone *)zone { return self; }
 
@@ -329,7 +382,7 @@ static BOOL RevenantCKFieldKeyIsValid(NSString *key)
 
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"<CKReference: %@ action %lu>", _recordID, (unsigned long)_referenceAction];
+    return [NSString stringWithFormat:@"<CKReference: %p; recordID=%@>", self, _recordID];
 }
 
 
@@ -349,6 +402,7 @@ static BOOL RevenantCKFieldKeyIsValid(NSString *key)
 
 @implementation CKAsset {
     NSURL *_fileURL;
+    NSString *_uuid;
 }
 @synthesize fileURL = _fileURL;
 
@@ -367,6 +421,7 @@ static BOOL RevenantCKFieldKeyIsValid(NSString *key)
     self = [super init];
     if (self) {
         _fileURL = [fileURL copy];
+        _uuid = [[NSUUID UUID] UUIDString];
     }
     return self;
 }
@@ -376,15 +431,23 @@ static BOOL RevenantCKFieldKeyIsValid(NSString *key)
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
     NSURL *url = [coder decodeObjectOfClass:[NSURL class] forKey:@"fileURL"];
-    return [self initWithFileURL:url];
+    self = [self initWithFileURL:url];
+    if (self) {
+        NSString *uuid = [coder decodeObjectOfClass:[NSString class] forKey:@"uuid"];
+        if (uuid) {
+            _uuid = [uuid copy];
+        }
+    }
+    return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
     [coder encodeObject:_fileURL forKey:@"fileURL"];
+    [coder encodeObject:_uuid forKey:@"uuid"];
 }
 
-- (NSString *)description { return [NSString stringWithFormat:@"<CKAsset: %@>", _fileURL]; }
+- (NSString *)description { return [NSString stringWithFormat:@"<CKAsset: %p; path=%@, UUID=%@>", self, _fileURL.path, _uuid]; }
 
 
 + (instancetype)new
@@ -523,6 +586,53 @@ static NSString *RevenantZoneText(CKRecordZoneID *zone)
 
 #pragma mark - CKRecord
 
+@interface CKRecord (RevenantValueStore)
+- (id)revenant_valueForKey:(NSString *)key encrypted:(BOOL)encrypted;
+- (void)revenant_setValue:(id)object forKey:(NSString *)key encrypted:(BOOL)encrypted;
+- (NSArray *)revenant_encryptedKeys;
+- (NSArray *)revenant_changedEncryptedKeys;
+@end
+
+@interface RevenantCKEncryptedValueStore : NSObject <CKRecordKeyValueSetting>
+@property (nonatomic, weak) CKRecord *record;
+@end
+
+@implementation RevenantCKEncryptedValueStore
+
+@synthesize record = _record;
+
+- (id)objectForKey:(NSString *)key
+{
+    return [_record revenant_valueForKey:key encrypted:YES];
+}
+
+- (void)setObject:(id)object forKey:(NSString *)key
+{
+    [_record revenant_setValue:object forKey:key encrypted:YES];
+}
+
+- (id)objectForKeyedSubscript:(NSString *)key
+{
+    return [self objectForKey:key];
+}
+
+- (void)setObject:(id)object forKeyedSubscript:(NSString *)key
+{
+    [self setObject:object forKey:key];
+}
+
+- (NSArray *)allKeys
+{
+    return [_record revenant_encryptedKeys];
+}
+
+- (NSArray *)changedKeys
+{
+    return [_record revenant_changedEncryptedKeys];
+}
+
+@end
+
 @interface CKRecord (RevenantKeyValueSetting) <CKRecordKeyValueSetting>
 @end
 
@@ -560,14 +670,16 @@ static NSString *RevenantZoneText(CKRecordZoneID *zone)
         RevenantCKRefuse(RevenantCKExceptionName, @"recordType can not be nil");
     }
     if (!recordID) {
-        RevenantCKRefuse(RevenantCKExceptionName, @"recordID can not be nil");
+        RevenantCKRefuse(RevenantCKExceptionName, @"recordID.recordName can not be nil");
     }
     self = [super init];
     if (self) {
         _recordType = [recordType copy];
         _recordID = [recordID copy];
         _fields = [NSMutableDictionary dictionary];
+        _encryptedFields = [NSMutableDictionary dictionary];
         _changedKeys = [NSMutableArray array];
+        _changedEncryptedKeys = [NSMutableArray array];
     }
     return self;
 }
@@ -586,31 +698,59 @@ static NSString *RevenantZoneText(CKRecordZoneID *zone)
 
 - (id)objectForKey:(NSString *)key
 {
-    if (![key isKindOfClass:[NSString class]]) {
-        return nil;
-    }
-    return _fields[key];
+    return [self revenant_valueForKey:key encrypted:NO];
 }
 
 - (void)setObject:(id)object forKey:(NSString *)key
 {
-    if (!RevenantCKFieldKeyIsValid(key)) {
-        return;
+    [self revenant_setValue:object forKey:key encrypted:NO];
+}
+
+- (id)revenant_valueForKey:(NSString *)key encrypted:(BOOL)encrypted
+{
+    if (![key isKindOfClass:[NSString class]]) {
+        return nil;
     }
+    return encrypted ? _encryptedFields[key] : _fields[key];
+}
+
+- (void)revenant_setValue:(id)object forKey:(NSString *)key encrypted:(BOOL)encrypted
+{
+    RevenantCKFieldKeyIsValid(key);
+    RevenantCKCheckRecordValue(object, encrypted ? @"CKEncryptedRecordValueStore" : @"CKRecordValueStore");
     if (![_changedKeys containsObject:key]) {
         [_changedKeys addObject:key];
     }
-    if (object) {
-        _fields[key] = object;
-    } else {
-        [_fields removeObjectForKey:key];
+    NSMutableDictionary *fields = encrypted ? _encryptedFields : _fields;
+    if (encrypted && ![_changedEncryptedKeys containsObject:key]) {
+        [_changedEncryptedKeys addObject:key];
     }
+    if (object) {
+        fields[key] = object;
+    } else {
+        [fields removeObjectForKey:key];
+    }
+}
+
+- (NSArray *)revenant_encryptedKeys
+{
+    return _encryptedFields.allKeys;
+}
+
+- (NSArray *)revenant_changedEncryptedKeys
+{
+    return [_changedEncryptedKeys copy];
 }
 
 - (id)objectForKeyedSubscript:(NSString *)key { return [self objectForKey:key]; }
 - (void)setObject:(id)object forKeyedSubscript:(NSString *)key { [self setObject:object forKey:key]; }
 
-- (NSArray *)allKeys { return [_fields allKeys]; }
+- (NSArray *)allKeys
+{
+    NSMutableSet *keys = [NSMutableSet setWithArray:_fields.allKeys];
+    [keys addObjectsFromArray:_encryptedFields.allKeys];
+    return keys.allObjects;
+}
 
 - (NSArray *)changedKeys { return [_changedKeys copy]; }
 
@@ -622,16 +762,26 @@ static NSString *RevenantZoneText(CKRecordZoneID *zone)
 {
     CKRecord *copy = [[[self class] allocWithZone:zone] initWithRecordType:_recordType recordID:_recordID];
     [copy->_fields addEntriesFromDictionary:_fields];
+    [copy->_encryptedFields addEntriesFromDictionary:_encryptedFields];
     [copy->_changedKeys addObjectsFromArray:_changedKeys];
+    [copy->_changedEncryptedKeys addObjectsFromArray:_changedEncryptedKeys];
     copy->_recordChangeTag = [_recordChangeTag copy];
     copy->_creatorUserRecordID = [_creatorUserRecordID copy];
     copy->_creationDate = [_creationDate copy];
     copy->_lastModifiedUserRecordID = [_lastModifiedUserRecordID copy];
     copy->_modificationDate = [_modificationDate copy];
+    RevenantCKRecordSetParent(copy, self.parent);
+    RevenantCKRecordSetShare(copy, self.share);
     return copy;
 }
 
 + (BOOL)supportsSecureCoding { return YES; }
+
+static NSSet *RevenantCKArchivedValueClasses(void)
+{
+    return [NSSet setWithObjects:[NSDictionary class], [NSArray class], [NSString class], [NSNumber class], [NSNull class],
+            [NSDate class], [NSData class], [CKReference class], [CKAsset class], [CLLocation class], nil];
+}
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
@@ -644,29 +794,29 @@ static NSString *RevenantZoneText(CKRecordZoneID *zone)
         _creationDate = [coder decodeObjectOfClass:[NSDate class] forKey:@"creationDate"];
         _lastModifiedUserRecordID = [coder decodeObjectOfClass:[CKRecordID class] forKey:@"lastModifiedUserRecordID"];
         _modificationDate = [coder decodeObjectOfClass:[NSDate class] forKey:@"modificationDate"];
-        NSDictionary *fields = [coder decodeObjectOfClasses:
-                                [NSSet setWithObjects:[NSDictionary class], [NSString class], [NSNumber class],
-                                 [NSDate class], [NSData class], [CKReference class], [CKAsset class], nil]
-                                                 forKey:@"fields"];
+        RevenantCKRecordSetParent(self, [coder decodeObjectOfClass:[CKReference class] forKey:@"parent"]);
+        RevenantCKRecordSetShare(self, [coder decodeObjectOfClass:[CKReference class] forKey:@"share"]);
+        NSDictionary *fields = [coder decodeObjectOfClasses:RevenantCKArchivedValueClasses() forKey:@"fields"];
         _fields = fields ? [fields mutableCopy] : [NSMutableDictionary dictionary];
+        NSDictionary *encrypted = [coder decodeObjectOfClasses:RevenantCKArchivedValueClasses() forKey:@"encryptedFields"];
+        _encryptedFields = encrypted ? [encrypted mutableCopy] : [NSMutableDictionary dictionary];
         NSArray *changed = [coder decodeObjectOfClasses:
                             [NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"changedKeys"];
         _changedKeys = changed ? [changed mutableCopy] : [NSMutableArray array];
+        NSArray *changedEncrypted = [coder decodeObjectOfClasses:
+                                     [NSSet setWithObjects:[NSArray class], [NSString class], nil] forKey:@"changedEncryptedKeys"];
+        _changedEncryptedKeys = changedEncrypted ? [changedEncrypted mutableCopy] : [NSMutableArray array];
     }
     return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
-    [coder encodeObject:_recordType forKey:@"recordType"];
-    [coder encodeObject:_recordID forKey:@"recordID"];
-    [coder encodeObject:_recordChangeTag forKey:@"recordChangeTag"];
-    [coder encodeObject:_creatorUserRecordID forKey:@"creatorUserRecordID"];
-    [coder encodeObject:_creationDate forKey:@"creationDate"];
-    [coder encodeObject:_lastModifiedUserRecordID forKey:@"lastModifiedUserRecordID"];
-    [coder encodeObject:_modificationDate forKey:@"modificationDate"];
+    [self encodeSystemFieldsWithCoder:coder];
     [coder encodeObject:[_fields copy] forKey:@"fields"];
+    [coder encodeObject:[_encryptedFields copy] forKey:@"encryptedFields"];
     [coder encodeObject:[_changedKeys copy] forKey:@"changedKeys"];
+    [coder encodeObject:[_changedEncryptedKeys copy] forKey:@"changedEncryptedKeys"];
 }
 
 - (void)encodeSystemFieldsWithCoder:(NSCoder *)coder
@@ -678,12 +828,14 @@ static NSString *RevenantZoneText(CKRecordZoneID *zone)
     [coder encodeObject:_creationDate forKey:@"creationDate"];
     [coder encodeObject:_lastModifiedUserRecordID forKey:@"lastModifiedUserRecordID"];
     [coder encodeObject:_modificationDate forKey:@"modificationDate"];
+    [coder encodeObject:self.parent forKey:@"parent"];
+    [coder encodeObject:self.share forKey:@"share"];
 }
 
 - (NSString *)description
 {
-    return [NSString stringWithFormat:@"<CKRecord: %@ %@, %lu field(s)>", _recordType, _recordID,
-            (unsigned long)_fields.count];
+    return [NSString stringWithFormat:@"<CKRecord: %p; recordType=%@, recordID=%@:(%@:%@)>", self, _recordType,
+            _recordID.recordName, _recordID.zoneID.zoneName, _recordID.zoneID.ownerName];
 }
 
 @dynamic parent, share;
@@ -699,24 +851,12 @@ static NSString *RevenantZoneText(CKRecordZoneID *zone)
 }
 - (id<CKRecordKeyValueSetting>)encryptedValues
 {
-    return self;
-}
-- (BOOL)isEqual:(id)other
-{
-    if (other == self) {
-        return YES;
+    if (!_encryptedValues) {
+        RevenantCKEncryptedValueStore *store = [[RevenantCKEncryptedValueStore alloc] init];
+        store.record = self;
+        _encryptedValues = store;
     }
-    if (![other isKindOfClass:[CKRecord class]]) {
-        return NO;
-    }
-    CKRecord *record = other;
-    return [_recordID isEqual:record.recordID] && [_recordType isEqualToString:record.recordType] &&
-           (_recordChangeTag == record.recordChangeTag ||
-            [_recordChangeTag isEqualToString:record.recordChangeTag]);
-}
-- (NSUInteger)hash
-{
-    return _recordID.hash ^ _recordType.hash;
+    return _encryptedValues;
 }
 + (instancetype)new
 {

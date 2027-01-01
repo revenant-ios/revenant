@@ -44,8 +44,9 @@ extension CKRecordKeyValueSetting {
     }
 }
 
-@nonobjc extension CKRecordZone.ID {
+@nonobjc extension CKRecordZone.ID: @unchecked Sendable {
     public static let `default`: CKRecordZone.ID = CKRecordZone.default().zoneID
+
     public static let defaultZoneName: String = __CKRecordZoneDefaultName
 
     public convenience init(zoneName: String = CKRecordZone.ID.defaultZoneName, ownerName: String = CKCurrentUserDefaultName) {
@@ -59,16 +60,26 @@ extension CKRecordKeyValueSetting {
     }
 }
 
+public typealias CKRecord_Reference_Action = CKRecord.ReferenceAction
+
+@nonobjc extension CKRecord.Reference {
+    public typealias Action = CKRecord.ReferenceAction
+}
+
+@nonobjc extension CKRecord: @unchecked Sendable {}
+@nonobjc extension CKAsset: @unchecked Sendable {}
+@nonobjc extension CKQuery: @unchecked Sendable {}
+
 @nonobjc extension CKRecord {
     public typealias RecordType = String
     public typealias FieldKey = String
 
-    public enum SystemType {
+    public enum SystemType: Sendable {
         public static let userRecord: CKRecord.RecordType = __CKRecordTypeUserRecord
         public static let share: CKRecord.RecordType = __CKRecordTypeShare
     }
 
-    public enum SystemFieldKey {
+    public enum SystemFieldKey: Sendable {
         public static var recordID: CKRecord.FieldKey { return __CKRecordRecordIDKey }
         public static var creatorUserRecordID: CKRecord.FieldKey { return __CKRecordCreatorUserRecordIDKey }
         public static var creationDate: CKRecord.FieldKey { return __CKRecordCreationDateKey }
@@ -113,7 +124,7 @@ extension CKRecordKeyValueSetting {
     }
 }
 
-public struct CKRecordKeyValueIterator: IteratorProtocol {
+public struct CKRecordKeyValueIterator: IteratorProtocol, @unchecked Sendable {
     private let record: CKRecord
     private var keys: IndexingIterator<[CKRecord.FieldKey]>
 

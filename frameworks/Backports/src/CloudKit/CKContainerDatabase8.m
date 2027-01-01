@@ -106,7 +106,7 @@
 {
     NSString *name = [[RevenantCKCredentials shared] userRecordIDForContainer:self.containerIdentifier];
     if (!name.length) {
-        name = CKOwnerDefaultName;
+        return nil;
     }
     return [[CKRecordID alloc] initWithRecordName:name
                                           zoneID:[[CKRecordZoneID alloc] initWithZoneName:CKRecordZoneDefaultName
@@ -117,23 +117,21 @@
 
 - (void)accountStatusWithCompletionHandler:(void (^)(CKAccountStatus accountStatus, NSError *error))completionHandler
 {
-    CKAccountStatus status = CKAccountStatusNoAccount;
     if (!self.containerIdentifier.length) {
-        completionHandler(status, RevenantCKBadContainer(nil));
+        completionHandler(CKAccountStatusNoAccount, RevenantCKBadContainer(nil));
         return;
     }
-    completionHandler(status, nil);
+    completionHandler(self.currentUserRecordID ? CKAccountStatusAvailable : CKAccountStatusNoAccount, nil);
 }
 
 - (void)fetchUserRecordIDWithCompletionHandler:(void (^)(CKRecordID *recordID, NSError *error))completionHandler
 {
-    NSString *name = [[RevenantCKCredentials shared] userRecordIDForContainer:self.containerIdentifier];
-    if (!name.length) {
-        name = CKOwnerDefaultName;
+    CKRecordID *recordID = self.currentUserRecordID;
+    if (!recordID) {
+        completionHandler(nil, RevenantCKNotAuthenticated());
+        return;
     }
-    completionHandler([[CKRecordID alloc] initWithRecordName:name
-                                                     zoneID:[[CKRecordZoneID alloc] initWithZoneName:CKRecordZoneDefaultName
-                                                                                               ownerName:CKOwnerDefaultName]], nil);
+    completionHandler(recordID, nil);
 }
 
 - (void)statusForApplicationPermission:(CKApplicationPermissions)applicationPermission
