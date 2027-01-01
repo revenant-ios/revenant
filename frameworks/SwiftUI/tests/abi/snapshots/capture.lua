@@ -16,8 +16,7 @@ local function running_process(pid)
 end
 
 local function delete(udid)
-    simctl({"shutdown", udid}, {try = true})
-    simctl({"delete", udid}, {try = true})
+    simctl({"delete", udid})
 end
 
 local function delete_left_behind()
