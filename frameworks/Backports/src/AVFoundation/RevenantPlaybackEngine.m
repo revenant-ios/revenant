@@ -654,7 +654,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
     CMTime step = RevenantFrameStep(_composition);
     if (CMTIME_IS_VALID(_position)) {
         CMTime gap = CMTimeSubtract(time, _position);
-        if (CMTimeCompare(gap, kCMTimeZero) < 0 || CMTimeCompare(gap, CMTimeMultiply(step, 2)) > 0)
+        if (CMTimeCompare(gap, CMTimeMultiplyByFloat64(step, -0.5)) < 0 || CMTimeCompare(gap, CMTimeMultiply(step, 2)) > 0)
             [self cancelPendingLocked];
     }
     _position = time;
@@ -759,7 +759,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
     [self requestFramesAheadOfItemTime:time];
     [_lock lock];
     RevenantReadyFrame *frame = _error ? nil : [self readyFrameAtTimeLocked:time];
-    BOOL covers = frame && _composition && RevenantCovers(frame.time, time, RevenantFrameStep(_composition));
+    BOOL covers = frame && _composition && RevenantCovers(frame.time, time, CMTimeMultiply(RevenantFrameStep(_composition), 3));
     BOOL fresh = covers && (!CMTIME_IS_VALID(_delivered) || CMTimeCompare(frame.time, _delivered) != 0);
     [_lock unlock];
     return fresh;
