@@ -45,16 +45,6 @@ static NSData *revenant_identified(uint32_t identifier, NSData *bytes)
     return payload;
 }
 
-static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
-{
-    const uint8_t *bytes = payload.bytes;
-    uint32_t identifier = ((uint32_t)bytes[0] << 24) | ((uint32_t)bytes[1] << 16) | ((uint32_t)bytes[2] << 8) | (uint32_t)bytes[3];
-    if (rest) {
-        *rest = [payload subdataWithRange:NSMakeRange(4, payload.length - 4)];
-    }
-    return identifier;
-}
-
 static MCPeerID *revenant_peer_from(NSDictionary *fields)
 {
     NSString *name = fields[@"peer"] ?: fields[@"name"];
@@ -195,6 +185,8 @@ static NSData *revenant_stream_ack(uint32_t identifier, uint32_t count)
     NSUInteger _outstanding;
     BOOL _closed;
 }
+@synthesize identifier = _identifier;
+@synthesize finished = _finished;
 
 - (instancetype)initWithIdentifier:(uint32_t)identifier
 {
