@@ -130,7 +130,7 @@ swift_overlay("swiftCryptoKit", "CryptoKit", {packages = {"swift-crypto"}})
 
 swift_overlay("swiftNetwork", "Network", {frameworks = {"SystemConfiguration", "Security"}, cmodule = {"../TLS/RevenantTLS", "RevenantNetworkC"}, stub = "network_stub"})
 
-swift_overlay("swiftStoreKit", "StoreKit", {concurrency = true, underlying = true, frameworks = {"UIKit", "Foundation"}})
+swift_overlay("swiftStoreKit", "StoreKit", {concurrency = true, underlying = true, frameworks = {"StoreKit", "UIKit", "Foundation"}})
 
 swift_overlay("swiftAuthenticationServices", "AuthenticationServices/Updater", {concurrency = true, underlying = true, frameworks = {"Foundation"}})
 
