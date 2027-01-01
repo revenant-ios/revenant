@@ -116,9 +116,7 @@ Two facts found while building it belong here:
   video time while the loop waits for audio to become ready. The export uses `requestMediaDataWhenReadyOnQueue:usingBlock:` on one
   serial queue for both inputs, so each input appends what it can and returns.
 
-Playback through `AVPlayerItem.videoComposition` is the second step and is not implemented. The open question is whether
-`AVPlayerItemVideoOutput` on iOS 6 delivers frames of the source tracks in time for a layer of ours to draw the composed frames, which
-has not been measured.
+Playback through `AVPlayerItem.videoComposition` is the second step, and it is described in the section on playback below.
 
 ## Legible output
 
@@ -165,12 +163,32 @@ selecting it; that run is not a true no-selection case.
 The UTF-16 byte order mark and the weak delegate were checked on the phone too: both decode and release as on the host, and the
 pre-fix sources fail them.
 
-## Video compositing during playback: the assumption
+## Video compositing during playback
 
-`AVPlayerItemVideoOutput` is the source of the frames for a playback path. On the iPhone 4S, with the clip playing for 3.5 s, it
-delivered 85 BGRA frames of 320x240, and the item's time was 2.83 s at the end (the same probe on macOS delivered 90 frames). So the
-frames of a playing item can be read on iOS 6.1.3.
+iOS 6.1.3 applies a built-in `AVPlayerItem.videoComposition` during playback (measured on the iPhone 4S: the frames of the output
+show the instructions' scale, and the black area outside it). It ignores `customVideoCompositorClass`: a custom composition plays
+the unprocessed picture. The backport runs the application's compositor during playback. The design and the checks are in the
+[reference page](../../reference/backports/AVFoundation/AVPlayerItemCustomCompositor.md); this section gives the reasons.
 
-Not done: the composited frames are not yet drawn during playback. Whether the system applies `AVPlayerItem.videoComposition` on iOS 6
-has not been measured, and the rest of the path (running the compositor on each frame of the output, and drawing the result in a layer that the application's player
-layer does not own) has not been built or measured.
+The system plays an identity composition the system understands, so the audio, the timing, the seeks, the rate and the pause stay
+the system's. The frames come from a private `AVPlayerItemVideoOutput`. The compositor runs on the frame of an item time when that
+time moves, the result is the frame that the application's own `AVPlayerItemVideoOutput` returns for that time, and an overlay of
+each `AVPlayerLayer` that shows the item displays it. The overlay is a sublayer, so the layer's transform, opacity and bounds apply to
+it, and its gravity follows the layer's `videoGravity`.
+
+Measured on macOS and on the iPhone 4S, the same compositor program gives the same results for a paused frame, for requests during
+play and none during pause, for a seek that cancels the pending requests, for a replacement, and for a removed composition. A
+composed frame is the inverse of the plain frame at the same time, byte for byte, in the host check.
+
+Several video tracks: the system supplies one frame at a time. On the iPhone 4S, a composition of two video tracks, one red and one
+blue, showed the two tracks composed into one frame (blue over red in the overlapping area, measured on the phone and on macOS).
+Each track's own frame came only from a composition that named that track alone. So a compositor that needs two sources at once
+cannot be given them on iOS 6: the item fails with an error (status failed, with the reason) and its layers are hidden, and it does
+not play the picture unprocessed.
+
+Cost, measured on the iPhone 4S with the lock, for a 30 fps clip: the compositor path holds 29.6 to 29.9 frames a second at 640x360
+and 1280x720. CPU rises from 11 % (no compositor) to 33 % at 640x360 and to 57 % at 1280x720, for a copy and for a per-pixel
+inversion alike, and the resident memory rises by 2 to 11 MB. Figures and the probe are in the reference page.
+
+Not done: a compositor on a player item that a composition of two sources needs, the compositor's own threads (it runs on the
+thread that asks for the frame), and the emulator's video playback, which the emulator cannot decode.
