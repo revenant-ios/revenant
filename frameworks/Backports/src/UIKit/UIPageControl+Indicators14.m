@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
@@ -70,7 +71,7 @@ static void revenant_indicator_set_page(UIPageControl *control, SEL selector, NS
         [control setNeedsLayout];
 }
 
-__attribute__((constructor)) static void revenant_install_indicator_layout(void)
+REVENANT_SETUP(start, revenant_install_indicator_layout)
 {
     Method page = class_getInstanceMethod([UIPageControl class], @selector(setCurrentPage:));
     if (page)

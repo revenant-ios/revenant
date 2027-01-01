@@ -1,11 +1,11 @@
 package("monocypher")
     set_homepage("https://monocypher.org")
-    set_description("Monocypher 4.0.2, the curves and the AEAD HAP pairs with: X25519, Ed25519 and ChaCha20-Poly1305 (the IETF construction, which is the one HAP's session keys use) and the hash the key derivation is built on, unmodified, as a static library whose every symbol is hidden, for the image that links it in")
+    set_description("Monocypher 4.0.3, the curves and the AEAD HAP pairs with: X25519, Ed25519 and ChaCha20-Poly1305 (the IETF construction, which is the one HAP's session keys use) and the hash the key derivation is built on, unmodified, as a static library whose every symbol is hidden, for the image that links it in")
     set_license("BSD-2-Clause OR CC0-1.0")
     set_policy("package.strict_compatibility", true)
 
     add_urls("https://monocypher.org/download/monocypher-$(version).tar.gz")
-    add_versions("4.0.2", "38d07179738c0c90677dba3ceb7a7b8496bcfea758ba1a53e803fed30ae0879c")
+    add_versions("4.0.3", "8cc9bc341a66249016db9bd70e9142d8d0aef9945973744b1ac05dbc55d8ee66")
     add_links("Monocypher")
 
     local FLAGS = {"-Os", "-fvisibility=hidden", "-fvisibility-inlines-hidden", "-DCONFIG_64_BITS"}

@@ -82,7 +82,7 @@ static NSString *RevenantBrailleMapKey(CGPoint point)
     if (self) {
         _size = CGSizeMake([coder decodeDoubleForKey:@"sizeWidth"],
                            [coder decodeDoubleForKey:@"sizeHeight"]);
-        _pins = [coder decodeObjectOfClass:[NSDictionary class] forKey:@"pins"];
+        _pins = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSDictionary class], [NSString class], [NSNumber class], nil] forKey:@"pins"];
     }
     return self;
 }

@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import "RevenantDimension.h"
 #import <objc/runtime.h>
+#include "../setup.h"
 
 @implementation RevenantUnitConverterReciprocal {
 @private
@@ -75,7 +76,7 @@
 
 static Class revenant_registered;
 
-__attribute__((constructor)) static void revenant_register_nsunitconver(void)
+REVENANT_SETUP(start, revenant_register_nsunitconver)
 {
     revenant_registered = objc_getClass("NSUnitConverterReciprocal");
     if (revenant_registered)

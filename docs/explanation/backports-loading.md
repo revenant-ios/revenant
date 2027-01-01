@@ -15,6 +15,23 @@ How a symbol that iOS 6 lacks resolves to a backports library, and how one `.deb
   one runtime subclass of the proxy named `X`, so the public name exists on iOS 6; the binary still binds through the proxy
   symbol. `+load` runs after the proxy's superclass is realized, so the registration is not made from the image's constructor.
   One class carries the name X, and `RevenantX` is never registered twice.
+- **Order of the set-up.** First the generated `define` entry fills the library's copies of the system's constants, so no other
+  entry reads an empty one. Then a library sets itself up in three phases (`frameworks/Backports/src/setup.h`, `setup.c`): `load`, then
+  `attach`, then `start`. A `load` entry sees the system as it is, so `instancesRespondToSelector:` answers for the system alone,
+  and the entry wraps a system method only where the system lacks the feature. `attach` then adds the categories, after which the
+  same question answers for the library too. A `start` entry uses what `attach` added. An ordinary library runs the phases from
+  its constructor, a gateway library when dyld reports its framework initialised.
+- **Methods are added when they are first asked for.** libobjc of iOS 6 takes one method at a time and drops the caches of the
+  class and of every subclass each time, about 0.3 ms for a method on `NSObject`. `attach` therefore only lists the categories'
+  methods by name. A lookup that finds nothing asks the class's `+resolveInstanceMethod:` or `+resolveClassMethod:`, and
+  `attach.c` puts itself in front of those: it adds the methods of that name and lets the lookup run again. A method the system
+  has is found before anything is asked, as with a category added at once. `class_copyMethodList` shows a method only after its
+  first use. Protocols, properties and the methods of a proxy are still added at start.
+- **Resolvers that do not call `super`.** `NSObject`'s resolver alone is not enough: a class with a resolver of its own that
+  does not call `super` would never reach it. `attach.c` wraps the four such classes of iOS 6 (`CALayer`, `CAAnimation`,
+  `CABehavior`, `NSManagedObject`), and in every image outside `/System` and `/usr/lib` that names a resolver, the classes that
+  define one. An image loaded later is looked at after libobjc has its classes and before its initialisers run. The `gateway_boot`
+  probe checks a class of its own and every resolver of the system.
 - **Protocols of a class.** The proxy adopts the protocols that the SDK's `@interface X` lists, with
   `REVENANT_ALIAS_ADOPTS(X, NSCopying, ...)` after its `REVENANT_ALIAS_STATE`. Its `+load` adds them to the runtime subclass,
   because `class_conformsToProtocol` does not look at superclasses. Swift's generic requirements ask `conformsToProtocol:`, so a
@@ -62,6 +79,10 @@ representations. Each dynamic library has its own namespace under two-level name
 library it was linked with, so the two modules do not collide.
 
 - The `BACKPORT_IMPL` forwarders apply to C functions and data constants, not to Swift symbols.
+- A C function that Apple declares as returning an owned object (`NW_RETURNS_RETAINED`, `OS_OBJECT_RETURNS_RETAINED`) is
+  defined with `BACKPORT_RETAINED`. `BACKPORT_IMPL` gives the definition another name, so it does not inherit Apple's
+  declaration, and without the mark the application releases an object it was never given. `backports/owned_results` compares
+  every definition with the SDK.
 - A comparison of an overlay with the system's Swift exports on iOS 12 or later measures coverage, not forwarding targets. The
   mangled names of two compilers differ in their details (`$S` and `$s` prefixes, witness-table names), so a raw set difference
   overstates the gap.

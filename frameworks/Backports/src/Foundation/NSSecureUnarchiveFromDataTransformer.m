@@ -1,17 +1,10 @@
 #include "../revenant_impl.h"
 #import <Foundation/Foundation.h>
+#include "../setup.h"
 
 NSString * const BACKPORT_IMPL(NSSecureUnarchiveFromDataTransformerName) = @"NSSecureUnarchiveFromData";
 
 @implementation NSSecureUnarchiveFromDataTransformer
-
-+ (void)load
-{
-    @autoreleasepool {
-        if (![NSValueTransformer valueTransformerForName:BACKPORT_IMPL(NSSecureUnarchiveFromDataTransformerName)])
-            [NSValueTransformer setValueTransformer:[[self alloc] init] forName:BACKPORT_IMPL(NSSecureUnarchiveFromDataTransformerName)];
-    }
-}
 
 + (NSArray<Class> *)allowedTopLevelClasses
 {
@@ -58,3 +51,9 @@ NSString * const BACKPORT_IMPL(NSSecureUnarchiveFromDataTransformerName) = @"NSS
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_register_secure_unarchive_transformer)
+{
+    if (![NSValueTransformer valueTransformerForName:BACKPORT_IMPL(NSSecureUnarchiveFromDataTransformerName)])
+        [NSValueTransformer setValueTransformer:[[NSSecureUnarchiveFromDataTransformer alloc] init] forName:BACKPORT_IMPL(NSSecureUnarchiveFromDataTransformerName)];
+}

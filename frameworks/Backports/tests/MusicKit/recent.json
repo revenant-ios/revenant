@@ -1,0 +1,1 @@
+{"data":[{"id":"a","type":"albums","attributes":{"name":"Al","artistName":"Ar"}},{"id":"p","type":"playlists","attributes":{"name":"Pl","curatorName":"Cu"}},{"id":"s","type":"stations","attributes":{"name":"St","isLive":true}}]}

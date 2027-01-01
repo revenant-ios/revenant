@@ -84,7 +84,7 @@ public struct LazyVStack<Content: View>: View, PrimitiveView, VStackLike {
     var stackAlignment: Int { alignment.raw }
     var stackGuide: StackGuide { alignment.guide }
     var stackContent: any View { content }
-    func makeNode(_ env: EnvironmentValues) -> Node { let n = StackNode(); n.axis = .vertical; n.update(self, env); return n }
+    func makeNode(_ env: EnvironmentValues) -> Node { let n = LazyStackNode(axis: .vertical); n.update(self, env); return n }
 }
 
 public struct LazyHStack<Content: View>: View, PrimitiveView, VStackLike {
@@ -98,7 +98,7 @@ public struct LazyHStack<Content: View>: View, PrimitiveView, VStackLike {
     var stackAlignment: Int { alignment.raw }
     var stackGuide: StackGuide { alignment.guide }
     var stackContent: any View { content }
-    func makeNode(_ env: EnvironmentValues) -> Node { let n = StackNode(); n.axis = .horizontal; n.update(self, env); return n }
+    func makeNode(_ env: EnvironmentValues) -> Node { let n = LazyStackNode(axis: .horizontal); n.update(self, env); return n }
 }
 
 public struct PinnedScrollableViews: OptionSet {
@@ -212,7 +212,7 @@ final class TabItemNode: Node {
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
     var title: String?
     var imageName: String?
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let m = view as! ModifiedViewLike
@@ -230,6 +230,14 @@ func findImage(_ view: any View) -> Image? {
     if let group = view as? GroupView { for child in group.childViews { if let found = findImage(child) { return found } } }
     if let wrapper = view as? WrappedView { return findImage(wrapper.wrapped) }
     return nil
+}
+
+extension Image {
+    func barPicture(_ artwork: (String) -> UIImage?) -> UIImage? {
+        if let stored { return stored }
+        guard system else { return UIImage(named: name) }
+        return SymbolPictures.bundled(name) ?? artwork(name)
+    }
 }
 
 final class TabViewNode: LayoutNode {
@@ -256,7 +264,7 @@ final class TabViewNode: LayoutNode {
             host.setRootView(child, env: env)
             let item = tabItemInfo(child)
             host.tabBarItem = UITabBarItem(title: item.0 ?? "Item \(index + 1)",
-                                           image: item.1.flatMap { UIImage(named: $0) },
+                                           image: item.1?.barPicture(SymbolArtwork.tab),
                                            tag: index)
             host.tabBarItem.badgeValue = item.2
         }
@@ -269,7 +277,7 @@ final class TabViewNode: LayoutNode {
         }
     }
 
-    func tabItemInfo(_ view: any View) -> (String?, String?, String?) {
+    func tabItemInfo(_ view: any View) -> (String?, Image?, String?) {
         var badge: String?
         var current: any View = view
         while true {
@@ -278,7 +286,7 @@ final class TabViewNode: LayoutNode {
             if let trait = modified.modifierValue as? RowTraitModifier, let value = trait.badge { badge = badge ?? value }
             if let item = modified.modifierValue as? TabItemModifier {
                 let label = item.label()
-                return (findText(label)?.content, findImage(label)?.name, badge)
+                return (findText(label)?.content, findImage(label), badge)
             }
             current = modified.modifiedContent
         }

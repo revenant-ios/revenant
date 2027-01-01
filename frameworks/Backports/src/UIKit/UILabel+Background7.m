@@ -1,5 +1,7 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import "../RevenantProgramSDK.h"
 #import "RevenantLabelBackground.h"
 
 static IMP revenant_label_init_original;
@@ -18,14 +20,9 @@ static id revenant_label_init_with_frame(UILabel *label, SEL selector, CGRect fr
     return label;
 }
 
-@interface RevenantLabelBackground : NSObject
-@end
-
-@implementation RevenantLabelBackground
-
-+ (void)load
+REVENANT_SETUP(load, revenant_label_background)
 {
-    if (NSFoundationVersionNumber >= NSFoundationVersionNumber_iOS_7_0)
+    if (NSFoundationVersionNumber >= NSFoundationVersionNumber_iOS_7_0 || !revenant_program_linked_on_or_after(7.0, 0))
         return;
     Method method = class_getInstanceMethod([UILabel class], @selector(initWithFrame:));
     Method inherited = class_getInstanceMethod([UIView class], @selector(initWithFrame:));
@@ -35,4 +32,3 @@ static id revenant_label_init_with_frame(UILabel *label, SEL selector, CGRect fr
     method_setImplementation(method, (IMP)revenant_label_init_with_frame);
 }
 
-@end

@@ -4,11 +4,11 @@ local PACKAGES = {
     ["lzfse"] = {"toolchain@lzfse lzfse-1.0"},
     ["zlib"] = {"revenant@zlib v1.3.2"},
     ["lz4"] = {"revenant@lz4 v1.9.2"},
-    ["xz"] = {"toolchain@xz v5.8.4"},
-    ["box2d"] = {"revenant@box2d 2.2.1"},
+    ["xz"] = {"toolchain@xz v5.8.5"},
+    ["box2d"] = {"revenant@box2d 2.2.1-patched"},
     ["micro-ecc"] = {"revenant@micro-ecc"},
     ["boringssl"] = {"revenant@boringssl"},
-    ["monocypher"] = {"revenant@monocypher 4.0.2"},
+    ["monocypher"] = {"revenant@monocypher 4.0.3"},
     ["suitesparse-ordering"] = {"revenant@suitesparse-ordering v7.12.2"},
     ["ggml"] = {"revenant@ggml 0.25.3"},
     ["zxing-cpp"] = {"revenant@zxing-cpp v3.1.1"},
@@ -50,7 +50,7 @@ function backports_subset(rows, selected)
         if not keep[name] then
             local library = byname[name]
             if not library then
-                return {}, "REVENANT_BACKPORTS_LIBRARIES names " .. name .. ", which is no Backports library"
+                return {}, "the selection of Backports libraries names " .. name .. ", which is no Backports library"
             end
             keep[name] = true
             for _, dependency in ipairs(library.libraries) do

@@ -13,6 +13,7 @@ package("glslang")
     add_urls("https://github.com/revenant-ios/glslang/archive/ae8d9d088d59910acd532757b53f9e98c7b28a3e.tar.gz")
     add_versions("1.4.335+0", "b5f34c85f537f5d4d5ed51f3ea8f2fb8e510769264ac03222ac87b2990cb4e59")
 
+    add_deps("cmake", "ninja", {kind = "binary"})
     add_links("glslang", "MachineIndependent", "GenericCodeGen", "OSDependent", "glslang-default-resource-limits")
 
     on_load("iphoneos", function (package)

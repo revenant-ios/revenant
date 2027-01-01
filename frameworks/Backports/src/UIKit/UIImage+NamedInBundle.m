@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import "RevenantAssetLookup.h"
 
 static NSString *const RevenantScaleSuffixes[] = {@"", @"@2x", @"@3x"};
 
@@ -62,7 +63,7 @@ static NSArray<NSNumber *> *revenant_scale_order(CGFloat wanted)
     }
     if (bundle == [NSBundle mainBundle])
         return [UIImage imageNamed:name];
-    return nil;
+    return RevenantAssetUIImageNamed(name, bundle, traitCollection);
 }
 
 @end

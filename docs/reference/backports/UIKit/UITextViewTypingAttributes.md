@@ -81,7 +81,7 @@ The accessors, like every `UITextView` call, are for the main thread; the stored
 ## Releases
 
 The replacement is installed only when `NSFoundationVersionNumber` is below `NSFoundationVersionNumber_iOS_7_0`, the guard
-`UILabel+Background7.m` and `UISwitch+Appearance7.m` use. The fault is established on 6.1.3 only. On iOS 7 `UITextView` is built on TextKit
+`UILabel+Background7.m` uses. The fault is established on 6.1.3 only. On iOS 7 `UITextView` is built on TextKit
 (`frameworks/Backports/src/UIKit/UITextView+TextKit7.m` exists because 6 lacks `isSelectable`), so the web document view path that faults
 is not there. Releases before 6.1.3 are not covered by any test.
 

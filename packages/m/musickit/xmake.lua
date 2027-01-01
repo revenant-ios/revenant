@@ -1,18 +1,16 @@
 package("musickit")
     set_homepage("https://developer.apple.com/documentation/musickit")
-    set_description("MusicKit for a legacy Apple platform: the model types, the catalogue requests and the authorization, as a module named MusicKit a port imports, built against the revenant@swift-runtime and revenant@micro-ecc a port carries")
+    set_description("MusicKit for a legacy Apple platform: the catalogue types, the requests over the Apple Music API, and the players on MPMusicPlayerController, as a module named MusicKit a port imports, built against the revenant@swift-runtime")
     set_license("MIT")
     set_policy("package.strict_compatibility", true)
     add_configs("apple_sdk", {description = "The iPhoneOS SDK the generated project names: the one the consumer installed, so the package is not built against a second SDK.", type = "string"})
 
 
     on_load("iphoneos", function (package)
-        local deployment = import("@addon.toolchain.revenant.apple.architectures", {anonymous = true}).package_deployment(package)
-        raise("musickit is not yet backported to iOS %s: Catalog.swift uses URLComponents, which needs iOS 7, and URLQueryItem, which needs iOS 8; see the open gaps in frameworks/Backports/README.md", deployment)
         package:add("deps", "revenant@swift-runtime", {alias = "swift-runtime"})
-        package:add("deps", "revenant@micro-ecc", {alias = "micro-ecc"})
+        package:add("deps", "revenant@combine", {alias = "combine"})
         package:add("links", "MusicKit")
-        package:add("frameworks", "Foundation", "CoreGraphics")
+        package:add("frameworks", "Foundation", "CoreGraphics", "MediaPlayer")
     end)
 
     on_install("iphoneos", function (package)

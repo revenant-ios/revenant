@@ -12,7 +12,7 @@ static Class revenant_dimension_kind(NSUnit *unit)
     return kind;
 }
 
-REVENANT_ALIAS_STATE(NSMeasurement, NSObject,
+REVENANT_ALIAS_DECLARED_STATE(NSMeasurement, NSObject,
     NSUnit *_unit;
     double _doubleValue;
 )

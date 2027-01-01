@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -15,12 +16,7 @@ static const char RevenantTablePrefetchEnabled15Key;
 - (void)revenant_prefetchRows;
 @end
 
-@interface RevenantTablePrefetchEnabled15Installer : NSObject
-@end
-
-@implementation RevenantTablePrefetchEnabled15Installer
-
-+ (void)load
+REVENANT_SETUP(load, revenant_table_prefetch_enabled15_installer)
 {
     if ([UITableView instancesRespondToSelector:@selector(isPrefetchingEnabled)])
         return;
@@ -38,7 +34,6 @@ static const char RevenantTablePrefetchEnabled15Key;
     }), "crevenant_layoutSubviews_prefetch15");
 }
 
-@end
 
 
 

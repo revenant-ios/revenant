@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#include "../setup.h"
 
 static char RevenantNumberFormatterContextKey;
 static char RevenantNumberFormatterGroupingKey;
@@ -55,12 +56,7 @@ static NSString *revenant_grouped_string(id formatter, SEL command, id number)
     return revenant_grouped(text, [self_ revenant_groupingLocale], [self_ revenant_numberFormatterMinimumGroupingDigits]);
 }
 
-@interface RevenantNumberFormatterContextInstaller : NSObject
-@end
-
-@implementation RevenantNumberFormatterContextInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_install_number_formatter_context)
 {
     Class formatter = [NSNumberFormatter class];
     Method release = class_getInstanceMethod(formatter, NSSelectorFromString(@"stringFromNumber:"));
@@ -72,8 +68,6 @@ static NSString *revenant_grouped_string(id formatter, SEL command, id number)
         return;
     class_replaceMethod(formatter, RevenantReleaseStringFromNumberName, (IMP)revenant_grouped_string, method_getTypeEncoding(release));
 }
-
-@end
 
 @implementation NSNumberFormatter (RevenantContext)
 

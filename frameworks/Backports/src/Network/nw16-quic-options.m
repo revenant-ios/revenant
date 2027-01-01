@@ -12,7 +12,7 @@ static bool revenant_quic_metadata(nw_protocol_metadata_t metadata, RevenantNWPr
     return true;
 }
 
-nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_quic_definition)(void)
+BACKPORT_RETAINED nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_quic_definition)(void)
 {
     static RevenantNWProtocolDefinition *definition;
     static dispatch_once_t once;
@@ -32,7 +32,7 @@ bool BACKPORT_IMPL(nw_protocol_metadata_is_quic)(nw_protocol_metadata_t metadata
     return [value->_definition->_family isEqualToString:@"nw_quic"];
 }
 
-nw_protocol_options_t BACKPORT_IMPL(nw_quic_create_options)(void)
+BACKPORT_RETAINED nw_protocol_options_t BACKPORT_IMPL(nw_quic_create_options)(void)
 {
     RevenantNWProtocolOptions *options = [[RevenantNWProtocolOptions alloc] init];
     options->_definition = (RevenantNWProtocolDefinition *)nw_protocol_copy_quic_definition();
@@ -41,7 +41,7 @@ nw_protocol_options_t BACKPORT_IMPL(nw_quic_create_options)(void)
     return options;
 }
 
-nw_parameters_t BACKPORT_IMPL(nw_parameters_create_quic)(nw_parameters_configure_protocol_block_t configure_quic)
+BACKPORT_RETAINED nw_parameters_t BACKPORT_IMPL(nw_parameters_create_quic)(nw_parameters_configure_protocol_block_t configure_quic)
 {
     RevenantNWProtocolStack *stack = [[RevenantNWProtocolStack alloc] init];
     stack->_application = [NSMutableArray array];
@@ -169,7 +169,7 @@ void BACKPORT_IMPL(nw_quic_add_tls_application_protocol)(nw_protocol_options_t o
     [held addObject:@(application_protocol)];
 }
 
-sec_protocol_options_t BACKPORT_IMPL(nw_quic_copy_sec_protocol_options)(nw_protocol_options_t options)
+BACKPORT_RETAINED sec_protocol_options_t BACKPORT_IMPL(nw_quic_copy_sec_protocol_options)(nw_protocol_options_t options)
 {
     if (!nw_protocol_options_is_quic(options))
         return NULL;
@@ -307,7 +307,7 @@ uint8_t BACKPORT_IMPL(nw_quic_get_stream_type)(nw_protocol_metadata_t stream_met
     return (uint8_t)revenant_nw_integer((__bridge CFDictionaryRef)value->_values, "stream_type", 0);
 }
 
-sec_protocol_metadata_t BACKPORT_IMPL(nw_quic_copy_sec_protocol_metadata)(nw_protocol_metadata_t metadata)
+BACKPORT_RETAINED sec_protocol_metadata_t BACKPORT_IMPL(nw_quic_copy_sec_protocol_metadata)(nw_protocol_metadata_t metadata)
 {
     if (!nw_protocol_metadata_is_quic(metadata))
         return NULL;

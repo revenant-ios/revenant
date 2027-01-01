@@ -4,7 +4,7 @@
 
 #include <string.h>
 
-nw_privacy_context_t BACKPORT_IMPL(nw_privacy_context_create)(const char *description)
+BACKPORT_RETAINED nw_privacy_context_t BACKPORT_IMPL(nw_privacy_context_create)(const char *description)
 {
     if (!description)
         return NULL;
@@ -42,7 +42,7 @@ void BACKPORT_IMPL(nw_parameters_set_privacy_context)(nw_parameters_t parameters
         value->_privacyContext = (RevenantNWPrivacyContext *)privacy_context;
 }
 
-nw_resolver_config_t BACKPORT_IMPL(nw_resolver_config_create_tls)(nw_endpoint_t server_endpoint)
+BACKPORT_RETAINED nw_resolver_config_t BACKPORT_IMPL(nw_resolver_config_create_tls)(nw_endpoint_t server_endpoint)
 {
     if (!server_endpoint)
         return NULL;
@@ -53,7 +53,7 @@ nw_resolver_config_t BACKPORT_IMPL(nw_resolver_config_create_tls)(nw_endpoint_t 
     return config;
 }
 
-nw_resolver_config_t BACKPORT_IMPL(nw_resolver_config_create_https)(nw_endpoint_t url_endpoint)
+BACKPORT_RETAINED nw_resolver_config_t BACKPORT_IMPL(nw_resolver_config_create_https)(nw_endpoint_t url_endpoint)
 {
     if (!url_endpoint)
         return NULL;

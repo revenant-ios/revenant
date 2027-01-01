@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -45,12 +46,7 @@ static void revenant_wrap_chain(id controller)
     }
 }
 
-@interface RevenantAppearingInstaller : NSObject
-@end
-
-@implementation RevenantAppearingInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_appearing_installer)
 {
     Class cls = [UIViewController class];
     Method nib = class_getInstanceMethod(cls, @selector(initWithNibName:bundle:));
@@ -74,7 +70,6 @@ static void revenant_wrap_chain(id controller)
     revenant_wrap_class(cls);
 }
 
-@end
 
 @implementation UIViewController (RevenantAppearingHooks)
 

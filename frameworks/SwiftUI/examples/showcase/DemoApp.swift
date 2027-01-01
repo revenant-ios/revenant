@@ -4,14 +4,8 @@ import UIKit
 func logProbe(_ line: String) { probe(line) }
 
 func probe(_ line: String) {
-    let text = "[probe] \(line)\n"
-    print(text, terminator: "")
-    let path = "/tmp/swiftui-demo.log"
-    if let handle = FileHandle(forWritingAtPath: path) {
-        handle.seekToEndOfFile(); handle.write(text.data(using: .utf8)!); handle.closeFile()
-    } else {
-        FileManager.default.createFile(atPath: path, contents: text.data(using: .utf8), attributes: nil)
-    }
+    print("[probe] \(line)")
+    fflush(stdout)
 }
 
 final class Library: ObservableObject {
@@ -164,11 +158,10 @@ func showLive(_ scenario: SnapshotCase) {
         probe("live: \(scenario.name) no key window")
         return
     }
-    let root = UIViewController()
-    window.rootViewController = root
     let size = UIScreen.main.applicationFrame.size
     let host = _Probe(scenario.view, width: size.width, height: size.height)
-    root.view.addSubview(host.hostView)
+    window.rootViewController = host.hostController
+    host.hostView.frame = UIScreen.main.applicationFrame
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
         if let action = scenario.action {
             action(host)

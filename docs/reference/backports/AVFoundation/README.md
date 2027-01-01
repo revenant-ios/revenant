@@ -47,7 +47,7 @@ with the preview, and how the release's native face detection behaves when only 
 # AVPlayer volume and mute, and AVAssetTrack minFrameDuration on iOS 6
 
 `AVPlayer.volume` and `AVPlayer.isMuted` are iOS 7 members, and so is `AVAssetTrack.minFrameDuration`. An application whose
-minimum is iOS 7 or later calls all three without a `#available` check, so they are implemented, not guarded. The lowering drops the availability of a name that `frameworks/Backports/modules/revenant/apple/lowering/lowered-members.txt`
+minimum is iOS 7 or later calls all three without a `#available` check, so they are implemented, not guarded. The lowering drops the availability of a name that `toolchain:modules/revenant/apple/lowering/lowered-members.txt`
 lists; that file is generated from the `@implementation` blocks of `frameworks/Backports/src`.
 
 ## What the iPhone 4S (iOS 6.1.3) has

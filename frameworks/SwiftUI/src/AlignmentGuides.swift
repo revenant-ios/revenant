@@ -26,7 +26,7 @@ final class AlignmentGuideNode: Node {
     var key = ""
     var compute: (ViewDimensions) -> CGFloat = { _ in 0 }
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let m = view as! ModifiedViewLike

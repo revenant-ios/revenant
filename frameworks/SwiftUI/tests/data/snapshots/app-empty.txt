@@ -3,11 +3,11 @@ _HostRootView (0,0,320,300)
     UINavigationTransitionView (0,0,320,300)
       UIViewControllerWrapperView (0,44,320,256)
         _HostRootView (0,0,320,256)
-          UITableView (0,0,320,256) table sections=[-:1]
+          ListTable (0,0,320,256) table sections=[-:1]
             UITableViewBackgroundView (0,0,320,256)
               UIImageView (0,0,320,256)
               UIView (0,0,320,256)
-            UITableViewCell (0,10,320,46)
+            ListCell (0,10,320,46)
               UIGroupTableViewCellBackground (9,0,302,46)
               UITableViewCellContentView (10,1,300,43)
                 UIView (10,0,280,43)

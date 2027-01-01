@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -6,12 +7,7 @@
 
 static BOOL (*revenant_original_unwind)(id, SEL, SEL, UIViewController *, id);
 
-@interface RevenantUnwindInstaller : NSObject
-@end
-
-@implementation RevenantUnwindInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_unwind_installer)
 {
     Method old = class_getInstanceMethod([UIViewController class], @selector(canPerformUnwindSegueAction:fromViewController:withSender:));
     if (!old)
@@ -22,7 +18,6 @@ static BOOL (*revenant_original_unwind)(id, SEL, SEL, UIViewController *, id);
     }));
 }
 
-@end
 
 @implementation UIViewController (RevenantUnwind13)
 

@@ -30,7 +30,7 @@ final class PreferenceTransformNode: Node {
     var id: ObjectIdentifier?
     var modifier: PreferenceTransformModifier?
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let m = view as! ModifiedViewLike
@@ -77,7 +77,7 @@ final class PreferenceNode: Node {
         child = adopt(reconcile(child, m.modifiedContent, env))
     }
 
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func mountContents() { child?.mount() }
 }
 
@@ -107,7 +107,7 @@ final class PreferenceObserverNode: Node {
         }
     }
 
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func mountContents() { child?.mount() }
 }
 
@@ -155,7 +155,7 @@ struct PreferenceOverlayModifier: NodeModifier {
 final class PreferenceOverlayNode: Node {
     var child: Node?
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     var lastValue: Any?
 
     override func update(_ view: any View, _ env: EnvironmentValues) {

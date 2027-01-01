@@ -32,7 +32,7 @@ and built for armv7. Each package carries its upstream license file under
 | libxml2 | 2.15.4 | MIT | `packages/l/libxml2` |
 | libxslt | 1.1.45 | MIT | `packages/l/libxslt` |
 | woff2 | commit of 2026.06.29, as the recipe names | MIT | `packages/w/woff2` |
-| brotli | 1.2.0 | MIT | `packages/b/brotli` |
+| brotli | 1.2.1 | MIT | `packages/b/brotli` |
 | wasm3 | 0.9.1-beta.1 | MIT | `packages/w/wasm3` |
 
 ## Tools that build it
@@ -42,8 +42,8 @@ phone.
 
 | Component | Version | License | Fetched by |
 | --- | --- | --- | --- |
-| ld64, from cctools-port | 956.6 | Apple Public Source License 2.0, `licenses/ld64/APPLE_LICENSE` in the package | `packages/l/ld64` |
-| apple-libtapi, which ld64 loads to read the SDK's `.tbd` stubs | as pinned in the recipe | Apache-2.0 with the LLVM exception (`licenses/libtapi/LICENSE.txt` in the package), plus the University of Illinois/NCSA licenses its tapi and LLVM parts carry | `packages/l/ld64` |
+| ld64, from cctools-port | 956.6.2 | Apple Public Source License 2.0, `licenses/ld64/APPLE_LICENSE` in the package | `toolchain:packages/l/ld64` |
+| apple-libtapi, which ld64 loads to read the SDK's `.tbd` stubs | as pinned in the recipe | Apache-2.0 with the LLVM exception (`licenses/libtapi/LICENSE.txt` in the package), plus the University of Illinois/NCSA licenses its tapi and LLVM parts carry | `toolchain:packages/l/ld64` |
 
 The `ld64` package holds the linker, `libtapi.dylib` and those license files,
 and nothing else. cctools-port builds a whole toolchain beside the linker - its
@@ -54,7 +54,7 @@ it is packaged.
 
 | File | What it is | License |
 | --- | --- | --- |
-| `cacert` (package, `packages/c/cacert`) | the CA certificate bundle the TLS backend verifies against: the curl extract of Mozilla's trust store, `cacert-2026-08-13.pem`, downloaded from curl.se and checked by its sha256 | Mozilla's `certdata.txt`, which the extract is made from, is MPL-2.0; the extract carries no license header of its own |
+| `cacert` (package, `packages/c/cacert`) | the CA certificate bundle the TLS backend verifies against: the curl extract of Mozilla's trust store, `cacert-2026-12-03.pem`, downloaded from curl.se and checked by its sha256 | Mozilla's `certdata.txt`, which the extract is made from, is MPL-2.0; the extract carries no license header of its own |
 
 The bundle is a pinned package, not a copy in the repository: a new bundle is a new version of `packages/c/cacert` with its sha256, reviewed in the same commit.
 

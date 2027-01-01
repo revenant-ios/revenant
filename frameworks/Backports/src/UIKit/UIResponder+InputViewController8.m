@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -25,12 +26,7 @@ static void revenant_wrap_input(Class cls, SEL getter, BOOL accessory)
     }));
 }
 
-@interface RevenantInputViewController8 : NSObject
-@end
-
-@implementation RevenantInputViewController8
-
-+ (void)load
+REVENANT_SETUP(load, revenant_input_view_controller8)
 {
     if ([UIResponder instancesRespondToSelector:@selector(inputViewController)])
         return;
@@ -40,7 +36,6 @@ static void revenant_wrap_input(Class cls, SEL getter, BOOL accessory)
     }
 }
 
-@end
 
 @implementation UIResponder (RevenantInputViewController8)
 

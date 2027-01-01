@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 
 @interface RevenantSelectionWatcher : NSObject
@@ -36,11 +37,6 @@ static void revenant_check(void)
         [delegate textFieldDidChangeSelection:field];
 }
 
-+ (void)load
-{
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(began:) name:UITextFieldTextDidBeginEditingNotification object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(ended:) name:UITextFieldTextDidEndEditingNotification object:nil];
-}
 
 + (void)began:(NSNotification *)notification
 {
@@ -68,3 +64,10 @@ static void revenant_check(void)
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_selection_change13)
+{
+    [[NSNotificationCenter defaultCenter] addObserver:[RevenantSelectionWatcher class] selector:@selector(began:) name:UITextFieldTextDidBeginEditingNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:[RevenantSelectionWatcher class] selector:@selector(ended:) name:UITextFieldTextDidEndEditingNotification object:nil];
+}
+

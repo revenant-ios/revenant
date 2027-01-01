@@ -16,7 +16,7 @@ struct OpenURLModifier: NodeModifier {
 final class OpenURLNode: Node {
     var child: Node?
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let m = view as! ModifiedViewLike
@@ -30,6 +30,22 @@ final class OpenURLNode: Node {
     override func mountContents() { child?.mount() }
 }
 
+enum StatusBar {
+    static func hide(_ hidden: Bool) {
+        let application = UIApplication.shared
+        guard application.isStatusBarHidden != hidden else { return }
+        application.setStatusBarHidden(hidden, with: .fade)
+        DispatchQueue.main.async(execute: fitRoot)
+    }
+
+    static func fitRoot() {
+        guard let window = UIApplication.shared.delegate?.window ?? nil, let root = window.rootViewController,
+              root.view.superview === window else { return }
+        let area = window.screen.applicationFrame
+        if root.view.frame != area { root.view.frame = area }
+    }
+}
+
 struct StatusBarModifier: NodeModifier {
     let hidden: Bool
     func makeModifierNode(_ content: any View, _ env: EnvironmentValues) -> Node { StatusBarNode() }
@@ -38,18 +54,16 @@ struct StatusBarModifier: NodeModifier {
 final class StatusBarNode: Node {
     var child: Node?
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let m = view as! ModifiedViewLike
         let hidden = (m.modifierValue as! StatusBarModifier).hidden
-        if UIApplication.shared.isStatusBarHidden != hidden {
-            UIApplication.shared.setStatusBarHidden(hidden, with: .fade)
-        }
+        StatusBar.hide(hidden)
         child = adopt(reconcile(child, m.modifiedContent, env))
     }
     override func dispose() {
-        if UIApplication.shared.isStatusBarHidden { UIApplication.shared.setStatusBarHidden(false, with: .fade) }
+        StatusBar.hide(false)
         super.dispose()
     }
     override func mountContents() { child?.mount() }

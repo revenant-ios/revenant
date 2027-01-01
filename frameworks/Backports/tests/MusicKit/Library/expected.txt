@@ -1,0 +1,8 @@
+title contains delta: Delta Force
+artist equal Yan: alpha
+album member of Gamma Beta: Beta | Delta Force
+any text gamma: Beta | Gamma Ray
+sorted by title: alpha | Beta | Delta Force | Gamma Ray
+sorted by plays descending: alpha | Beta | Gamma Ray | Delta Force
+sorted by duration, offset 1, limit 2: Beta | Gamma Ray
+contains a related item: unsupportedRequest

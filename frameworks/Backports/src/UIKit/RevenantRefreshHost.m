@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantRefreshHost.h"
 #import <objc/runtime.h>
 
@@ -198,12 +199,6 @@ static void revenant_exchange(Class cls, SEL original, SEL replacement)
 
 @implementation UIRefreshControl (RevenantOutsideTable)
 
-+ (void)load
-{
-    revenant_exchange(self, @selector(beginRefreshing), @selector(revenant_beginRefreshing));
-    revenant_exchange(self, @selector(endRefreshing), @selector(revenant_endRefreshing));
-    revenant_exchange(self, @selector(isRefreshing), @selector(revenant_isRefreshing));
-}
 
 - (RevenantRefreshHost *)revenant_host
 {
@@ -235,3 +230,11 @@ static void revenant_exchange(Class cls, SEL original, SEL replacement)
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_refresh_host)
+{
+    revenant_exchange([UIRefreshControl class], @selector(beginRefreshing), @selector(revenant_beginRefreshing));
+    revenant_exchange([UIRefreshControl class], @selector(endRefreshing), @selector(revenant_endRefreshing));
+    revenant_exchange([UIRefreshControl class], @selector(isRefreshing), @selector(revenant_isRefreshing));
+}
+

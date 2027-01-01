@@ -38,12 +38,12 @@
 }
 @end
 
-sec_identity_t BACKPORT_IMPL(sec_identity_create)(SecIdentityRef identity)
+BACKPORT_RETAINED sec_identity_t BACKPORT_IMPL(sec_identity_create)(SecIdentityRef identity)
 {
     return (sec_identity_t)[[RevenantSecIdentity alloc] initWithIdentity:identity];
 }
 
-sec_identity_t BACKPORT_IMPL(sec_identity_create_with_certificates)(SecIdentityRef identity, CFArrayRef certificates)
+BACKPORT_RETAINED sec_identity_t BACKPORT_IMPL(sec_identity_create_with_certificates)(SecIdentityRef identity, CFArrayRef certificates)
 {
     RevenantSecIdentity *wrapper = [[RevenantSecIdentity alloc] initWithIdentity:identity];
     [wrapper revenantSetCertificates:certificates];

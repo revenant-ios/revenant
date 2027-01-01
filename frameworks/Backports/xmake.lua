@@ -2,7 +2,7 @@ add_moduledirs(path.join(os.scriptdir(), "modules"))
 local component = get_config("component") or ""
 local SELECTED = backports_selection and backports_selection() or os.getenv("REVENANT_BACKPORTS_LIBRARIES")
 SELECTED = SELECTED ~= "" and SELECTED or nil
-local BORROWS_LIBRARIES = {SwiftUI = true, Combine = true}
+local BORROWS_LIBRARIES = {SwiftUI = true, SwiftUIDemo = true, Combine = true}
 local selected_by_name = BORROWS_LIBRARIES[component] and SELECTED ~= nil
 if component ~= "" and component ~= "Backports" and component ~= "Swift" and not selected_by_name then
     return
@@ -23,6 +23,7 @@ local STD_UNEXPORTED_WRITTEN = false
 
 includes("tools/library_list.lua")
 includes("tools/subset.lua")
+includes("tools/library_target.lua")
 local LIBRARIES, UNKNOWN_LIBRARY = backports_subset(backports_libraries(), SELECTED)
 if UNKNOWN_LIBRARY then
     backports_refuse(UNKNOWN_LIBRARY)
@@ -45,8 +46,6 @@ end
 if is_plat("iphoneos") then
     local skeleton_generated = false
 
-    local FLAGS = {"-Os", "-g0", "-Wall", "-Wno-unguarded-availability-new", "-Wno-unguarded-availability"}
-    local OBJC_FLAGS = table.join(FLAGS, {"-fobjc-arc", "-Werror=objc-missing-property-synthesis", "-fmacro-prefix-map=" .. ROOT .. "/="})
     local function open_gap(name, cause)
         before_build(function (target)
             local toolchain = target:toolchain("apple-ios")
@@ -143,28 +142,12 @@ if is_plat("iphoneos") then
 
     for _, library in ipairs(LIBRARIES) do
         target(library.name)
-            set_kind("shared")
+            backports_library_target(library, {suffix = "Backports", package = "org.revenant.backports"})
             set_values("revenant.library", "shared")
-            add_rules("revenant::apple-ios")
             if library.gap then
                 open_gap(table.unpack(library.gap))
             end
-            set_optimize("smallest")
-            set_symbols("none")
-            add_cflags(table.join(FLAGS, {"-fvisibility=hidden", "-fmacro-prefix-map=" .. ROOT .. "/="}))
-            add_mflags(OBJC_FLAGS)
-            add_mxxflags(table.join(OBJC_FLAGS, {"-fno-rtti", "-fvisibility-inlines-hidden"}))
-            if library.folder == "Vision" then
-                add_cxxflags("-std=c++20", "-fvisibility-inlines-hidden")
-            end
-            if library.name == "MLComputeBackports" then
-                add_files(path.join(SRC, "MLCompute", "ggml", "ggml-libcxx.cpp"))
-                add_cxxflags("-std=c++17", "-fno-exceptions", "-fno-rtti", "-fvisibility=hidden", "-fvisibility-inlines-hidden")
-            end
             on_load(function (target)
-                target:add("shflags", "-install_name", import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. "/lib" .. library.name .. ".dylib",
-                           "-Wl,-no_encryption", "-Wl,-rename_section,__DATA,__objc_catlist,__DATA,__port_catlist", {force = true})
-                target:add("defines", "REVENANT_WEBKIT_ENGINE_ROOT=\"" .. import("revenant.apple.device_layout", {anonymous = true}).lib("webkit-engine") .. "\"")
                 target:add("shflags", table.unpack(import("revenant.apple.backports_versions", {anonymous = true}).flags()))
                 target:add("shflags", "-Wl,-unexported_symbols_list," .. STD_UNEXPORTED, {force = true})
                 local reexports = import("reexports", {rootdir = TOOLS, anonymous = true}).of(library)
@@ -178,111 +161,12 @@ if is_plat("iphoneos") then
                 end
             end)
             after_build(function (target)
-                import("revenant.apple.backports_versions", {anonymous = true}).check(target:targetfile())
+                import("library_checks", {rootdir = TOOLS, anonymous = true}).backports(library, target:targetfile())
             end)
-            add_syslinks("objc")
-            if library.folder ~= "Vision" and (#os.files(path.join(SRC, library.folder, "*.mm")) > 0 or #os.files(path.join(SRC, library.folder, "*.cpp")) > 0) then
-                add_syslinks("c++")
-            end
-            add_files(table.join(os.files(path.join(SRC, library.folder, "*.m")), os.files(path.join(SRC, library.folder, "*.mm")),
-                                 os.files(path.join(SRC, library.folder, "*.cpp")), os.files(path.join(SRC, library.folder, "*.c")), {path.join(SRC, "attach.c")}))
-            if library.name == "SecurityBackports" then
-                add_files(os.files(path.join(SRC, "Security", "SecureTransport", "*.m")))
-            end
-            if library.name == "VisionKitBackports" then
-                add_files(path.join(SRC, "Vision", "VNRectangleDetector.c"))
-                add_includedirs(path.join(SRC, "Vision"))
-            end
-            if library.name == "TLSBackports" or library.name == "UIKitBackports" or library.name == "CloudKitBackports" then
-                after_build(function (target)
-                    local exported = os.iorunv("nm", {"-gU", target:targetfile()})
-                    for _, module in ipairs({"cloudkit_stub", "network_stub", "uti_stub"}) do
-                        for _, stub in ipairs(import(module, {rootdir = path.join(os.scriptdir(), "src", "Swift"), anonymous = true}).stub()) do
-                            if stub.library == library.name then
-                                for _, symbol in ipairs(stub.symbols) do
-                                    if not exported:find(" " .. symbol .. "\n", 1, true) then
-                                        raise("%s does not export %s, so the link stub generated from %s would not resolve it", target:targetfile(), symbol, module)
-                                    end
-                                end
-                                for _, class in ipairs(stub.objcClasses) do
-                                    if not exported:find(" _OBJC_CLASS_$_" .. class .. "\n", 1, true) then
-                                        raise("%s does not export the class %s, so the link stub generated from %s would not resolve it", target:targetfile(), class, module)
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end)
-            end
-            if library.name == "TLSBackports" then
-                after_build(function (target)
-                    local file = target:targetfile()
-                    for line in os.iorunv("nm", {"-gU", file}):gmatch("[^\n]+") do
-                        local name = line:match("(%S+)$") or ""
-                        if name:find("^__Z") or name:find("^___?cxa_") then
-                            raise("%s exports %s: the C++ runtime is linked into it hidden, so no runtime name may be exported", file, name)
-                        end
-                    end
-                    for line in os.iorunv("nm", {"-u", file}):gmatch("[^\n]+") do
-                        local name = line:match("(%S+)$") or ""
-                        if name:find("^__Z") or name:find("^___?cxa_") then
-                            raise("%s still imports %s from the C++ runtime; the hidden link should have resolved it", file, name)
-                        end
-                    end
-                    if os.iorunv("otool", {"-L", file}):find("libc++", 1, true) then
-                        raise("%s still depends on libc++, a second copy of the runtime beside the host's", file)
-                    end
-                end)
-            end
-            after_build(function (target)
-                for line in os.iorunv("nm", {"-gU", target:targetfile()}):gmatch("[^\n]+") do
-                    local name = line:match("(%S+)$") or ""
-                    if name:find("St3__1", 1, true) then
-                        raise("%s exports %s, a std::__1 symbol a Backports dylib must keep hidden", target:targetfile(), name)
-                    end
-                end
-            end)
-            if library.name == "PhotosBackports" then
-                after_build(function (target)
-                    local load = os.iorunv("otool", {"-l", target:targetfile()})
-                    if not load:find("LC_LOAD_WEAK_DYLIB%s+cmdsize %d+%s+name [^%s]*PhotosUI%.framework/PhotosUI") then
-                        raise("%s must weak-link PhotosUI, which an iOS 6 device does not have, so a strong link would stop the app from launching", target:targetfile())
-                    end
-                end)
-            end
-            if library.name == "SystemBackports" or library.name == "FoundationBackports" or library.name == "UIKitBackports" then
-                add_deps("RevenantRelease")
-            end
-            for _, name in ipairs(library.libraries) do
-                if name:endswith("Backports") then
-                    add_deps(name)
-                else
-                    add_syslinks(name)
-                end
-            end
-            for _, framework in ipairs(library.frameworks) do
-                add_shflags("-Wl,-weak_framework," .. framework, {force = true})
-            end
-            for _, name in ipairs(library.archives) do
-                if backports_is_target(name) then
-                    add_deps(name)
-                elseif library.name == "TLSBackports" and name == "boringssl" then
-                    add_packages(name, {links = {"ssl", "crypto"}})
-                else
-                    add_packages(name)
-                end
-            end
-            for _, name in ipairs(library.system) do
-                add_syslinks(name)
-            end
             on_config(function (target)
                 if not STD_UNEXPORTED_WRITTEN then
                     io.writefile(STD_UNEXPORTED, "*St3__1*\n")
                     STD_UNEXPORTED_WRITTEN = true
-                end
-                if library.name == "SystemBackports" then
-                    local compat = target:pkg("apple-compat"):installdir()
-                    target:add("includedirs", path.join(compat, "include"), path.join(compat, "share", "apple-compat", "process-wide"))
                 end
                 if not skeleton_generated then
                     local started = os.mclock()
@@ -309,28 +193,11 @@ if is_plat("iphoneos") then
                     end
                 end
             end)
-            if library.name == "TLSBackports" then
-                before_build(function (target)
-                    local boringssl = target:pkg("boringssl")
-                    if not boringssl then
-                        local names = {}
-                        for _, pkg in pairs(target:pkgs() or {}) do
-                            table.insert(names, tostring(pkg:name()))
-                        end
-                        raise("TLSBackports has no boringssl package attached (pkgs: %s, requires: %s)", table.concat(names, ","),
-                              table.concat(table.wrap(target:get("packages")), ","))
-                    end
-                    target:add("cflags", "-I" .. boringssl:installdir() .. "/include")
-                    local listed = path.join(boringssl:installdir(), "share", "revenant", "runtime-archives")
-                    if not os.isfile(listed) then
-                        raise("%s is missing: the BoringSSL package did not record the C++ runtime archives it needs", listed)
-                    end
-                    for archive in io.readfile(listed):gmatch("[^\n]+") do
-                        target:add("shflags", "-Wl,-load_hidden," .. archive, {force = true})
-                    end
-                end)
-            end
     end
+end
+
+if is_plat("iphoneos") and not SELECTED and component == "" then
+    includes("gateway.lua")
 end
 
 if not is_plat("iphoneos") and is_arch("arm64", "x86_64") then
@@ -340,7 +207,7 @@ if not is_plat("iphoneos") and is_arch("arm64", "x86_64") then
     add_requires("revenant@tessdata", {alias = "tessdata", configs = {languages = "all"}})
 end
 
-local HOST_LIBRARIES = {"boringssl", "lzfse", "lz4", "xz"}
+local HOST_LIBRARIES = {"boringssl", "lzfse", "lz4", "xz", "box2d"}
 
 if not is_plat("iphoneos") then
     add_requires("toolchain@iphoneos-sdk 26.2", {alias = "iphoneos-sdk", system = false})
@@ -349,18 +216,28 @@ if not is_plat("iphoneos") then
     end
 end
 
-local function backports_tests(name, scripts)
+local function backports_tests(name, scripts, deps)
     target(name)
         set_kind("phony")
         set_default(false)
         if not is_plat("iphoneos") then
             add_packages("iphoneos-sdk", table.unpack(HOST_LIBRARIES))
         end
+        for _, dep in ipairs(deps or {}) do
+            add_deps(dep, {inherit = false})
+        end
         for suite in pairs(scripts) do
             add_tests(suite)
         end
         on_test(function (target, opt)
             local envs = {}
+            for _, dep in ipairs(target:orderdeps()) do
+                if dep:name() == "air2es" then
+                    envs.REVENANT_AIR2ES = path.absolute(dep:targetfile())
+                elseif dep:name() == "FoundationBackports" then
+                    envs.REVENANT_BACKPORT_LIBRARIES = path.absolute(dep:targetdir())
+                end
+            end
             local sdk = target:pkg("iphoneos-sdk")
             if sdk then
                 envs.REVENANT_GEN_SDK = os.dirs(path.join(import("revenant.apple.sdk", {anonymous = true}).developer(sdk:installdir()), "Platforms", "iPhoneOS.platform", "Developer", "SDKs", "iPhoneOS*.sdk"))[1]
@@ -388,6 +265,74 @@ if path.absolute(os.projectdir()) == ROOT and (get_config("component") or "") ==
 end
 
 if is_plat("iphoneos") and not SELECTED then
+    local PROBE = path.join(os.scriptdir(), "tests", "device_probe")
+    local PROBE_UIKIT = path.join(os.scriptdir(), "tests", "UIKit")
+    local PROBE_FIXTURES = {path.join(os.scriptdir(), "tests", "UIKit", "asset_catalog", "Fixture.xcassets"),
+                            path.join(os.scriptdir(), "tests", "UIKit", "asset_image", "Fixture.xcassets")}
+
+    target("AssetCatalogProbe")
+        set_kind("binary")
+        set_default(false)
+        add_rules("revenant::apple-ios")
+        add_files(path.join(PROBE, "asset_catalog_probe_main.m"), path.join(SRC, "UIKit", "RevenantAssetCatalog.m"),
+                  path.join(SRC, "UIKit", "RevenantAssetImage.m"), path.join(SRC, "UIKit", "RevenantAssetStream.m"),
+                  path.join(SRC, "UIKit", "RevenantAssetDeepmap.m"), path.join(SRC, "UIKit", "RevenantAssetColor.m"),
+                  path.join(SRC, "UIKit", "RevenantAssetLookup.m"), path.join(SRC, "UIKit", "UIImage+RevenantAssetCatalog.m"),
+                  path.join(SRC, "UIKit", "UIColor+NamedAndDisplayP311.m"), path.join(SRC, "UIKit", "RevenantColorSpace.c"),
+                  path.join(SRC, "Compression", "CompressionBuffer.c"))
+        add_includedirs(PROBE, PROBE_UIKIT, path.join(SRC, "UIKit"), path.join(SRC, "Compression"))
+        add_mflags("-fobjc-arc", "-Wno-deprecated-declarations")
+        add_defines("REVENANT_GATEWAY")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "ImageIO")
+        add_packages("lzfse", "lz4", "xz", "zlib")
+        on_config(function (target)
+            target:add("includedirs", target:autogendir())
+        end)
+        before_build(function (target)
+            local developer = os.getenv("DEVELOPER_DIR")
+            if not developer then
+                raise("AssetCatalogProbe builds its catalogues with actool: set DEVELOPER_DIR to an Xcode developer folder")
+            end
+            local stage = path.join(target:autogendir(), "probe-stage")
+            os.tryrm(stage)
+            os.mkdir(path.join(stage, "src"))
+            os.cp(PROBE_FIXTURES[1], path.join(stage, "src", "Catalog.xcassets"))
+            os.cp(PROBE_FIXTURES[2], path.join(stage, "src", "Images.xcassets"))
+            local envs = {DEVELOPER_DIR = developer}
+            local function compile(out, minimum, folders)
+                os.mkdir(out)
+                local args = table.join(folders, {"--compile", out, "--platform", "iphoneos", "--minimum-deployment-target", minimum,
+                                                   "--target-device", "iphone", "--output-partial-info-plist", path.join(out, "partial.plist")})
+                os.vrunv(path.join(developer, "usr", "bin", "actool"), args, {envs = envs})
+                return path.join(out, "Assets.car")
+            end
+            local car7 = compile(path.join(stage, "car7"), "7.0", {path.join(stage, "src", "Catalog.xcassets"), path.join(stage, "src", "Images.xcassets")})
+            local car9 = compile(path.join(stage, "car9"), "9.0", {path.join(stage, "src", "Images.xcassets")})
+            os.cp(car7, path.join(stage, "Assets.car"))
+            os.cp(path.join(stage, "car7", "*.jpg"), stage)
+            os.cp(car9, path.join(stage, "Assets9.car"))
+            local generator = path.join(stage, "asset_catalog_expected")
+            os.vrunv("xcrun", {"--sdk", "macosx", "clang", "-fobjc-arc", "-Wno-deprecated-declarations",
+                     "-I" .. PROBE, "-I" .. PROBE_UIKIT, path.join(PROBE, "asset_catalog_expected_main.m"),
+                     "-framework", "Foundation", "-framework", "CoreGraphics", "-o", generator}, {envs = envs})
+            local header = path.join(target:autogendir(), "asset_catalog_expected.h")
+            os.vrunv(generator, {stage, header})
+        end)
+        after_build(function (target)
+            local bundle = path.join(target:targetdir(), "AssetCatalogProbe-bundle")
+            os.tryrm(bundle)
+            os.mkdir(bundle)
+            os.cp(target:targetfile(), path.join(bundle, "AssetCatalogProbe"))
+            os.cp(path.join(PROBE, "Info.plist"), path.join(bundle, "Info.plist"))
+            local stage = path.join(target:autogendir(), "probe-stage")
+            os.cp(path.join(stage, "Assets.car"), path.join(bundle, "Assets.car"))
+            os.cp(path.join(stage, "Assets9.car"), path.join(bundle, "Assets9.car"))
+            os.cp(path.join(stage, "*.jpg"), bundle)
+        end)
+    target_end()
+end
+
+if is_plat("iphoneos") and not SELECTED then
     target("MarkdownDumpProbe")
         set_kind("binary")
         set_default(false)
@@ -412,44 +357,131 @@ if is_plat("iphoneos") and not SELECTED then
         add_syslinks("objc")
     target_end()
 
+    target("SpriteKitActionsBenchmark")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/actions_benchmark.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/SpriteKit/actions-benchmark-Info.plist")
+    target_end()
+
+    target("SpriteKitPhysicsBenchmark")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/physics_benchmark.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/SpriteKit/physics-benchmark-Info.plist")
+    target_end()
+
+    target("SpriteKitConstraintsDisplayLink")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/constraints_displaylink.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/SpriteKit/constraints-displaylink-Info.plist")
+    target_end()
+
     backports_tests("backports_uikit", {uikit = "uikit_test.lua"})
     backports_tests("backports_avfoundation", {avfoundation = "avfoundation_test.lua"})
-    backports_tests("backports_aliases", {alias_adoption = "alias_adoption_test.lua", alias_metaclass = "alias_metaclass_arm64_test.lua"})
+    backports_tests("backports_aliases", {alias_metaclass = "alias_metaclass_arm64_test.lua"})
+    local built = {}
+    for _, library in ipairs(LIBRARIES) do
+        table.insert(built, library.name)
+    end
+    backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua"}, built)
 else
-    backports_tests("backports", {alias_protocols = "alias_protocols_test.lua", forwarders = "forwarders_test.lua", libsystem = "libsystem_test.lua",
-                                  libsystem_at = "libsystem_at_test.lua", libsystem_dispatch = "libsystem_dispatch_test.lua",
-                                  libsystem_unfair = "libsystem_unfair_test.lua", foundation_base64 = "foundation_base64_test.lua",
-                                  uti = "uti_test.lua", naturallanguage = "nl_test.lua",
-                                  naturallanguageoverlay = "natural_language_overlay_test.lua", usernotifications = "user_notifications_test.lua",
-                                  network = "network_test.lua", networkpath = "network_path_test.lua", networktls = "network_tls_test.lua",
-                                  networktlslistener = "network_tls_listener_test.lua", securetransport = "security_ssl_test.lua",
-                                  storekit = "storekit_test.lua", attachment = "attachment_bounds_test.lua", lowering = "lowering_test.lua",
-                                  lowered_import = "lowered_import_test.lua", sincospi_header = "sincospi_header_test.lua",
-                                  os_unfair_lock_header = "os_unfair_lock_header_test.lua", photos_picker_citations = "photos_picker_citations_test.lua",
-                                  ast_names = "ast_names_test.lua", compression = "compression_roundtrip_test.lua",
-                                  markdownparser = "markdown_parser_oracle_test.lua", constants = "constants_test.lua", iosurface = "iosurface_test.lua",
-                                  baseline_offset = "baseline_offset_oracle_test.lua", sec_access_control = "security_access_control_test.lua",
-                                  sec_shared_web = "security_shared_web_test.lua", webkitvalues = "webkit_values_test.lua",
-                                  webkitmessage = "webkit_script_message_test.lua", webkitwindow = "webkit_window_test.lua",
-                                  webkitdownload = "webkit_download_test.lua", clock = "clock_uptime_test.lua",
-                                  translationbehaviour = "translation_behaviour_test.lua", coretelephony = "coretelephony_test.lua",
-                                  typing_oracle = "uitextview_typing_oracle_test.lua",
-                                  library_selection = "library_selection_test.lua", nested_project = "nested_project_test.lua",
-                                  facts_folder = "facts_folder_test.lua"})
-end
-
--- These read Apple's firmware (the iOS 6.0 inventory, the iOS 6.1.3 dyld cache) or the Backports built for iphoneos.
-if get_config("tests") == "device" and not is_plat("iphoneos") then
-    backports_tests("backports_firmware", {devicereads = "device_reads_test.lua"})
+    backports_tests("backports", {
+        alias_protocols = "alias_protocols_test.lua",
+        assetimage = "asset_image_backport_test.lua",
+        ast_names = "ast_names_test.lua",
+        attachment = "attachment_bounds_test.lua",
+        audiotoolbox_listeners = "audiotoolbox_listeners_test.lua",
+        audiotoolbox_listeners_interval = "audiotoolbox_listeners_interval_test.lua",
+        audiotoolbox_listeners_race = "audiotoolbox_listeners_race_test.lua",
+        audiotoolbox_event_listeners = "audiotoolbox_event_listeners_test.lua",
+        baseline_offset = "baseline_offset_oracle_test.lua",
+        clock = "clock_uptime_test.lua",
+        compression = "compression_roundtrip_test.lua",
+        constant_values = "constant_values_test.lua",
+        constants = "constants_test.lua",
+        coretelephony = "coretelephony_test.lua",
+        cryptotokenkit_tlv_atr = "cryptotokenkit_tlv_atr_test.lua",
+        data_classes = "data_classes_test.lua",
+        facts_folder = "facts_folder_test.lua",
+        forwarders = "forwarders_test.lua",
+        foundation_base64 = "foundation_base64_test.lua",
+        foundation_url_resource_values = "foundation_url_resource_values_test.lua",
+        imagecapture_constants = "imagecapture_constants_test.lua",
+        imageio_destination = "imageio_destination_test.lua",
+        imageio_metadata = "imageio_metadata_test.lua",
+        imageio_source = "imageio_source_test.lua",
+        iosurface = "iosurface_test.lua",
+        library_selection = "library_selection_test.lua",
+        libsystem = "libsystem_test.lua",
+        libsystem_at = "libsystem_at_test.lua",
+        libsystem_dispatch = "libsystem_dispatch_test.lua",
+        libsystem_unfair = "libsystem_unfair_test.lua",
+        lowered_import = "lowered_import_test.lua",
+        lowering = "lowering_test.lua",
+        markdownparser = "markdown_parser_oracle_test.lua",
+        mediaaccessibility_captions = "mediaaccessibility_captions_test.lua",
+        mediatoolbox_names = "mediatoolbox_names_test.lua",
+        missing_report = "missing_report_test.lua",
+        multipeer_peer = "multipeerconnectivity_peer_test.lua",
+        naturallanguage = "nl_test.lua",
+        naturallanguageoverlay = "natural_language_overlay_test.lua",
+        nested_project = "nested_project_test.lua",
+        network = "network_test.lua",
+        networkconnection = "network_connection_test.lua",
+        networkextension_ondemand = "networkextension_ondemand_test.lua",
+        networkextension_vpn = "networkextension_vpn_test.lua",
+        networkpath = "network_path_test.lua",
+        networktls = "network_tls_test.lua",
+        networktlslistener = "network_tls_listener_test.lua",
+        os_unfair_lock_header = "os_unfair_lock_header_test.lua",
+        owned_results = "owned_results_test.lua",
+        photos_adjustment = "photos_adjustment_test.lua",
+        photos_content_editing_output = "photos_content_editing_output_test.lua",
+        photos_picker_citations = "photos_picker_citations_test.lua",
+        quartzcore_constants = "quartzcore_constants_test.lua",
+        realityfoundation = "realityfoundation_oracle_test.lua",
+        sec_access_control = "security_access_control_test.lua",
+        sec_shared_web = "security_shared_web_test.lua",
+        secure_collections = "secure_collections_test.lua",
+        securetransport = "security_ssl_test.lua",
+        sincospi_header = "sincospi_header_test.lua",
+        spritekit_actions = "spritekit_actions_test.lua",
+        spritekit_actions_more = "spritekit_actions_more_test.lua",
+        spritekit_actions_variants = "spritekit_actions_variants_test.lua",
+        spritekit_constraints = "spritekit_constraints_test.lua",
+        spritekit_physics = "spritekit_physics_test.lua",
+        spritekit_values = "spritekit_values_test.lua",
+        storekit = "storekit_test.lua",
+        translationbehaviour = "translation_behaviour_test.lua",
+        typing_oracle = "uitextview_typing_oracle_test.lua",
+        usernotifications = "user_notifications_test.lua",
+        uti = "uti_test.lua",
+        video_subscriber_account = "video_subscriber_account_test.lua",
+        webkitdownload = "webkit_download_test.lua",
+        webkitmessage = "webkit_script_message_test.lua",
+        webkitvalues = "webkit_values_test.lua",
+        webkitwindow = "webkit_window_test.lua"
+    })
 end
 
 -- air2es needs toolchain@llvm with its libraries, so its check is declared where `--air2es=y` builds it.
 if not is_plat("iphoneos") and has_config("air2es") then
-    backports_tests("backports_air2es", {air2es = "air2es_test.lua"})
+    backports_tests("backports_air2es", {air2es = "air2es_test.lua"}, {"air2es"})
 end
 
 if path.absolute(os.projectdir()) == ROOT then
-    emulate_cases("backports", path.join(os.scriptdir(), "tests", "emulate"), {"baseline", "tlsprobe", "networktls"})
+    emulate_cases("backports", path.join(os.scriptdir(), "tests", "emulate"), {"baseline", "tlsprobe", "networktls", "swiftmodules", "swiftdata"})
 end
 
 option("backports_libs", {type = "string", default = "", showmenu = true,
@@ -457,12 +489,42 @@ option("backports_libs", {type = "string", default = "", showmenu = true,
 
 local RUNTIME = path.absolute(path.join(os.scriptdir(), "tests", "runtime"))
 local RUNTIME_LIBS = get_config("backports_libs")
-local RUNTIME_DIRECT = {"FoundationBackports", "UIKitBackports", "IOSurfaceBackports", "AVFoundationBackports", "AVFAudioBackports", "OpenGLESBackports", "SceneKitBackports", "PhotosBackports", "CloudKitBackports", "CoreTextBackports", "SecurityBackports", "CoreMediaBackports", "VideoToolboxBackports"}
+local RUNTIME_DIRECT = {
+    "AVFAudioBackports",
+    "AudioToolboxBackports",
+    "MediaAccessibilityBackports",
+    "MediaToolboxBackports",
+    "IntentsBackports",
+    "AVFoundationBackports",
+    "CloudKitBackports",
+    "ContactsBackports",
+    "ContactsUIBackports",
+    "CoreAudioKitBackports",
+    "CoreDataBackports",
+    "CoreMLBackports",
+    "CoreMediaBackports",
+    "CoreTextBackports",
+    "CryptoTokenKitBackports",
+    "FoundationBackports",
+    "HealthKitBackports",
+    "IOSurfaceBackports",
+    "ImageCaptureCoreBackports",
+    "OpenGLESBackports",
+    "PhotosBackports",
+    "SceneKitBackports",
+    "SecurityBackports",
+    "SocialBackports",
+    "UIKitBackports",
+    "VideoSubscriberAccountBackports",
+    "VideoToolboxBackports",
+    "WatchConnectivityBackports"
+}
 local RUNTIME_LINKS = table.join(RUNTIME_DIRECT, {"CoreFoundationBackports", "CoreGraphicsBackports", "GraphicsBackports"})
 
 if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
     add_requires("revenant@emulator-guest", {alias = "emulator-guest"})
     add_requires("toolchain@emulator", {alias = "emulator"})
+    add_requires("revenant@swiftshader", {alias = "swiftshader"})
 
     target("backports_runtime_app")
         set_kind("binary")
@@ -471,7 +533,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         on_load(function (target)
             target:add("defines", 'REVENANT_BACKPORTS_LIB="' .. import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. '"')
         end)
-        add_files(path.join(RUNTIME, "app", "main.m"), path.join(RUNTIME, "cases", "*.m"))
+        add_files(path.join(RUNTIME, "app", "*.m"), path.join(RUNTIME, "cases", "*.m"))
         add_includedirs(path.join(RUNTIME, "app"))
         add_deps("RevenantInterposeProbe")
         add_mflags("-fobjc-arc")
@@ -481,8 +543,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox")
-        add_syslinks("objc")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData")
+        add_syslinks("objc", "sqlite3")
     target_end()
 
     target("RevenantWeakProbe")
@@ -551,8 +613,11 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         set_default(false)
         set_group("device")
         add_deps("backports_runtime_app", "RevenantWeakProbe", "RevenantMissingProbe", "RevenantSystemProbe", "RevenantStaleUserProbe")
-        add_packages("emulator-guest", "emulator")
+        add_packages("emulator-guest", "emulator", "swiftshader")
         add_tests("foundation_url_components")
+        add_tests("foundation_url_resource_values")
+        add_tests("foundation_url_local_keys")
+        add_tests("accessibility_custom_actions")
         add_tests("foundation_file_handle")
         add_tests("loader_class_backport")
         add_tests("flat_class_launch")
@@ -571,10 +636,12 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("cf_mutable_cast")
         add_tests("gesture_failure")
         add_tests("popover_controller_background_color")
+        add_tests("uitextfield_alignment")
         add_tests("uitextview_typing_attributes")
         add_tests("coretext_fallback_cascade")
         add_tests("coregraphics_image_type")
         add_tests("metal_buffer_texture")
+        add_tests("metal_narrow_textures")
         add_tests("backport_impl_video_toolbox")
         add_tests("backport_impl_video_toolbox_h264")
         add_tests("coretext_baseline_offset")
@@ -592,8 +659,26 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("caspring_animation_coding")
         add_tests("protocol_uimutabletraits")
         add_tests("trait_style_default")
+        add_tests("imageio_metadata")
+        add_tests("video_subscriber_account")
+        add_tests("watch_connectivity")
+        add_tests("imagecapture_constants")
+        add_tests("cryptotokenkit_tlv_atr")
+        add_tests("audiotoolbox_listeners")
+        add_tests("audiotoolbox_event_listeners")
+        add_tests("mediaaccessibility_captions")
+        add_tests("mediatoolbox_names")
+        add_tests("addressbook_composite")
+        add_tests("intents_value_classes")
         add_tests("protocol_ck_key_value_setting")
         add_tests("cloudkit_record_value")
+        add_tests("secure_collections")
+        add_tests("coredata_model_cache")
+        add_tests("contacts_ui")
+        add_tests("social_compose")
+        add_tests("photos_live_photo_view")
+        add_tests("healthkit_activity_ring")
+        add_tests("coreaudiokit_screens")
         on_test(function (target, opt)
             local case = path.filename(opt.name)
             local failures = import("driver", {rootdir = RUNTIME, anonymous = true}).failures(case, target)
@@ -806,7 +891,7 @@ if not is_plat("iphoneos") then
                nil, {"Foundation", "Network", "Security"}, {packages = {"boringssl"}})
     host_tests("QuartzCore", QUARTZCORE_TESTS, "UIKit", {"Foundation", "QuartzCore", "CoreGraphics", "Metal"},
                {syslinks = {"sqlite3"}, defines = {"REVENANT_HOST_BUILD"}})
-    host_tests("QuartzCore", {iosurface_contents = {"CALayer+IOSurfaceContents.m"}}, "Metal", {"Foundation", "QuartzCore", "CoreGraphics", "IOSurface"})
+    host_tests("QuartzCore", {iosurface_contents = {"CALayer+IOSurfaceContents.m"}}, "UIKit", {"Foundation", "QuartzCore", "CoreGraphics", "IOSurface"})
     host_tests("CoreMedia", {timebase = {"CMTimebase6.c"}}, nil, {"CoreMedia", "Foundation"})
     host_tests("CoreMedia", {hevc_format = {"CMVideoFormatDescriptionHEVC.m"}}, nil, {"CoreMedia", "CoreVideo", "Foundation"}, {extension = "c"})
     host_tests("CoreHaptics", {corehaptics = {"CHHapticConstants.m", "CHHapticDeviceCapability.m", "CHHapticEngine.m", "CHHapticEvent.m",
@@ -829,10 +914,13 @@ if not is_plat("iphoneos") then
     host_tests("LinkPresentation", {metadata = {"RevenantLinkPresentation.m", "RevenantLinkFetch.m", "LPLinkMetadata.m", "LPMetadataProvider.m"}}, nil, {"Foundation", "LinkPresentation"}, {defines = {"REVENANT_HOST_BUILD"}})
     host_tests("DeviceCheck", {device = {"DCDevice.m", "DCAppAttestService.m"}}, nil, {"Foundation", "DeviceCheck"}, {defines = {"REVENANT_HOST_BUILD"}})
     host_tests("WebKit", {webkit = {"WKSnapshotConfiguration.m", "WKURLSchemes.m", "WKSecurityOrigin.m"}}, nil, {"Foundation", "WebKit", "CoreGraphics"}, {defines = {"REVENANT_HOST_BUILD"}})
+    host_tests("ContactsUI", {picker_logic = {"RevenantContactPickerLogic.m"}}, nil, {"Foundation", "Contacts"})
     host_tests("Photos", {image_source = {"RevenantPhotosImageSource.c"}, image_cache = {"RevenantPhotosImageCache.m"}, photo_moves = {"RevenantPhotoMoves.c"}, live_photo_request_options = {"PHLivePhotoRequestOptions.m"}})
     host_tests("PDFKit", {layout = {"RevenantPDFLayout.m"}}, nil, {"Foundation", "CoreGraphics"})
     host_tests("PDFKit", {writer = {"RevenantPDFObjects.m", "RevenantPDFImage.m", "RevenantPDFCopy.m"}}, nil, {"Foundation", "CoreGraphics", "ImageIO", "CoreText", "PDFKit", "AppKit"}, {syslinks = {"z"}})
     host_tests("VisionKit", {scan = {"RevenantDocumentScan.m", "RevenantDocumentLive.c", "RevenantDocumentWarp.c", "../Vision/VNRectangleDetector.c"}}, nil, {"Foundation", "CoreGraphics", "ImageIO"})
-    host_tests("UIKit", {tightening = {"RevenantTightening.m"}, corner_path = {"RevenantCornerPath.c"}, label_background = {"RevenantLabelBackground.m"}, popover_arrow = {"RevenantPopoverArrow.c"}, switch_geometry = {"RevenantSwitchGeometry.c"}}, nil, {"Foundation", "CoreGraphics"})
-    host_tests("AuthenticationServices", {authorization = {"ASAuthorizationController.m", "ASAuthorizationPlatformPublicKeyCredentialProvider.m", "ASAuthorizationPlatformPublicKeyCredentialRequests.m", "ASAuthorizationRequest.m", "ASConstants13_0.m", "RevenantASAppleIDButtonMetrics.m"}}, nil, {"Foundation", "AuthenticationServices", "AppKit"}, {defines = {"REVENANT_HOST_BUILD"}})
+    host_tests("UIKit", {tightening = {"RevenantTightening.m"}, corner_path = {"RevenantCornerPath.c"}, label_background = {"RevenantLabelBackground.m"}, popover_arrow = {"RevenantPopoverArrow.c"}}, nil, {"Foundation", "CoreGraphics"})
+    host_tests("UIKit", {asset_catalog = {"RevenantAssetCatalog.m"}}, nil, {"Foundation"}, {arguments = function (target, tests) return {path.join(target:autogendir(), "asset_catalog"), path.join(tests, "asset_catalog")} end})
+    host_tests("UIKit", {asset_color = {"RevenantAssetColor.m", "RevenantAssetCatalog.m", "RevenantColorSpace.c"}}, nil, {"Foundation", "CoreGraphics"}, {arguments = function (target, tests) return {path.join(target:autogendir(), "asset_color"), path.join(tests, "asset_catalog")} end})
+    host_tests("AuthenticationServices", {authorization = {"ASAuthorizationController.m", "ASAuthorizationPlatformPublicKeyCredentialProvider.m", "ASAuthorizationPlatformPublicKeyCredentialRequests.m", "ASAuthorizationRequest.m", "ASAuthorizationSecurityKeyPublicKeyCredentialProvider.m", "ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest.m", "ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest.m", "ASConstants13_0.m", "RevenantASBridge.m", "RevenantASAppleIDButtonMetrics.m"}}, nil, {"Foundation", "AuthenticationServices", "AppKit"}, {defines = {"REVENANT_HOST_BUILD"}})
 end

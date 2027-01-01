@@ -1,0 +1,1 @@
+{"id": "v1", "type": "music-videos", "attributes": {"name": "Vid", "artistName": "A"}, "relationships": {"songs": {"data": [{"id": "1", "type": "songs", "attributes": {"name": "S1"}}]}, "albums": {"data": []}}, "views": {"more-in-genre": {"data": [{"id": "2", "type": "music-videos", "attributes": {"name": "V2"}}]}}}

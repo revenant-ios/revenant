@@ -67,7 +67,7 @@ umbrella header; there is no `<N>.c`.
   removes a top-level `const`, including one hidden behind a typedef: a const definition would sit in `__TEXT,__const`,
   and the load constructor would write into read-only memory.
   - A global that the iOS 6.1.3 release exports from an SDK framework that the SDK lists in an image gets no storage.
-    `frameworks/Backports/modules/revenant/apple/lowering/device-globals.txt` lists each one with its image (written by `generate.lua device-globals` from that
+    `toolchain:modules/revenant/apple/lowering/device-globals.txt` lists each one with its image (written by `generate.lua device-globals` from that
     release's dyld cache). The skeleton links that image (`-Wl,-weak_framework,NAME` or `-Wl,-weak_library,PATH`, plus
     `-Wl,-U,_X` where the SDK's stub does not list `X`), so in-library references bind to the system's `X` at dyld bind
     time, before any `+load` or constructor.
@@ -76,7 +76,7 @@ umbrella header; there is no `<N>.c`.
     `+load` must not read a copied global.
   - A global exported only from a private framework that the SDK has no stub for (`ASErrorDomain`, the ImageCapture and
     ColorSync constants, `kJSClassDefinitionEmpty`) stays a copy. A global the device exports from an SDK framework that
-    the SDK lists in no image (`frameworks/Backports/modules/revenant/apple/lowering/device-unlisted.txt`) keeps its storage and its export.
+    the SDK lists in no image (`toolchain:modules/revenant/apple/lowering/device-unlisted.txt`) keeps its storage and its export.
   - When the system has no `X`, an Objective-C global keeps a missing-value object that aborts on use, and a scalar stays
     zero. A global array has no size the copy can use, so it is not copied; `status` counts it as `not copied`.
   - Source that names a global through `BACKPORT_IMPL(X)` uses the library's own fallback, `__revenant_fb_X`, not the
@@ -125,7 +125,9 @@ proxy inherits too.
 - `xmake l -P . frameworks/Backports/tools/generate.lua`: the facts (cached per SDK content and the digest of the facts
   files) and the skeleton of every framework. The configure of the component runs it once; its last line counts the
   members that exist on iOS and are not stubbed (`unavailable on iOS`), the globals not copied and the C functions not
-  stubbed.
+  stubbed. It also generates the data classes of the Intents framework (`data_classes.lua`, see
+  [the Intents reference](../../docs/reference/backports/Intents/README.md#generated-data-classes)) and writes the classes it
+  refused (`data-classes-refused.txt`) and the constants with no recorded value (`constants-without-value.txt`) beside the skeleton.
 - `grep 'timing:'` on the log of a configure, a build or a package install: one `timing: <phase>: <seconds> s` line per
   phase.
 - `xmake l -P . frameworks/Backports/tools/exports.lua [libdir] [report]`: after a build, reads the objects in
@@ -134,12 +136,39 @@ proxy inherits too.
   duplicated and not public lines) and `status.txt` (`implemented X of Y, reachable Z of W` per framework) beside
   `report`. It fails when a public symbol or method is missing, or when two libraries export the same class, function,
   global or method.
+- `xmake l -P . frameworks/Backports/tools/generate.lua constant-values`, on macOS: reads the value of every string constant of
+  the SDK's global variables from the host's frameworks (`constant_reader.c` opens each framework with `dlopen` and reads the
+  `CFString` behind each symbol) and writes `tools/constant-values.txt`: `symbol<TAB>value as hex UTF-8`, with `# sdk` and
+  `# macos` origin lines. The build reads only this file, never the host. It stops when the file was recorded for another SDK,
+  so a new SDK needs this command once more. A symbol the host does not export, or one that is not a string, has no row.
+- `xmake l -P . frameworks/Backports/tools/missing.lua [libdir] [file]`: the missing-API report. It reads the pinned SDK's facts
+  and `.tbd` files, the built `lib*Gateway.dylib` and `lib*Backports.dylib` files of `libdir` (default
+  `build/iphoneos/armv7/release`), and the iOS 6.1.3 image (its class inventory and its shared cache exports). It counts the
+  public classes, C functions and global variables that iOS 6 and the libraries lack, per framework (`to iOS 10` is those introduced
+  in iOS 10 or earlier, or with no release in the declaration), and per the iOS version that introduced them. It writes `missing.txt`
+  (the summary, then one `kind, framework, introduced, name` row per name) beside `file`. It does not fail: the count is read, not
+  checked.
 - `xmake f -P . -p iphoneos -a armv7 --component=Backports` then `xmake build -P . FoundationBackports`: one shared
   library per library, `lib<Name>.dylib` with its install name under `/private/var/revenant/lib/org.revenant.backports`. Each
   compiles `frameworks/Backports/src/<Framework>`, `frameworks/Backports/src/attach.c` and the skeleton of its framework. The build's deployment target is the only
   minimum, with no bands. The component option configures only this component and what it needs; the build reads the
   iOS 26.2 SDK.
 - `REVENANT_GEN_SDK=<iPhoneOS SDK folder>` overrides the SDK the toolchain resolves.
+
+## Constant values
+
+A string constant that the iOS 6 image lacks is generated with the value of `tools/constant-values.txt` when the file has one:
+`static void *const revenant_value_X = (__bridge void *)@"…";`, handed to the loader as the fallback of `X`. The loader copies
+the system's value when the system has the name, so the recorded value is used only where iOS 6 lacks it. Each emitted
+declaration is checked at compile time to be pointer-sized. The recorded value is macOS's: the iOS SDK has no binary to read it
+from. The cross-check against the installed iOS 7.0.1 armv7s dyld cache found 68 of the 72 used values that iOS 7 or earlier
+introduced verbatim in that cache; the rest are not found there verbatim, which is not a mismatch, since the lookup needs a NUL
+on each side and the linker merges string tails. Values of later names cannot be checked on this machine.
+
+A constant with no value is not given one. It keeps the stand-in of the loader (an object that stops with `not implemented`
+on a message other than `NSObject`'s, carrying the constant's name, for an object type; nil for the rest), and it is listed in
+`build/generated/backports/skeleton/constants-without-value.txt` (`name`, `framework`, declared type). The count is printed by
+the generator.
 
 ## Public symbols
 
@@ -225,31 +254,31 @@ it fails to compile against the backport rather than running with a fake:
   has shown. `frameworks/Backports/tests/uikit_test.lua` checks the members, and
   `frameworks/Backports/tests/user_notifications_test.lua` compares the value classes with the host framework and checks
   the trigger-to-date conversion.
-- `PresentationIntent` (the swift-runtime Foundation overlay, `toolchain:src/swift-runtime/overlay/Foundation/PresentationIntent.swift`):
+- `PresentationIntent` (the swift-runtime Foundation overlay, `frameworks/SwiftRuntime/src/swift-runtime/overlay/Foundation/PresentationIntent.swift`):
   the iOS 15 Swift view of `NSPresentationIntent`: the kinds, the components, equality, hashing and Codable. `as? PresentationIntent`
   reads the Backports object, and a value bridges back to it. The SDK declares only `intentKind` and `parentIntent` on the
   class, so the other properties are read by key; the Backports class implements them. Decoding rejects an empty
   `components` array, so untrusted JSON cannot reach the bridge; a value built with no components traps when it is
-  bridged. `toolchain:tests/swift-runtime/presentation_intent_test.lua` compares every chain of depth three with the host's Foundation. The file
+  bridged. `frameworks/SwiftRuntime/tests/swift-runtime/presentation_intent_test.lua` compares every chain of depth three with the host's Foundation. The file
   typechecks at an iOS 7 target against the lowered headers.
-- `Locale.Language` (the swift-runtime Foundation overlay, `toolchain:src/swift-runtime/overlay/Foundation/LocaleLanguage.swift`):
+- `Locale.Language` (the swift-runtime Foundation overlay, `frameworks/SwiftRuntime/src/swift-runtime/overlay/Foundation/LocaleLanguage.swift`):
   the iOS 16 Swift view of a locale's language: `Locale.Language` and its `Components`, `Locale.LanguageCode`,
   `Locale.Script`, `Locale.Region` and `Locale.MeasurementSystem`, and `Locale.language`, `region` and
   `measurementSystem`. A script that the identifier leaves out is inferred with ICU's `uloc_addLikelySubtags`, which the
   overlay opens from `/usr/lib/libicucore.dylib` with `dlopen`. Missing: `parent`, `hasCommonParent(with:)` and
   `systemLanguages`, and the rest of the iOS 16 `Locale` surface (`Collation`, `Currency`, `NumberingSystem` and the other
-  members), which are not declared, so a use of them fails to compile. `toolchain:tests/swift-runtime/locale_language_test.lua` compares the
-  output with the host for the identifiers in `toolchain:tests/swift-runtime/Foundation/locale_language/main.swift`, leaving out the `x-private`
+  members), which are not declared, so a use of them fails to compile. `frameworks/SwiftRuntime/tests/swift-runtime/locale_language_test.lua` compares the
+  output with the host for the identifiers in `frameworks/SwiftRuntime/tests/swift-runtime/Foundation/locale_language/main.swift`, leaving out the `x-private`
   identifier, where the host and the overlay differ. The `uloc_addLikelySubtags` symbol is not yet checked on a device.
 - `Date.formatted(date:time:)` and `Date.FormatStyle` (the swift-runtime Foundation overlay, `DateFormatStyle.swift`): the
   iOS 15 date and time styles, the `FormatStyle` protocol, `FormatStyleCapitalizationContext`, `formatted()` and
   `FormatStyle.dateTime`. The pattern is the best one for the style's skeleton in the locale and its calendar, asked from
   ICU's `udatpg_*`, which the overlay opens from `/usr/lib/libicucore.dylib`; `DateFormatter.dateFormat(fromTemplate:)` is
-  the fallback. `toolchain:tests/swift-runtime/date_format_style_test.lua` compares the output with the host's. Not declared: the field-by-field
+  the fallback. `frameworks/SwiftRuntime/tests/swift-runtime/date_format_style_test.lua` compares the output with the host's. Not declared: the field-by-field
   builders (`year()`, `month()` and the others) and `Date.VerbatimFormatStyle`.
 - `AttributedString` markdown (the Foundation overlay, `AttributedStringMarkdown.swift`, over
   `frameworks/Backports/src/Foundation/NSAttributedStringMarkdown15.m`): `AttributedString(markdown:options:)`, `AttributedString.MarkdownParsingOptions`
-  and `NSAttributedString(markdown:options:baseURL:)`. `toolchain:tests/swift-runtime/attributed_string_markdown_test.lua` compares the Swift side
+  and `NSAttributedString(markdown:options:baseURL:)`. `frameworks/SwiftRuntime/tests/swift-runtime/attributed_string_markdown_test.lua` compares the Swift side
   with the host's; on the host that Swift side calls the host's own parser, so it does not test
   `NSAttributedStringMarkdown15.m`. The parser is `frameworks/Backports/src/Foundation/RevenantMarkdownParser.m`, a port of the cmark-gfm 0.29
   block and inline parser (tables, strikethrough, extended autolinks, the `^[...]` attribute group, and the HTML entity
@@ -355,6 +384,12 @@ runs the standalone ones; the rest are modules other tools import.
   filter, mipmap, coordinate and compare mode, via `metal_toolchain.lua`.
 - `metal_toolchain.lua`: the folder of the `metal` and `metallib` binaries, from the toolchain's `metal-toolchain` package.
 - `device_members.lua`: writes `device-members.txt`, the ObjC members the device's own iOS 6 image declares.
+- `data_classes.lua`: reads the AST of a framework's umbrella header and generates the implementation of each class that only
+  holds values (the rules are in the Intents reference). It returns the source and the refusals; `generate.lua` runs it for
+  `DATA_CLASS_FRAMEWORKS`.
+- `constant_values.lua` and `constant_reader.c`: the recorded values of the string constants (see Constant values). The reader is
+  compiled on the host by `generate.lua constant-values` and reads each symbol with `dlopen`, `dlsym` and `CFStringGetCString`.
+- `missing.lua`: the missing-API report (see Commands).
 - `lowered_members.lua`: writes `lowered-members.txt` (the backports' own lowered members) and `consulted-selectors.txt`
   (every selector `frameworks/Backports/src/` references with `@selector(...)`).
 - `shadowed_classes.lua`: writes `shadowed-classes.txt`, the classes `lowered-members.txt` and `device-members.txt` both declare.
@@ -401,25 +436,10 @@ error.
 ## Lowering gaps
 
 These demand-map references are SDK declarations whose availability lowering belongs to
-`frameworks/Backports/modules/revenant/apple/lowered.lua`:
+`toolchain:modules/revenant/apple/lowered.lua`:
 
 - `Accelerate.kvImage420Yp8_Cb8_Cr8` and `Accelerate.kvImageARGB8888` are enum values used by a consumer's
   `OngoingCallContext.swift`.
 - `Foundation.PresentationIntent` is the Swift overlay type used by a consumer's `BrowserMarkdown.swift`; the Objective-C
   `NSPresentationIntent` implementation is `frameworks/Backports/src/Foundation/NSPresentationIntent15.m`.
 
-The Swift overlays below are built as targets of this component, and each builds only for an iOS its backport reaches.
-Below that release the build refuses, and the wrapper package refuses on load, with "not yet backported". None of these is
-a supported minimum: each closes when its backport makes it build at iOS 6.
-
-- `swiftRealityFoundation` and `swiftRealityKit` below iOS 8: they load SceneKit, and the SceneKit members they import
-  (`SCNHitTestResult`, `-[SCNView hitTest:options:]`, `+[SCNNode nodeWithGeometry:]`) are not backported yet. RealityKit's
-  UIKit part is open too. [RealityFoundation below iOS 8](../../docs/reference/backports/RealityFoundation/SceneKit.md)
-  says what brings them back.
-- `MusicKit` (wrapper `revenant@musickit`): `frameworks/Backports/src/MusicKit/Catalog.swift` uses `URLQueryItem` with `queryItems`, which needs
-  iOS 8. Its `URLComponents` use is exported by the backport's alias. Its build refuses with
-  "not yet backported" before it compiles.
-- `SwiftData` (wrapper `revenant@swift-data`): `frameworks/Backports/src/SwiftData/DefaultStore.swift` imports `FoundationEssentials`, which the
-  iOS 6 SDK does not provide. Its build refuses with "not yet backported" before it compiles.
-
-None of these is built or required by the swift job, and their wrappers refuse on load with the same message.

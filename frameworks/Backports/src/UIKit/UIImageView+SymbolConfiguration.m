@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantSymbols.h"
 #import <objc/runtime.h>
 
@@ -19,16 +20,6 @@ static UIImage *revenant_preferred_image(UIImageView *view, UIImage *image)
 
 @implementation UIImageView (RevenantSymbolConfiguration)
 
-+ (void)load
-{
-    if (objc_getClass("UIImageSymbolConfiguration") != [UIImageSymbolConfiguration class])
-        return;
-    Method method = class_getInstanceMethod(self, @selector(setImage:));
-    IMP original = method_getImplementation(method);
-    method_setImplementation(method, imp_implementationWithBlock(^(UIImageView *view, UIImage *image) {
-        ((void (*)(id, SEL, id))original)(view, @selector(setImage:), revenant_preferred_image(view, image));
-    }));
-}
 
 - (UIImageSymbolConfiguration *)preferredSymbolConfiguration
 {
@@ -47,3 +38,15 @@ static UIImage *revenant_preferred_image(UIImageView *view, UIImage *image)
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_symbol_configuration)
+{
+    if (objc_getClass("UIImageSymbolConfiguration") != [UIImageSymbolConfiguration class])
+        return;
+    Method method = class_getInstanceMethod([UIImageView class], @selector(setImage:));
+    IMP original = method_getImplementation(method);
+    method_setImplementation(method, imp_implementationWithBlock(^(UIImageView *view, UIImage *image) {
+        ((void (*)(id, SEL, id))original)(view, @selector(setImage:), revenant_preferred_image(view, image));
+    }));
+}
+

@@ -25,13 +25,13 @@ nw_report_resolution_source_t BACKPORT_IMPL(nw_resolution_report_get_source)(nw_
     return value ? value->_source : nw_report_resolution_source_query;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_resolution_report_copy_successful_endpoint)(nw_resolution_report_t resolution_report)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_resolution_report_copy_successful_endpoint)(nw_resolution_report_t resolution_report)
 {
     RevenantNWResolutionReport *value = (RevenantNWResolutionReport *)resolution_report;
     return value ? value->_successful : NULL;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_resolution_report_copy_preferred_endpoint)(nw_resolution_report_t resolution_report)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_resolution_report_copy_preferred_endpoint)(nw_resolution_report_t resolution_report)
 {
     RevenantNWResolutionReport *value = (RevenantNWResolutionReport *)resolution_report;
     return value ? value->_preferred : NULL;

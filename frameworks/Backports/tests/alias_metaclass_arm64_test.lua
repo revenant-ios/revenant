@@ -1,3 +1,6 @@
+import("core.project.config")
+import("core.project.project")
+local sdks = import("revenant.apple.sdk", {anonymous = true})
 local layout = import("revenant.apple.device_layout", {anonymous = true})
 -- The arm64 slice of an alias class, and of a class that subclasses it, must link with the pinned ld64.
 -- REVENANT_ALIAS_LINKAGE sets _OBJC_CLASS_$_X and _OBJC_METACLASS_$_X to the Revenant classes. A subclass names
@@ -18,29 +21,14 @@ local SOURCES = {"src/Foundation/NSUnit.m", "src/Foundation/NSDimension.m", "src
                  "src/libSystem/RevenantDispatchClasses.m"}
 local SUBCLASS_NEEDS = {"_OBJC_METACLASS_$_NSDimension", "_OBJC_METACLASS_$_NSUnit"}
 
-local function first(pattern)
-    local values = os.files(pattern)
-    return values[1] or raise("no file matches %s", pattern)
-end
-
-local function current_ld64(packages)
-    for _, folder in ipairs(os.dirs(path.join(packages, "l", "ld64", "*", "*"))) do
-        local manifest = path.join(folder, "manifest.txt")
-        if os.isfile(manifest) and os.isfile(path.join(folder, "bin", "ld")) and not io.readfile(manifest):find("recipe = \"", 1, true) then
-            return path.join(folder, "bin", "ld")
-        end
-    end
-    raise("no ld64 install of the current recipe: configure, so xmake installs it")
-end
-
 function main()
-    local cache = os.getenv("REVENANT_CACHE") or raise("REVENANT_CACHE is unset")
-    local packages = path.join(cache, "xmake-global", ".xmake", "packages")
-    local ld64 = current_ld64(packages)
-    local clang = first(path.join(packages, "l", "llvm", "21.1.6", "**", "bin", "clang"))
-    local sdk = os.dirs(path.join(packages, "i", "iphoneos-sdk", "26.2", "**", "Developer.app", "Contents", "Developer",
-                                  "Platforms", "iPhoneOS.platform", "Developer", "SDKs", "iPhoneOS*.sdk"))[1]
-                or raise("the iphoneos-sdk 26.2 package has no iPhoneOS SDK")
+    config.load()
+    local function installed(name)
+        return assert(project.required_package(name), "the project requires no package " .. name):installdir()
+    end
+    local ld64 = path.join(installed("ld64"), "bin", "ld")
+    local clang = path.join(installed("llvm"), "bin", "clang")
+    local sdk = sdks.folder(installed("iphoneos-sdk"), sdks.apple_sdk_release())
     local folder = scratch_folder()
 
     local objects, defined = {}, {}

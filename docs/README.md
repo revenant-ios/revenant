@@ -27,8 +27,9 @@ The documents of revenant, by kind ([Diátaxis](https://diataxis.fr)): tutorials
 | Document | About |
 | --- | --- |
 | [SwiftRuntime](reference/swift-runtime/README.md) | the Swift runtime's overlays for iOS 6 (the `swift-runtime` package) and their suites |
-| [EmulatorGuest](reference/emulator-guest/README.md) | the guest programs `revenant-runner`, `revenant-sblaunch` and `revenant-shot` (the `emulator-guest` package) |
+| [EmulatorGuest](reference/emulator-guest/README.md) | the guest programs `revenant-runner`, `revenant-sblaunch`, `revenant-shot` and `revenant-installer` (the `emulator-guest` package) |
 | [AppleCompat](reference/apple-compat/README.md) | the `apple-compat` shims: what a current library calls and iOS 6 lacks, and their suites |
+| [Gateway](reference/gateway/README.md) | the package that gives installed applications what their iOS lacks (`revenant-retarget`), `revenant-reexport` for a device's shared cache, and their checks |
 | [SwiftEmbedded](reference/swift-embedded/README.md) | Embedded Swift's `Swift` module and Unicode tables (the `swift-embedded` package) |
 
 ## Toolchain
@@ -127,6 +128,16 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [Demand: the API an app needs](guides/backports/demand.md) | how the demand tool lists what an app references from the SDK, against iOS 6.1.3 and the Backports |
 | [Out-of-tree apps: the Backports an app links](guides/backports/out-of-tree.md) | how an app built outside the checkout takes the Backports from its package |
 | [Write and install the Backports package](guides/backports/package.md) | the commands that write `org.revenant.backports` and the Swift runtime, and install them on the phone |
+| [ImageIO image metadata on iOS 6](reference/backports/ImageIO/README.md) | the `CGImageMetadata` API that iOS 6 lacks: paths, the XMP packet, the EXIF/TIFF/GPS/IPTC bridge, the macOS differences, and what is not built |
+| [WatchConnectivity on iOS 6](reference/backports/WatchConnectivity/README.md) | the session answers on a device without a watch, the error code they carry, and the choices the headers do not settle |
+| [VideoSubscriberAccount on iOS 6](reference/backports/VideoSubscriberAccount/README.md) | the value classes (request, provider response, metadata, application provider, manager result) against macOS, and the service-backed classes that are not built |
+| [ImageCaptureCore constants on iOS 6](reference/backports/ImageCaptureCore/README.md) | the 32 constants that iOS 6 lacks, their macOS values, the host and emulator checks, and the classes that are not built |
+| [MediaAccessibility on iOS 6](reference/backports/MediaAccessibility/README.md) | the 16 caption appearance functions and the audible call, with the defaults the iOS simulator's framework gives, persistence under the backport's own domain, and the differences from Apple |
+| [AudioToolbox parameter listeners on iOS 6](reference/backports/AudioToolbox/README.md) | the AUListener functions, with the sender, object and dispatch rules measured on macOS and checked line for line; the event listener, value conversion and codec functions that are not built |
+| [AddressBook composite names and alternate birthday on iOS 6](reference/backports/AddressBook/README.md) | the composite name format and delimiter rule and the alternate birthday constants, measured on the iOS simulator, which is the only oracle |
+| [QuartzCore constant on iOS 6](reference/backports/QuartzCore/README.md) | `kCARendererColorSpace` with the value the constant table records from macOS, checked against the QuartzCore framework |
+| [MediaToolbox names on iOS 6](reference/backports/MediaToolbox/README.md) | `MTCopyLocalizedNameForMediaType` and `MTCopyLocalizedNameForMediaSubType`, read from the iOS 6 framework's own `MediaAndSubtypes` table, and checked against macOS |
+| [CryptoTokenKit on iOS 6](reference/backports/CryptoTokenKit/README.md) | the TLV records and the ATR parser against macOS (261 lines agree on the host and on the emulator), and the reader and token classes that are not built |
 | [libSystem compatibility calls](reference/backports/libSystem/README.md) | the missing `clock_getres` and `*at` file operations, host comparisons, iOS 6 timestamp precision and path snapshot limitation |
 | [libSystem: memset_s](reference/backports/libSystem/memset_s.md) | the C11 `memset_s` that iOS 6 lacks, its Darwin answers, who gets it and what it costs |
 | [libSystem: os_unfair_lock_lock and os_unfair_lock_unlock](reference/backports/libSystem/os_unfair_lock.md) | the iOS 10 lock on iOS 6: the wait queue behind it, the owner checks, the priority inversion on a jailbroken iOS 6 device, and the per-image queue |
@@ -145,6 +156,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [StoreKit on iOS 6: manage subscriptions](reference/backports/StoreKit/README.md) | the overlay over the SDK's module, why the call opens the Settings pane, and what is not checked |
 | [Security on iOS 6](reference/backports/Security/README.md) | the access-control rules, Secure Enclave and shared-credential answers checked on macOS, and what the iOS 6 keychain did |
 | [UIKit feedback generators on iOS 6](reference/backports/UIKit/FeedbackGenerators.md) | the impact, notification and selection generators as vibration patterns through AudioServices, by motor presence, and what is not checked |
+| [UIKit: flow layout invalidation context](reference/backports/UIKit/FlowLayoutInvalidation.md) | the two iOS 7 flow-layout invalidation flags, their YES defaults, and why the iOS 6 flow layout does not act on them |
 | [CoreHaptics on iOS 6](reference/backports/CoreHaptics/README.md) | the continuous-haptic surface, its vibration-motor mapping, and what a jailbroken iOS 6 device does not show |
 | [UserNotifications: attachments on iOS 6](reference/backports/UserNotifications/Attachments.md) | what `UNNotificationAttachment` validates and keeps, and what iOS 6 does not show |
 | [UserNotifications: delegate on iOS 6](reference/backports/UserNotifications/Delegate.md) | which delegate calls a local notification makes, what each presentation option does on iOS 6, and the default delegate that lowers the protocol |
@@ -162,8 +174,12 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [AppIntentsMacros](reference/backports/AppIntentsMacros/README.md) | the macro plugins of AppIntents and TipKit; the package that would ship them, `revenant@appintents-macros`, does not exist yet |
 | [AuthenticationServices: errors](reference/backports/AuthenticationServices/Errors.md) | the error structs |
 | [AuthenticationServices: ASCredentialUpdater](reference/backports/AuthenticationServices/CredentialUpdater.md) | the reporting methods on iOS 6, the error they throw, and the dylib a consumer takes |
+| [AuthenticationServices: answers](reference/backports/AuthenticationServices/Answers.md) | what each passkey, security key, account creation and web browser API answers on iOS 6, and why |
 | [CloudKit: CKError](reference/backports/CloudKit/CKError.md) | `CKError` |
 | [CloudKit: CKRecord](reference/backports/CloudKit/CKRecord.md) | the records of CloudKit in Swift: `CKRecord`, its identifiers, references, values and iteration |
+| [ContactsUI: the picker and the card](reference/backports/ContactsUI/README.md) | the contact picker and the contact card over iOS 6's own screens, and the differences from iOS 9 |
+| [ContactsUI: the Swift module](reference/backports/ContactsUI/SwiftModule.md) | `ContactAccessButton` and the access picker under the permission model of iOS 6 |
+| [Core Data on iOS 6](reference/backports/CoreData/README.md) | the model kept inside a store, so that a store written with an older model opens |
 | [CoreGraphics: the type of an image](reference/backports/CoreGraphics/ImageType.md) | which images answer `CGImageGetUTType` on iOS 6, how the type is kept, and which images it does not cover |
 | [CoreImage: orientation](reference/backports/CoreImage/README.md) | the CGImagePropertyOrientation forms of CIImage on iOS 6, and the EXIF forms the release already has |
 | [CoreML](reference/backports/CoreML/README.md) | `MLModel` load and compile in Swift, and the module a consumer builds |
@@ -179,17 +195,24 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [Intents](reference/backports/Intents/README.md) | the responses, message and call intents and resolution results a Siri or notification extension names, the Swift module for the key path forms, and what is checked on a device |
 | [Metal: dispatchThreads](reference/backports/Metal/DispatchThreads.md) | compute dispatch by threads per grid, the edge group, and the pipeline limits |
 | [Metal: linear texture alignment](reference/backports/Metal/LinearTextureAlignment.md) | the row alignment a device reports per pixel format, the padded-row readback fix, and the slice forms of getBytes and replaceRegion |
+| [Metal: textures the driver does not draw into](reference/backports/Metal/NarrowTextures.md) | the power-of-two sizes the SGX driver refuses as a framebuffer attachment, and the renderbuffer that takes their place |
 | [Metal: the background lifecycle](reference/backports/Metal/Lifecycle.md) | why an OpenGL ES context kills the app in the background, the variant table of the device probe, what is restored across the background, and the pixel check on a jailbroken iOS 6 device |
-| [MusicKit](reference/backports/MusicKit/README.md) | MusicKit for a legacy Apple platform |
+| [MusicKit](reference/backports/MusicKit/README.md) | MusicKit for iOS 6: the catalogue types and requests of Apple's interface, the players on MPMusicPlayerController, what is not provided, and the host check against the macOS module |
 | [NaturalLanguage](reference/backports/NaturalLanguage/README.md) | the Swift forms of the recognizer, tokenizer, tagger, model and embedding members, and their refined Objective-C names |
+| [Network: nw_connection](reference/backports/Network/connection.md) | what a connection reports when it is refused, restarted, cancelled or closed by its peer, compared with Apple's library |
+| [NetworkExtension on iOS 6](reference/backports/NetworkExtension/README.md) | the on-demand rules and VPN protocol value classes compared with the macOS framework, and the VPN services not built |
+| [SpriteKit on iOS 6](reference/backports/SpriteKit/README.md) | SKAction (follow-path, colour, resize, textures, timing), the frame order, the constraints, both checked against the framework; the sound, physics and reach actions that report once; and the Box2D physics plan |
+| [MultipeerConnectivity on iOS 6](reference/backports/MultipeerConnectivity/README.md) | MCPeerID's name rules and identity compared with the macOS framework, and the session, browser and advertiser services not built |
 | [PassKit](reference/backports/PassKit/README.md) | the `capability3DS`, `capabilityEMV`, `capabilityCredit` and `capabilityDebit` aliases of `PKMerchantCapability` |
-| [RealityFoundation: SceneKit](reference/backports/RealityFoundation/SceneKit.md) | RealityFoundation and RealityKit below iOS 8.0 |
+| [RealityFoundation: SceneKit](reference/backports/RealityFoundation/SceneKit.md) | RealityFoundation and RealityKit over the SceneKit library of the backports |
+| [RealityFoundation: host comparison](reference/backports/RealityFoundation/host-comparison.md) | the clients compared with Apple's RealityKit on the Mac, what the check fixed, and what is still different or not compared |
 | [SafariServices](reference/backports/SafariServices/README.md) | `SSReadingList` on top of Safari's Reading List, checked on a jailbroken iOS 6 device |
 | [SceneKit](reference/backports/SceneKit/README.md) | the particle system's data model, the Swift module, and what the renderer does not draw |
 | [Spatial](reference/backports/Spatial/README.md) | what is built here, and how it is checked |
 | [Spatial: sources](reference/backports/Spatial/Sources.md) | the files, the Float twin generated from the Double text, and the reasons behind the matrix and geometry code |
 | [SwiftData](reference/backports/SwiftData/README.md) | the package `revenant@swift-data` |
 | [SwiftData: substrate](reference/backports/SwiftData/Substrate.md) | what the port gives SwiftData |
+| [Translation on iOS 6](reference/backports/Translation/README.md) | the refusals the port answers with, the error texts Apple's framework gives, the builtin typedefs that are not built, and what is not verified for armv7 |
 | [TipKit](reference/backports/TipKit/README.md) | the package `revenant@tipkit` |
 | [TipKit: rendering](reference/backports/TipKit/TipKit/Rendering.md) | the seam: the tip is drawn in the app |
 | [TipKit: reuse](reference/backports/TipKit/TipKit/Reuse.md) | what TipKit was compared against, and why |
@@ -201,8 +224,8 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [UIKit: gesture failure requirements](reference/backports/UIKit/GestureFailure.md) | the private names UIKit 6 uses for the iOS 7 delegate and recognizer hooks, the capability cache and the dynamic arbitration, and the bridge onto them |
 | [UIKit: popover background color](reference/backports/UIKit/PopoverBackgroundColor.md) | the iOS 7 color of a `UIPopoverController` drawn on iOS 6 by a popover background view, and what differs |
 | [UIKit: UILabel background](reference/backports/UIKit/UILabelBackground.md) | the opaque white default of a code-made label on iOS 6 and the later default the backports give it |
-| [UIKit: UISwitch appearance](reference/backports/UIKit/UISwitchAppearance.md) | the 79 by 27 switch of iOS 6, and the 51 by 31 switch of iOS 13 to 18 that the backports draw in its place |
 | [UIKit: UITextField alignment](reference/backports/UIKit/UITextFieldAlignment.md) | the top vertical alignment a code-made text field starts with on iOS 6 and the centered start the backports give it |
+| [UIKit: Assets.car](reference/backports/UIKit/AssetCatalog.md) | the car read on iOS 6 for data sets, colours and images: what is chosen, what each encoding decodes to, and what is open |
 | [UIKit: UITextView typingAttributes](reference/backports/UIKit/UITextViewTypingAttributes.md) | the WebCore fault of `typingAttributes` on a text view with no selection on iOS 6.1.3, what a later UIKit answers, and the answer the backports give |
 | [UIKit: UICornerConfiguration](reference/backports/UIKit/CornerConfiguration.md) | per-corner radii, concentric corners and how a view is clipped to them on iOS 6 |
 | [CoreText: the font fallback cascade](reference/backports/CoreText/FontFallbackCascade.md) | the whole-database font walk on iOS 6.1.3 for a code point no font covers, the cascade ending in `LastResort` that every font gets, where it is attached (CoreText creators, UIFont), what is not done, and the runtime case |

@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantLists.h"
 #import "RevenantSwipeViews.h"
 #import <objc/message.h>
@@ -348,12 +349,7 @@ void revenant_close_list_swipe(UICollectionView *view, BOOL animated)
     [revenant_list_swipe(view) closeAnimated:animated];
 }
 
-@interface RevenantListSwipeHooks : NSObject
-@end
-
-@implementation RevenantListSwipeHooks
-
-+ (void)load
+REVENANT_SETUP(load, revenant_list_swipe_hooks)
 {
     Class cls = [UICollectionView class];
     for (NSString *name in @[@"reloadData", @"performBatchUpdates:completion:", @"deleteItemsAtIndexPaths:", @"insertItemsAtIndexPaths:", @"reloadItemsAtIndexPaths:", @"moveItemAtIndexPath:toIndexPath:", @"deleteSections:",
@@ -377,4 +373,3 @@ void revenant_close_list_swipe(UICollectionView *view, BOOL animated)
     }), method_getTypeEncoding(class_getInstanceMethod(cls, layout)));
 }
 
-@end

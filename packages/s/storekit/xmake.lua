@@ -9,7 +9,7 @@ package("storekit")
     on_load("iphoneos", function (package)
         package:add("deps", "revenant@swift-runtime", {alias = "swift-runtime"})
         package:add("links", "swiftStoreKit")
-        package:add("frameworks", "UIKit", "Foundation")
+        package:add("frameworks", "StoreKit", "UIKit", "Foundation")
     end)
 
     on_install("iphoneos", function (package)

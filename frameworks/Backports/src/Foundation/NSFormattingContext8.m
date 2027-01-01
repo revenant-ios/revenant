@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#include "../setup.h"
 
 typedef struct {
     const char *language;
@@ -194,12 +195,7 @@ static NSString *revenant_date_string(id formatter, SEL command, NSDate *date)
     return revenant_date_context(text, self_.dateFormat, self_.locale, (NSFormattingContext)context.integerValue);
 }
 
-@interface RevenantFormattingContextInstaller : NSObject
-@end
-
-@implementation RevenantFormattingContextInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_install_formatting_context)
 {
     Class formatter = [NSDateFormatter class];
     Method release = class_getInstanceMethod(formatter, NSSelectorFromString(@"stringFromDate:"));
@@ -208,8 +204,6 @@ static NSString *revenant_date_string(id formatter, SEL command, NSDate *date)
     RevenantReleaseStringFromDate = method_getImplementation(release);
     class_replaceMethod(formatter, method_getName(release), (IMP)revenant_date_string, method_getTypeEncoding(release));
 }
-
-@end
 
 @implementation NSDateFormatter (RevenantFormattingContext8)
 

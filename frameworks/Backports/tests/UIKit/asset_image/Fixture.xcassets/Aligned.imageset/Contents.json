@@ -1,0 +1,30 @@
+{
+  "images": [
+    {
+      "idiom": "universal",
+      "scale": "1x",
+      "filename": "Aligned@1x.png",
+      "alignment-insets": {
+        "top": 1,
+        "left": 2,
+        "bottom": 3,
+        "right": 4
+      }
+    },
+    {
+      "idiom": "universal",
+      "scale": "2x",
+      "filename": "Aligned@2x.png",
+      "alignment-insets": {
+        "top": 1,
+        "left": 2,
+        "bottom": 3,
+        "right": 4
+      }
+    }
+  ],
+  "info": {
+    "version": 1,
+    "author": "xcode"
+  }
+}

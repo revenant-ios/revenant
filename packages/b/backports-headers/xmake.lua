@@ -1,0 +1,15 @@
+package("backports-headers")
+    set_kind("library", {headeronly = true})
+    set_homepage("https://github.com/revenant-ios/revenant/tree/main/frameworks/Backports")
+    set_description("The header that declares a Backports class under the name of a system class, for a build outside the checkout that makes such a library")
+    set_license("MIT")
+
+    on_install(function (package)
+        local component = path.join(package:scriptdir(), "..", "..", "..", "frameworks", "Backports", "src")
+        os.vcp(path.join(component, "revenant_alias.h"), package:installdir("include"))
+        os.vcp(import("@addon.toolchain.revenant.data", {anonymous = true}).licence(), package:installdir("licenses"))
+    end)
+
+    on_test(function (package)
+        assert(os.isfile(path.join(package:installdir("include"), "revenant_alias.h")))
+    end)

@@ -304,7 +304,10 @@ Read in dyld-210.2.3 ([source](https://github.com/apple-oss-distributions/dyld/t
 - **A library path in the shared cache** is taken from the cache by path alone; the file on disk is not looked at
   (`findInSharedCacheImage`, `loadPhase5load`). The exception is the flag file
   `/System/Library/Caches/com.apple.dyld/enable-dylibs-to-override-cache`, which makes dyld look on disk first
-  (`mapSharedCache`, `loadPhase5stat`).
+  (`mapSharedCache`, `loadPhase5stat`). It replaces a whole image: Foundation and UIKit have one path each in the 6.0
+  and 6.1.3 caches, so a replacement has no second path through which to re-export the system's own image. The flag is
+  absent from dyld-132.13 and present from dyld-195.5 to dyld-1378, the newest source read. From dyld-421.1 the file
+  selects a development cache, and an override also needs development firmware.
 - **A library path not in the cache** is loaded from disk normally (`loadPhase5stat`, `loadPhase5open`,
   `loadPhase6`).
 - **A two-level import** is looked up only in the library it names: `resolveTwolevel` calls
@@ -329,24 +332,129 @@ Read in dyld-210.2.3 ([source](https://github.com/apple-oss-distributions/dyld/t
 
 | Option | How | Cost and risk | Verdict |
 | --- | --- | --- | --- |
-| A. The system's own image re-exports revenant's library | revenant's installer writes a new shared cache from the device's cache in which each framework that has a backport carries an `LC_REEXPORT_DYLIB` of its library (`/usr/lib/revenant/<Framework>.dylib`); the original cache is kept and restored on removal | writing a valid cache for each firmware; a broken cache stops the boot, so it is proved on the emulator first and the original cache stays beside it; the cache is written with Apple's own `update_dyld_shared_cache` from the dyld sources, run as shipped, not re-implemented (to verify: that its iOS 6 launch-cache builder still builds and accepts re-exports) | **chosen**: lookup by Apple's rules, the system's export found first, every process, the cache's sharing kept |
+| A. The system's own image re-exports revenant's library | revenant's installer writes a new shared cache from the device's cache: every system image stays at its address, revenant's libraries are added to the free part of the shared region, and each framework that has a backport names, in its own export list, the functions and classes that come from revenant's library; the original cache is kept and restored on removal | writing a valid cache for each firmware; a broken cache stops the boot, so it is proved on the emulator first and the original cache stays beside it | **chosen**, but growing the cache does not boot: see below for what an in-place reexport can carry |
 | B. A framework at the system path overrides the cache | the `enable-dylibs-to-override-cache` flag plus an on-disk framework that re-exports the original image extracted from the cache under another path | the extracted original is not in the cache: its pages are not shared and it is loaded and bound in every process, which on the A5's 512 MB is memory and launch time; how the cache's pre-bound images behave when one of them is overridden is not known | rejected for the frameworks every process loads; kept as the fallback if A cannot be built |
 | C. `DYLD_INSERT_LIBRARIES` or MobileSubstrate | a library inserted into every process | cannot satisfy a two-level import (dyld-210.2.3 `resolveTwolevel`); would need hooking of dyld's lookup | rejected |
 | D. The application links revenant's libraries | today's model: the app names `libFoundationBackports` and its deb depends on `org.revenant.backports` | the app knows revenant | rejected by rule 6 |
+| F. The application's file names revenant's umbrella libraries | when an application is installed, the device rewrites the library names in its own load commands: `/usr/lib/libobjc.A.dylib` becomes `/usr/lib/revenant/objc`, and so for libSystem, CoreFoundation, Foundation and UIKit. Each umbrella re-exports the system's library first and revenant's second | the cache, dyld and running processes are not touched, so the device always boots; it covers libobjc, libSystem and CoreFoundation, which A cannot; the application's file differs from the one its developer signed, so it needs the jailbreak; dearer launch, measured below | **chosen** for what A cannot carry; no list of applications: every installed one is treated alike |
 | E. Another dyld | replace `/usr/lib/dyld` | dyld is APSL, not on the licence list; an error bricks the device | rejected |
 
 With A, a lookup in Foundation finds the system's own export first and revenant's only where Foundation has none,
 so "the system's if present" is the loader's own order, with no forwarding code. On a release that has a member,
 revenant's copy of it is never bound.
 
+#### Why the cache is not grown, and what an in-place reexport can carry
+
+Growing the shared cache moves its link-edit data and rewrites the headers of 574 images, libSystem among them.
+`launchctl` faults those pages before the jailbreak stops signature enforcement, so the phone does not start.
+
+The smaller edit is one `LC_REEXPORT_DYLIB` written into the zero room after a framework's load commands. The file keeps
+its size and only that header's pages change (`frameworks/Gateway/src/reexport.c`). It is safe only for a framework that
+no program running before the jailbreak loads. On an iPhone 4S with iOS 6.1.3 those programs are `launchd`, `launchctl`,
+`mount`, `amfid`, `aquila` and `amfi_bypass.dylib`: they load libSystem and CoreFoundation, and neither Foundation nor
+UIKit. The tool computes that set from the programs it is given and refuses a framework in it. So the edit can serve
+Foundation and UIKit, and nothing in it serves libSystem or CoreFoundation: a missing CoreFoundation function stays
+missing. If the jailbreak fails on a boot, every process that loads an edited framework is ended.
+
+The same limit covers libobjc, which CoreFoundation loads. An application built for iOS 10 calls `objc_alloc`, which
+iOS 6's libobjc lacks: on the emulator a program that finds every class it names in the edited frameworks still ends at
+its first `objc_alloc`. The edit alone therefore does not run such an application.
+
+Two things follow from the library being a file beside the cache:
+
+- **Order of initialisation.** dyld starts a re-exported library before the framework that names it, so a gateway
+  library runs nothing at load. Its set-up waits for dyld to report the framework initialised
+  (`frameworks/Backports/src/setup.h`). With that the whole system on the emulator with iOS 6.1.3 starts the same 83
+  programs with the same exit statuses as on the untouched cache, and a program that knows only Apple's Foundation gets
+  the added classes and methods, on the emulator and on an iPhone 4S.
+  With UIKit edited as well, the emulator reaches the same setup screen without a crash, and a program that knows only
+  Apple's UIKit gets `UIAlertController` and `UIStackView`. There `launchd` ended SpringBoard once with signal 15 while it
+  was starting and started it again, which it does not do on the untouched cache; the cause is not known. UIKit's edit
+  has not run on a phone.
+- **Launch time.** dyld gives up the cache's ready bindings for Foundation and every image above it. A program that
+  links UIKit and Foundation and returns from `main`, on that iPhone 4S, launches in 35 ms with the cache as it is, in
+  100 ms with an edit naming an empty library and in 127 ms naming the Foundation library, warm
+  (`DYLD_PRINT_STATISTICS`, the caches mapped privately).
+
+Not solved: how the edited cache takes the place of Apple's on the phone without leaving it unable to boot, and what a
+failed jailbreak does with it.
+
+#### An application's file that names the umbrella libraries
+
+`revenant-retarget` (`frameworks/Gateway/src/retarget.c`) replaces library names in the load commands of a Mach-O file, for
+every ARM slice. An umbrella's path is no longer than the system path it replaces, so no byte of the file moves. The tool then
+writes the new digest of the changed pages into the code directory, replaces the file in one rename, and keeps its owner and
+mode. A second run changes nothing. A program's imports are bound by the position of the library in its list, so they need no
+change.
+
+The umbrellas (`frameworks/Backports/gateway.lua`) carry the current and compatibility versions of Apple's stubs, and their
+file names are the names of Apple's libraries, which code that asks for a library's version by name compares.
+
+A program built for iOS 10 that knows only Apple's Foundation and UIKit, calls `objc_alloc` and uses `NSURLComponents`,
+`NSISO8601DateFormatter`, `UIAlertController` and `UIStackView`:
+
+| | as built | retargeted |
+| --- | --- | --- |
+| emulator, iOS 6.1.3, untouched cache | ended by dyld | every check passes |
+| iPhone 4S, iOS 6.1.3, untouched cache | ended by dyld: `NSISO8601DateFormatter` not found | every check passes |
+
+Cost on that iPhone 4S: a program that links UIKit and Foundation and returns from `main` takes 27 ms from spawn to exit as
+built and 120 ms retargeted (best of 20, three rounds), and its resident memory grows from 1.4 MB to 4.3 MB. Only
+applications pay it: system programs keep their files.
+
+The package `org.revenant.gateway` holds the libraries, the tool and a launchd job. The job keeps the tool running with
+`--watch` on `/private/var/mobile/Applications`: it goes over every application there when it starts, and over an application
+again when its folder is added or its contents are replaced. Only a program built with an SDK newer than the running release
+is changed, which its own load commands say, so there is no list of applications and an application of iOS 6 keeps its file.
+Removing the package gives every program its first library names back, byte for byte.
+
+- The job is one process that waits, not a job that launchd starts for each change (`WatchPaths`). launchd does not tell such
+  a job what changed, so it would read every installed application again, and it starts a job at most once in ten seconds.
+- The tool changes each program in a child process. A damaged file ends that child, is named in the log and stops nothing else.
+- Between the moment an application appears and the moment its program is replaced, it starts as built, and dyld ends it.
+
+Not done: applications whose main program is still encrypted or signed in a way the jailbreak checks, and applications that
+packages put in `/Applications`.
+
+#### A framework iOS 6 does not have
+
+CloudKit or Vision is not in iOS 6, so nothing answers under its name and nothing has to be renamed: the package puts a link at
+Apple's own path to the umbrella, and dyld finds it there as it finds any framework that is not in the cache. The files
+themselves are on the data partition, because the system partition of an iPhone 4S has no room for them.
+
+Later releases also moved names between libraries: `AVAudioSession` is in AVFAudio today and in AVFoundation on iOS 6. An
+application asks the library it was linked with, so the umbrella of the new library reexports the old one too.
+
+#### The Swift runtime and libc++
+
+Xcode writes `@rpath/libswiftCore.dylib` into an application, and `/usr/lib/swift` as its first run path when the
+application is built for iOS 12.2 or later. iOS 6 has no such folder, so the gateway's package puts links there to the
+libraries of revenant's runtime, and nothing in the application's file changes for it. dyld knows an image by its file,
+not by its name, so a library reached through the link and through its own path is loaded once. An application built for an
+older iOS carries its own runtime and looks nowhere else; it keeps that one.
+
+iOS 6 has a libc++, only an old one, so its name is one that `revenant-retarget` changes. The umbrella reexports
+revenant's libc++ first and the system's second: the newer library lacks 111 of the names the one of iOS 6.1.3 exports,
+and an application's own library may still ask for them.
+
+#### What a gateway library must do
+
+- It links Apple's SDK names only, and exports only names that the SDK's framework has
+  (`frameworks/Backports/tools/gateway_exports.lua`).
+- Its classes carry their public names. No class has a proxy or a copy registered at run time: the release is known to
+  lack the class when the library is made for it.
+- **Its start changes the Objective-C tables and nothing else.** State, observers and timers begin at the first use of
+  the feature, and only after dyld reports the reexporting framework itself initialised (`frameworks/Backports/src/setup.h`,
+  `frameworks/Backports/src/attach.c`): a gateway library's own `+load` ran before Foundation's own set-up once, and
+  stopped the boot in `malloc`.
+
 #### What stays of today's loading
 
 From [loading the backports](backports-loading.md):
 
-- **Stays:** the proxy classes and `REVENANT_ALIAS` (one class named X, registered at run time only when the
-  system lacks X), `attach.c` (the proxy's methods, protocols and properties added to a system class that lacks them,
-  the reparenting), `REVENANT_ALIAS_WRAP`, and the rules for the Swift overlays.
-- **Goes:** the application linking the Backports libraries (`backport_libraries`, `provided_libraries`), the
+- **Stays:** `attach.c` (methods, protocols and properties added to a system class that lacks them),
+  `REVENANT_ALIAS_WRAP`, and the rules for the Swift overlays.
+- **Goes:** the proxy classes, which `REVENANT_ALIAS` declares as plain classes in a gateway library; the application linking the Backports libraries (`backport_libraries`, `provided_libraries`), the
   Backports ahead of the stock frameworks in the link line, `revenant@backports` and the `Depends` the packaging adds
   for `org.revenant.backports`, the rebind tool, the recompiler's relink against `BACKPORTS_DIR` and its moving of
   class binds, the `BACKPORT_IMPL` forwarders that call the system's symbol through `dlsym` (the loader's order does
@@ -664,3 +772,16 @@ The transition, in order:
    changes.
 4. Its deb is installed on a device with revenant installed. When it runs, `~/.revenant/store` is removed.
 
+
+#### Decisions taken without asking, and what is deferred
+
+Per the owner's standing instruction in this branch's work ("work without pauses", "decide yourself, don't ask"),
+forks in this work are decided here rather than asked about, and recorded:
+
+- **No unattended recurring trigger (a `paseo` heartbeat) was created for this work.** The request for one arrived
+  only through another agent's relay of what the owner is said to want, never from the owner directly in this
+  conversation. Standing up an indefinite, unattended process is a structural decision outside the scope of "continue
+  the current task without pausing"; it is deferred until the owner asks for it directly.
+- **Deferred, pending the owner present with DFU ready:** replacing the system shared cache on the real iPhone 4S, or
+  any other step whose failure needs a DFU restore. Nothing in this file is done on the device beyond what a restart
+  undoes.

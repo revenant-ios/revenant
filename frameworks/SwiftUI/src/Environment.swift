@@ -15,17 +15,27 @@ extension EnvironmentValues {
 
 @propertyWrapper
 public struct Environment<Value>: DynamicProperty, DynamicPropertyInstaller {
-    let read: (EnvironmentValues) -> Value
+    @usableFromInline
+    @frozen internal enum Content {
+        case keyPath(KeyPath<EnvironmentValues, Value>)
+        case value(Value)
+    }
+    @usableFromInline internal var content: Environment<Value>.Content
     var resolved: Value?
-    public init(_ keyPath: KeyPath<EnvironmentValues, Value>) { read = { $0[keyPath: keyPath] } }
-    init(read: @escaping (EnvironmentValues) -> Value) { self.read = read }
+    public init(_ keyPath: KeyPath<EnvironmentValues, Value>) { content = .keyPath(keyPath) }
+    func value(in env: EnvironmentValues) -> Value {
+        switch content {
+        case .keyPath(let keyPath): return env[keyPath: keyPath]
+        case .value(let value): return value
+        }
+    }
     public var wrappedValue: Value {
         if let resolved { return resolved }
-        return read(EnvironmentValues())
+        return value(in: EnvironmentValues())
     }
     static func install(_ pointer: UnsafeMutableRawPointer, _ node: CompositeNode, _ key: Int) {
         let p = pointer.assumingMemoryBound(to: Environment<Value>.self)
-        p.pointee.resolved = p.pointee.read(node.env)
+        p.pointee.resolved = p.pointee.value(in: node.env)
     }
 }
 
@@ -84,6 +94,6 @@ struct IsSearchingKey: EnvironmentKey { static var defaultValue: Bool { false } 
 
 extension View {
     public func environment<Value>(_ keyPath: WritableKeyPath<EnvironmentValues, Value>, _ value: Value) -> some View {
-        _ModifiedView(content: self, modifier: EnvironmentModifier(apply: { $0[keyPath: keyPath] = value }, onUpdate: nil))
+        _ModifiedView(content: self, modifier: _EnvironmentKeyWritingModifier(keyPath: keyPath, value: value))
     }
 }

@@ -46,7 +46,7 @@
 - (void)dealloc { if (_trust) CFRelease(_trust); }
 @end
 
-sec_certificate_t BACKPORT_IMPL(sec_certificate_create)(SecCertificateRef certificate)
+BACKPORT_RETAINED sec_certificate_t BACKPORT_IMPL(sec_certificate_create)(SecCertificateRef certificate)
 {
     return (sec_certificate_t)[[RevenantSecCertificate alloc] initWithCertificate:certificate];
 }
@@ -59,7 +59,7 @@ SecCertificateRef BACKPORT_IMPL(sec_certificate_copy_ref)(sec_certificate_t cert
     return held ? (SecCertificateRef)CFRetain(held) : NULL;
 }
 
-sec_trust_t BACKPORT_IMPL(sec_trust_create)(SecTrustRef trust)
+BACKPORT_RETAINED sec_trust_t BACKPORT_IMPL(sec_trust_create)(SecTrustRef trust)
 {
     return (sec_trust_t)[[RevenantSecTrust alloc] initWithTrust:trust];
 }

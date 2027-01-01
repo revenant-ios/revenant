@@ -44,12 +44,6 @@ No test in the tree covers the iOS 6 device path of an entry unless its Checked 
 - Removal: the export dependency for `NSDateInterval` (a Backports library that exports it, linked into the runtime); the probe then returns to
   typed receivers.
 
-### C7. Export dependency for weak classes and UIFocusSystem: pending
-
-- The runtime's UIKit overlay imports `_OBJC_CLASS_$_UIFocusSystem` weakly (guard table, `UIKit.swift:398`). A consumer that needs the class
-  unguarded cannot use it on iOS 6.
-- Removal: the runtime links the Backports UIKit library that exports the class, so the load check's exports include it. Not implemented.
-
 ## SceneKit
 
 ### C8. Reverb is a dry and wet split on the ASA send
@@ -129,7 +123,7 @@ No test in the tree covers the iOS 6 device path of an entry unless its Checked 
 - Stands in for: the output path of `AVAudioSession` and `AVAudioPlayer`, which SceneKit uses on the device. The OpenAL device, the ExtAudioFile
   decode, source playback and stream playback run on the macOS host and on the 6.1.3 emulator.
 - Gaps: no `AVAudioSession` category is set, so output follows the default session (mute switch, other audio). On the emulator (iPhone4,1)
-  the runtime case `frameworks/Backports/tests/runtime/cases/scenekit_audio.m` (removed in #285, it played sound on a jailbroken iOS 6 device) passed its positive mode: OpenAL opens an output device,
+  a runtime case for the audio (removed in #285, because it played sound on a phone) passed its positive mode: OpenAL opens an output device,
   `ALC_EXT_ASA` is present, the three ASA procedures resolve through `alcGetProcAddress`, ExtAudioFile decodes a 2 s tone at 8000 Hz, and a
   source and a stream start and finish on their own. The tone fits its 3 s window with about 0.2 s of guest time to spare. The kernel reads the
   IO proc deadline (`CoreAudioHle::next_io_proc_deadline`) each time it chooses its next wakeup, so a callback in flight does not hide it; the
@@ -210,7 +204,7 @@ No test in the tree covers the iOS 6 device path of an entry unless its Checked 
   (`io_proc_timeline_after`) and adds them to `underruns` in the IO proc registration. The count is printed as `underruns=` on the existing
   `[coreaudio-device] io-proc` lines, next to `callbacks=`.
 - Gaps: the missed buffers are not replayed, so the guest hears them as a gap; the count is in the log, not returned to the guest.
-- Checked: the emulator's `tests/unit/io_proc_timeline_test.cpp`: delayed callbacks record underruns, every grid point is either played or an underrun,
+- Checked: the emulator's [`io_proc_timeline_test.cpp`](https://github.com/revenant-ios/emulator/blob/main/tests/unit/io_proc_timeline_test.cpp): delayed callbacks record underruns, every grid point is either played or an underrun,
   and the negative control shows the old schedule drifting off the grid. No test reads the log field back.
 - Removal: delivering the due buffers to catch up, or a guest-visible count.
 
@@ -562,7 +556,7 @@ The find backport stands in for the find of WebKit behind `UIFindInteraction` (i
 
 ### C47. `UIKeyboardAppearanceLight` is the Default appearance on iOS 6
 
-- Stands in for: `UIKeyboardAppearanceLight`, which the SDK declares as value 2 for iOS 7. The lowered header rule for it in `frameworks/Backports/modules/revenant/apple/lowered.lua`
+- Stands in for: `UIKeyboardAppearanceLight`, which the SDK declares as value 2 for iOS 7. The lowered header rule for it in `toolchain:modules/revenant/apple/lowered.lua`
   (the rule at line 131) replaces its declaration with `UIKeyboardAppearanceLight = UIKeyboardAppearanceDefault,`, so the value is 0. On iOS 6 the
   keyboard has one light appearance, Default, and one dark one, Alert (value 1, the same as Dark).
 - Gaps: the light and default appearances are one value on iOS 6, so an app cannot tell them apart there, and nothing else changes.
@@ -603,7 +597,7 @@ The find backport stands in for the find of WebKit behind `UIFindInteraction` (i
 
 ### C51. An IOSurface assigned to a layer's contents is shown as a CGImage copied from the surface
 
-- Stands in for: `-[CALayer setContents:]` with an `IOSurfaceRef`, which iOS 6 does not show from a CPU buffer. `frameworks/Backports/src/Metal/CALayer+IOSurfaceContents.m`
+- Stands in for: `-[CALayer setContents:]` with an `IOSurfaceRef`, which iOS 6 does not show from a CPU buffer. `frameworks/Backports/src/UIKit/CALayer+IOSurfaceContents.m`
   swaps `setContents:` for a replacement in `+load`, the same way the other swizzles in the backports do. Only a value whose `CFGetTypeID` is
   `IOSurfaceGetTypeID()` is converted. `nil` and every other value, including a `CGImageRef`, reach the original method unchanged: same object, no copy,
   same arguments. The MetalEngine of the consuming app sets `layer.contents` to a surface only when its surface id changes, and to `nil` when the layer
@@ -685,13 +679,13 @@ The find backport stands in for the find of WebKit behind `UIFindInteraction` (i
 ### C48. The download status is Current or NotDownloaded from `NSURLUbiquitousItemIsDownloadedKey`
 
 - Stands in for: `URLResourceValues.ubiquitousItemDownloadingStatus` and `NSURLUbiquitousItemDownloadingStatusKey`, which iOS 7 introduced. The
-  Foundation overlay getter in `frameworks/Backports/modules/revenant/apple/lowered.lua` returns the status through `NSURLUbiquitousItemDownloadingStatusKey` inside an
+  Foundation overlay getter in `toolchain:modules/revenant/apple/lowered.lua` returns the status through `NSURLUbiquitousItemDownloadingStatusKey` inside an
   `#available(iOS 7.0)` branch, and otherwise reads `NSURLUbiquitousItemIsDownloadedKey` (iOS 5 to 7, deprecated in the SDK as equal to Current):
   `.current` when the item is downloaded, `.notDownloaded` when it is not, and nil when the key is absent. The fallback builds those two values from the
   status names rather than naming the constants: iOS 6 does not export them, and the backport defines them with the same string values
   (`frameworks/Backports/src/Foundation/NSURL+UbiquitousItemTransfer.m`).
 - Binding: iOS 6.0 and 6.1.3 do not have `NSURLUbiquitousItemDownloadingStatusKey`; no image in either dyld shared cache exports it. The lowering
-  adds `__attribute__((weak_import))` to its declaration (`weakify` in `frameworks/Backports/modules/revenant/apple/lowered.lua`), so the import binds weakly and
+  adds `__attribute__((weak_import))` to its declaration (`weakify` in `toolchain:modules/revenant/apple/lowered.lua`), so the import binds weakly and
   is NULL on iOS 6. Lowering it to iOS 6.0 would make the import strong and stop the image from loading on iOS 6. Foundation exports
   `NSURLUbiquitousItemIsDownloadedKey` on both releases, so it binds strongly; the lowering drops the SDK's deprecation annotation from its declaration.
   `frameworks/Backports/tests/lowered_import_test.lua` checks both bindings.

@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantTraitStyle.h"
 
 static NSString *const RevenantLayoutDirection = @"UserInterfaceLayoutDirection";
@@ -33,17 +34,11 @@ static UITraitCollection *revenant_with(NSString *name, NSInteger value)
     return collection;
 }
 
-@interface RevenantTraitKinds10 : NSObject
-@end
-
-@implementation RevenantTraitKinds10
-
-+ (void)load
+REVENANT_SETUP(load, revenant_trait_kinds10)
 {
     revenant_register_ten();
 }
 
-@end
 
 @implementation UITraitCollection (RevenantTraits10)
 

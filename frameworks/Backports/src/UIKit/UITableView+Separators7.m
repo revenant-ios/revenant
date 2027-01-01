@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -47,12 +48,7 @@ static const char RevenantSeparatorViewKey;
 - (void)revenant_layoutSeparator;
 @end
 
-@interface RevenantTableSeparatorInstaller : NSObject
-@end
-
-@implementation RevenantTableSeparatorInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_table_separator_installer)
 {
     if ([UITableView instancesRespondToSelector:@selector(separatorEffect)])
         return;
@@ -65,7 +61,6 @@ static const char RevenantSeparatorViewKey;
     }), method_getTypeEncoding(layout));
 }
 
-@end
 
 @implementation UITableViewCell (RevenantSeparators7)
 

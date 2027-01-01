@@ -1,10 +1,11 @@
 #include "../revenant_impl.h"
 #import "../RevenantCFRuntime.h"
+#include "../setup.h"
 
 __attribute__((visibility("default"))) const void *BACKPORT_IMPL(__kCFBooleanTrue);
 __attribute__((visibility("default"))) const void *BACKPORT_IMPL(__kCFBooleanFalse);
 
-__attribute__((constructor)) static void revenant_cfboolean_constants(void)
+REVENANT_SETUP(start, revenant_cfboolean_constants)
 {
     static const RevenantCFRuntimeClass booleanClass = {
         .version = 0,

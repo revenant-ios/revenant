@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -17,12 +18,7 @@ static NSDictionary *revenant_local_info(NSDictionary *info)
     return merged;
 }
 
-@interface RevenantKeyboardLocalInstaller : NSObject
-@end
-
-@implementation RevenantKeyboardLocalInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_keyboard_local_installer)
 {
     Class center = [NSNotificationCenter class];
     SEL named = @selector(postNotificationName:object:userInfo:);
@@ -47,4 +43,3 @@ static NSDictionary *revenant_local_info(NSDictionary *info)
     }), method_getTypeEncoding(wholeMethod));
 }
 
-@end

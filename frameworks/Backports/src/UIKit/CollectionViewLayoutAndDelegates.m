@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -41,12 +42,7 @@
 - (CGPoint)revenant_targetContentOffsetForProposedContentOffset:(CGPoint)proposed;
 @end
 
-@interface RevenantCollectionViewDelegateInstaller : NSObject
-@end
-
-@implementation RevenantCollectionViewDelegateInstaller
-
-+ (void)load
+REVENANT_SETUP(load, revenant_collection_view_delegate_installer)
 {
     Class view = [UICollectionView class];
     Method layout = class_getInstanceMethod(view, @selector(layoutSubviews));
@@ -57,7 +53,6 @@
     }), method_getTypeEncoding(layout));
 }
 
-@end
 
 @implementation UICollectionView (RevenantDelegateQuestions9)
 

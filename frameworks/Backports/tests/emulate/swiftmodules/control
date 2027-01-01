@@ -1,0 +1,4 @@
+Package: org.revenant.emulateswiftmodules
+Name: emulate Swift modules
+Architecture: iphoneos-arm
+Description: A program that uses the Swift modules of the backports (RealityKit, AppIntents, WidgetKit) inside the guest, printing the lines the same program prints with the frameworks of the Mac

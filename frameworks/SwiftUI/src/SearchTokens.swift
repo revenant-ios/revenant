@@ -7,7 +7,7 @@ struct _TokenStrip<C: RandomAccessCollection & RangeReplaceableCollection, T: Vi
     @Environment(\.isSearching) var isSearching
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             if !tokens.wrappedValue.isEmpty { row(Array(tokens.wrappedValue), removable: true) }
             if let suggested, isSearching, !suggested.wrappedValue.isEmpty { row(Array(suggested.wrappedValue), removable: false) }
         }
@@ -20,17 +20,22 @@ struct _TokenStrip<C: RandomAccessCollection & RangeReplaceableCollection, T: Vi
                     HStack(spacing: 4) {
                         token(element)
                         if removable {
-                            Button { remove(element) } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain)
+                            Button { remove(element) } label: {
+                                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundColor(_TokenLook.edge)
+                            }.buttonStyle(.plain)
                         }
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(removable ? Color(white: 0.85) : Color(white: 0.93), cornerRadius: 10)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(_TokenLook(chosen: removable))
                     .onTapGesture { if !removable { add(element) } }
                 }
             }
             .padding(.horizontal, 8)
+            .frame(height: 38)
         }
-        .frame(height: 30)
+        .frame(height: 38)
+        .background(Color(white: 0.93))
+        .overlay(Color(white: 0.7).frame(height: 1), alignment: .bottom)
     }
 
     func remove(_ element: C.Element) {
@@ -42,6 +47,19 @@ struct _TokenStrip<C: RandomAccessCollection & RangeReplaceableCollection, T: Vi
     func add(_ element: C.Element) {
         guard !tokens.wrappedValue.contains(where: { $0.id == element.id }) else { return }
         tokens.wrappedValue.append(element)
+    }
+}
+
+struct _TokenLook: View {
+    static let edge = Color(red: 0.42, green: 0.53, blue: 0.75)
+    let chosen: Bool
+    var body: some View {
+        ZStack {
+            Capsule().fill(LinearGradient(
+                colors: chosen ? [Color(red: 0.89, green: 0.92, blue: 0.98), Color(red: 0.73, green: 0.81, blue: 0.95)] : [.white, Color(white: 0.9)],
+                startPoint: .top, endPoint: .bottom))
+            Capsule().stroke(chosen ? Self.edge : Color(white: 0.65), lineWidth: 1)
+        }
     }
 }
 

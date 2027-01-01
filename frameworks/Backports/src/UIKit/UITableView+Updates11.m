@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantMenus.h"
 #import <objc/runtime.h>
 
@@ -13,12 +14,7 @@ static void revenant_count_updates(id view, const void *key, NSInteger delta)
     objc_setAssociatedObject(view, key, count > 0 ? @(count) : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-@interface RevenantUpdateTracking11 : NSObject
-@end
-
-@implementation RevenantUpdateTracking11
-
-+ (void)load
+REVENANT_SETUP(load, revenant_update_tracking11)
 {
     if ([UITableView instancesRespondToSelector:@selector(hasUncommittedUpdates)])
         return;
@@ -44,7 +40,6 @@ static void revenant_count_updates(id view, const void *key, NSInteger delta)
     }), "v@:@?@?");
 }
 
-@end
 
 @implementation UITableView (RevenantUpdates11)
 

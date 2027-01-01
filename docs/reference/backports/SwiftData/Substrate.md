@@ -9,27 +9,21 @@ backports overlay (see `docs/explanation/backports-loading.md`).
 The toolchain's `lib/swift/host/plugins` carries `libSwiftMacros.dylib` and `libObservationMacros.dylib`, and `lib/swift/host` carries a host
 module for each of the SwiftSyntax family (`SwiftSyntax`, `SwiftSyntaxBuilder`, `SwiftSyntaxMacros`, `SwiftParser` and the rest).
 
-`packages/s/swift/xmake.lua` turns on `SWIFT_BUILD_SWIFT_SYNTAX`; `packages/s/swift-runtime/xmake.lua` hands the plugin directory to a port
+`toolchain:packages/s/swift/xmake.lua` turns on `SWIFT_BUILD_SWIFT_SYNTAX`; `packages/s/swift-runtime/xmake.lua` hands the plugin directory to a port
 as `SWIFT_PLUGIN_PATH`; and `toolchain:rules/swift/xmake.lua` passes each dependency's `REVENANT_SWIFT_PLUGINS` folders to every port
-compile as `-plugin-path`, beside the `REVENANT_SWIFT_MODULES` it already reads. So `@Model`, `@Attribute`, `@Relationship`, `@Transient`,
-`@Unique`, `@Index` and `@ModelActor` can be implemented, and a `SwiftDataMacros` package that exports `REVENANT_SWIFT_PLUGINS` is found by
-a port that uses it. The host plugin itself, built with swift-syntax, is not in a package of ours, and the rule that builds a plugin
-from sources is `toolchain:rules/macro/xmake.lua`.
+compile, a plugin program as `-load-plugin-executable` and a folder of plugin libraries as `-plugin-path`, beside the `REVENANT_SWIFT_MODULES` it already reads. So `@Model`, `@Attribute`, `@Relationship`, `@Transient`,
+`@Unique`, `@Index` and `@ModelActor` can be implemented. The host plugin is `revenant@swift-data-macros`
+(`packages/s/swift-data-macros`), built with CMake against `revenant@swift-syntax`, as `revenant@foundation-macros` is.
 
-## `Foundation.Predicate` and `Foundation.SortDescriptor` are not on the port
+## `Foundation.Predicate` and `Foundation.SortDescriptor`
 
-`swiftc` with the port's flags, typechecking one file per name, reports `Predicate`, `SortDescriptor` and `SortOrder` as missing, and
-`Codable` `URL`, `PartialKeyPath` and `ValueTransformer` as found. The two types belong to `swift-foundation`
-(`swiftlang/swift-foundation`, `FoundationEssentials/Predicate` and `FoundationInternationalization/String/SortDescriptor`), and that package
-is not in the shared store.
+The port's `Foundation` module carries `Predicate`, `Expression`, `SortDescriptor`, `KeyPathComparator` and `SortComparator`, compiled
+from swift-foundation's own sources into the overlay (`docs/reference/swift-runtime/README.md`). They are the types a program names, so
+SwiftData uses `Foundation` and not swift-foundation's separate `FoundationEssentials` library, whose `Date` and `UUID` are other types.
 
-Eight rows depend on them and are not in the port: `FetchDescriptor.init(predicate:sortBy:)`, `FetchDescriptor.predicate`,
-`FetchDescriptor.sortBy`, `DataStoreBatchDeleteRequest.predicate`, `HistoryDescriptor.predicate`, `HistoryDescriptor.sortBy`,
-`HistoryDescriptor.init(predicate:)` and `HistoryDescriptor.init(predicate:sortBy:)`.
-
-The predicate cannot be translated into an `NSPredicate` from outside swift-foundation, because the node types of `PredicateExpression` are
-internal to it. The only public way to run one is `Predicate.evaluate(_:)`, so a fetch whose descriptor carries a predicate filters in memory
-with `evaluate(_:)`, as `DataStoreError.preferInMemoryFilter` documents.
+A `Predicate` is not translated into an `NSPredicate`: that conversion reads private headers of Apple's Foundation and is not in the open
+sources. A fetch whose descriptor carries a predicate filters in memory with `Predicate.evaluate(_:)`, as
+`DataStoreError.preferInMemoryFilter` documents.
 
 ## What Core Data carries at 6.1.3
 
@@ -75,11 +69,12 @@ The floor is a property of the runtime and of the Core Data backports under it: 
 `"minimum": "6.0"`, so there is no Core Data backport for a band below 6.0. A module that imports Core Data, which is all of SwiftData, exists
 for the 6.0 and 6.1.3 bands and not for 4.3. Moving that floor is the Core Data band's decision.
 
-## The overlay is keyed by the exact SDK path
+## The headers follow the SDK of the build
 
-The port's headers are a VFS overlay keyed on the SDK's full path. An SDK picked by hand gives unlowered headers, and the backports' API reads as unavailable. A package's own build resolves the SDK from the toolchain, so a store whose SDK differs from the
-runtime's would compile the module against unlowered headers. `on_test` should assert that the overlay's root and the build's `sdkdir` are
-the same path; nothing asserts it yet.
+A build that imports the SDK reads its headers through a VFS overlay, which names the SDK's files by path. The toolchain writes that overlay
+into the project's own `build/generated/backports/`, from the SDK the same configure resolved, and writes it again when the path of the SDK,
+its contents or the list of lowered names changes (`modules/revenant/apple/lowered.lua` in the toolchain). No package ships an overlay, so
+the module cannot be compiled against headers lowered for another SDK, and `swift-data` has nothing to compare in a test of its own.
 
 ## The model executor
 
@@ -105,25 +100,6 @@ A job therefore runs off the caller's thread, and a job that touches the context
 Not established: that a job runs on the context's queue in practice. The compile shows the code is well formed; a probe would need an actor
 that uses this executor and a way to read the thread back. No test in the tree runs a job on the 6.1.3 emulator. A job on the wrong queue would
 show as a Core Data concurrency violation or a hang.
-
-## What the link still wants
-
-`swiftc -c` over the module for `armv7-apple-ios6.1.3` gives a `Mach-O` `arm_v7` object and leaves the following symbols undefined. Of the undefined ones, most are the Swift standard library's and the Swift runtime's (both in `libswiftCore`, which a program links),
-and the rest are objc classes and C symbols of the frameworks, `Observation`'s, and the port's own `Foundation` overlay.
-
-Ten of the undefined symbols are swift-foundation's. The library `lib_FoundationEssentials.dylib` is not in the store, so they are not linked:
-
-```
-_$s20FoundationEssentials9PredicateV8evaluateySbxxQpKF   ModelContext.fetch
-_$s20FoundationEssentials9PredicateVMa / VMn              FetchDescriptor.predicate
-_$s20FoundationEssentials4DateVMn                         HistoryTransaction.timestamp
-_$s20FoundationEssentials4UUIDVACycfC / UUIDVMn          EditingState
-_$s20FoundationEssentials4UUIDVSHAAWP                     EditingState: Identifiable
-_$s30FoundationInternationalization14SortDescriptorV7keyPaths...   FetchDescriptor.sortBy
-_$s30FoundationInternationalization14SortDescriptorVMa / VMn
-```
-
-Nothing checks these names now.
 
 ## `DefaultHistoryTransaction` is a public name of Apple's
 

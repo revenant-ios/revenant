@@ -1,7 +1,7 @@
 #include "../revenant_impl.h"
 #import "RevenantNW.h"
 
-nw_parameters_t BACKPORT_IMPL(nw_parameters_create_application_service)(void)
+BACKPORT_RETAINED nw_parameters_t BACKPORT_IMPL(nw_parameters_create_application_service)(void)
 {
     RevenantNWParameters *parameters = [[RevenantNWParameters alloc] init];
     RevenantNWProtocolStack *stack = [[RevenantNWProtocolStack alloc] init];

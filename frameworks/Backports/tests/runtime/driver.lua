@@ -1,16 +1,22 @@
 import("core.base.json")
 import("core.project.config")
+import("core.project.project")
 
 local ROOT = path.absolute(path.join(os.scriptdir(), "..", "..", "..", ".."))
 local DRIVER = path.join(os.scriptdir(), "driver.lua")
 local CASES = path.join(os.scriptdir(), "cases")
 local emulator = import("revenant.emulator", {anonymous = true})
 local layout = import("revenant.apple.device_layout", {anonymous = true})
+local bundle = import("revenant.apple.bundle", {anonymous = true})
 
 local DEVICE = "iPhone4,1"
 local RELEASE = "6.1.3"
 local BUILD = "10B329"
-local BINARY = layout.libexec():sub(2) .. "/revenant-backports-runtime"
+local IDENTIFIER = "org.revenant.backports-runtime"
+local BUNDLE = "Applications/RevenantBackportsRuntime.app"
+local BINARY = BUNDLE .. "/RevenantBackportsRuntime"
+local PRIVACY = "private/var/mobile/Library/TCC"
+local SECONDS_TO_START, SECONDS_FOR_A_CASE = 90, 5
 local INSTALL = layout.lib("org.revenant.backports"):sub(2)
 
 local shared = {}
@@ -30,6 +36,14 @@ local function emulator_program(target)
         raise("emulator is not installed for this configuration")
     end
     return path.join(package:installdir(), "bin", "emulator")
+end
+
+local function vulkan_driver(target)
+    local package = target:pkg("swiftshader")
+    if not package then
+        raise("swiftshader, which draws for the emulated device, is not installed for this configuration")
+    end
+    return path.join(package:installdir(), "share", "vulkan", "icd.d", "vk_swiftshader_icd.json")
 end
 
 local function require_present(file, message)
@@ -118,16 +132,21 @@ function judge(case, cases, finished, description, selection)
     return found
 end
 
-local function libraries_folder(app)
-    local folder = config.get("backports_libs")
-    if not folder or folder == "" then
-        folder = path.directory(app)
+local function placed_libraries(target)
+    local folder = config.get("backports_libs") or ""
+    local given = folder ~= ""
+    local built = given and os.files(path.join(folder, "lib*Backports.dylib")) or {}
+    if given and #built == 0 then
+        raise("no lib*Backports.dylib in %s, the folder --backports_libs names", folder)
     end
-    return folder
-end
-
-local function packages_root()
-    return path.join(import("revenant.workspace", {anonymous = true}).home(), "xmake-global", ".xmake", "packages")
+    for _, dependency in ipairs(target:orderdeps()) do
+        local file = dependency:is_shared() and path.absolute(dependency:targetfile())
+        if file and (path.filename(file):find("^lib.*Probe%.dylib$") or not given and path.filename(file):find("^lib.*Backports%.dylib$")) then
+            table.insert(built, file)
+        end
+    end
+    table.sort(built)
+    return built
 end
 
 local function revenant_dependencies(file)
@@ -154,23 +173,18 @@ local function revenant_dependencies(file)
     return found
 end
 
-local function locate_dependency(name, packages)
-    local folder, file = name:match("^" .. layout.pattern_of(layout.lib_root()) .. "/([^/]+)/(.+)$")
-    local package, version = (folder or ""):match("^org%.revenant%.(.+)%-(%x+)$")
-    if not package then
-        raise("%s is not an install name of a package: a Backports library depends on it", name)
-    end
-    for _, library_folder in ipairs(os.dirs(path.join(packages, "*", package, "*", version .. "*", "lib"))) do
-        local candidate = path.join(library_folder, file)
-        if os.isfile(candidate) then
+local function locate_dependency(name)
+    for _, package in pairs(project.required_packages()) do
+        local installed = package:installdir()
+        local candidate = installed and layout.within(path.join(installed, "share", "root"), name)
+        if candidate and os.isfile(candidate) then
             return candidate
         end
     end
-    raise("%s is needed by a Backports library, and no installed package %s with the key %s holds it", name, package, version)
+    raise("%s is needed by a Backports library, and no package this project requires installs it", name)
 end
 
-function dependency_closure(libraries, packages)
-    packages = packages or packages_root()
+local function dependency_closure(libraries)
     local result = {}
     local seen = {}
     local queue = {}
@@ -182,7 +196,7 @@ function dependency_closure(libraries, packages)
         for _, name in ipairs(revenant_dependencies(file)) do
             if not seen[name] then
                 seen[name] = true
-                local source = locate_dependency(name, packages)
+                local source = locate_dependency(name)
                 table.insert(result, {source = source, name = name})
                 table.insert(queue, source)
             end
@@ -192,7 +206,34 @@ function dependency_closure(libraries, packages)
     return result
 end
 
-local function execute(program, firmware, libraries, app, guest, folder, saved, dependencies, selection)
+local function case_names()
+    local names = {}
+    for _, file in ipairs(os.files(path.join(CASES, "*.m"))) do
+        for name in io.readfile(file):gmatch("REVENANT_CASE%(([%w_]+)%)") do
+            table.insert(names, name)
+        end
+    end
+    table.sort(names)
+    return names
+end
+
+local function grant_photos(rootfs)
+    local folder = emulator.guest_path(rootfs, PRIVACY)
+    os.mkdir(folder)
+    local database = path.join(folder, "TCC.db")
+    os.vrunv("sqlite3", {database, "CREATE TABLE admin (key TEXT PRIMARY KEY NOT NULL, value INTEGER NOT NULL);"
+        .. "INSERT INTO admin VALUES ('version', 4);"
+        .. "CREATE TABLE access (service TEXT NOT NULL, client TEXT NOT NULL, client_type INTEGER NOT NULL, allowed INTEGER NOT NULL, prompt_count INTEGER NOT NULL, CONSTRAINT key PRIMARY KEY (service, client, client_type));"
+        .. "CREATE TABLE access_times (service TEXT NOT NULL, client TEXT NOT NULL, client_type INTEGER NOT NULL, last_used_time INTEGER NOT NULL, CONSTRAINT key PRIMARY KEY (service, client, client_type));"
+        .. "CREATE TABLE access_overrides (service TEXT PRIMARY KEY NOT NULL);"
+        .. "INSERT INTO access VALUES ('kTCCServicePhotos', '" .. IDENTIFIER .. "', 0, 1, 0);"})
+    for _, file in ipairs({folder, database}) do
+        os.vrunv("xattr", {"-w", "hfsfuse.record.owner_id", "501", file})
+        os.vrunv("xattr", {"-w", "hfsfuse.record.group_id", "501", file})
+    end
+end
+
+local function execute(program, firmware, libraries, app, guest, folder, saved, dependencies, selection, vulkan)
     local started = os.mclock()
     local rootfs = path.join(folder, "rootfs")
     emulator.clone(firmware, rootfs)
@@ -210,40 +251,27 @@ local function execute(program, firmware, libraries, app, guest, folder, saved, 
     os.mkdir(path.directory(binary))
     os.cp(app, binary)
     os.vrunv("chmod", {"0755", binary})
+    bundle.write_plist(emulator.guest_path(rootfs, BUNDLE .. "/Info.plist"), {
+        CFBundleIdentifier = IDENTIFIER, CFBundleExecutable = path.filename(BINARY), CFBundleName = path.filename(BINARY),
+        CFBundleDisplayName = path.filename(BINARY), CFBundlePackageType = "APPL", CFBundleVersion = "1"})
+    emulator.register_application(rootfs, BUNDLE)
+    grant_photos(rootfs)
     local arguments = {"/" .. BINARY}
     if selection and #selection > 0 then
         table.insert(arguments, "--cases")
         table.insert(arguments, table.concat(selection, ","))
     end
-    emulator.install_runner(rootfs, guest, arguments, 60, RELEASE)
+    emulator.install_runner(rootfs, guest, arguments, SECONDS_TO_START + SECONDS_FOR_A_CASE * (selection and #selection > 0 and #selection or #case_names()), RELEASE)
     local results = emulator.results(rootfs)
     local verdict_file = path.join(results, "verdict.json")
-    local perf_ready = emulator.guest_path(rootfs, "/var/mobile/Library/Caches/revenant-photos-perf-ready")
-    local perf_done = emulator.guest_path(rootfs, "/var/mobile/Library/Caches/revenant-photos-perf-done")
     local slot = emulator.acquire()
     local booted = try {
         function ()
             return emulator.boot({emulator = program, rootfs = rootfs, identifier = DEVICE, run = folder,
                                   cache = emulator.host_cache(DEVICE, BUILD),
-                                  tmpdir = path.join(folder, "tmp"), network = "isolated",
-                                  scale = emulator.TIME_SCALE, deadline = 900, perf = true,
-                                  stop = function (state, control)
-                                      if state.perf_begin and not state.perf_begin_sent then
-                                          control("perf-begin " .. state.perf_begin)
-                                          state.perf_begin_sent = true
-                                      end
-                                      if state.perf_started and not state.perf_ready then
-                                          io.writefile(perf_ready, "ready\n")
-                                          state.perf_ready = true
-                                      end
-                                      if state.perf_end and not state.perf_end_sent then
-                                          control("perf-end")
-                                          state.perf_end_sent = true
-                                      end
-                                      if state.perf_finished and not state.perf_done then
-                                          io.writefile(perf_done, "done\n")
-                                          state.perf_done = true
-                                      end
+                                  tmpdir = path.join(folder, "tmp"), network = "isolated", icd = vulkan,
+                                  scale = emulator.time_scale(), deadline = 900,
+                                  stop = function ()
                                       return os.isfile(verdict_file)
                                   end})
         end,
@@ -303,23 +331,12 @@ local function image_hash(folder)
         table.insert(parts, file_hash(version))
     end
     for _, entry in ipairs(os.files(path.join(folder, "*"))) do
-        table.insert(parts, string.format("%s %d %d", path.filename(entry), os.filesize(entry), os.mtime(entry)))
+        table.insert(parts, string.format("%s %s %s", path.filename(entry), os.filesize(entry), os.mtime(entry)))
     end
     for _, entry in ipairs(os.dirs(path.join(folder, "*"))) do
-        table.insert(parts, string.format("%s/ %d", path.filename(entry), os.mtime(entry)))
+        table.insert(parts, string.format("%s/ %s", path.filename(entry), os.mtime(entry)))
     end
     return text_hash(table.concat(parts, "\n"))
-end
-
-local function case_names()
-    local names = {}
-    for _, file in ipairs(os.files(path.join(CASES, "*.m"))) do
-        for name in io.readfile(file):gmatch("REVENANT_CASE%(([%w_]+)%)") do
-            table.insert(names, name)
-        end
-    end
-    table.sort(names)
-    return names
 end
 
 function parse_selection(text, known)
@@ -364,7 +381,7 @@ function fingerprint(app, guest, libraries, program, firmware, dependencies, sel
         dependencies = {},
         program = file_hash(program),
         app = file_hash(app),
-        guest = tree_hash(path.join(guest, "usr")),
+        guest = tree_hash(layout.within(guest, layout.libexec())),
         driver = file_hash(DRIVER),
         cases = text_hash(table.concat(case_names(), "\n")),
         selection = table.concat(selection or {}, ","),
@@ -383,16 +400,9 @@ function fingerprint(app, guest, libraries, program, firmware, dependencies, sel
     return {identity = identity, key = key}
 end
 
-local function run(app, guest, program)
+local function run(app, guest, program, libraries, vulkan)
     program = path.absolute(program)
     local firmware = firmware_root()
-    local libs_dir = path.absolute(libraries_folder(app))
-    local libraries = os.files(path.join(libs_dir, "lib*Backports.dylib"))
-    table.join2(libraries, os.files(path.join(libs_dir, "lib*Probe.dylib")))
-    table.sort(libraries)
-    if #libraries == 0 then
-        raise("no lib*Backports.dylib in %s: build them with xmake build -P . FoundationBackports UIKitBackports, or set --backports_libs to a folder of them", libs_dir)
-    end
     local dependencies = dependency_closure(libraries)
     local selection = parse_selection(os.getenv("REVENANT_RUNTIME_CASES"), case_names())
     local fingerprinted = fingerprint(app, guest, libraries, program, firmware, dependencies, selection)
@@ -414,7 +424,7 @@ local function run(app, guest, program)
             if os.isfile(saved) then
                 return json.loadfile(saved), true, ""
             end
-            return execute(program, firmware, libraries, app, guest, folder, saved, dependencies, selection)
+            return execute(program, firmware, libraries, app, guest, folder, saved, dependencies, selection, vulkan)
         end)
         os.tryrm(holder)
         lock:unlock()
@@ -437,7 +447,7 @@ function failures(case, target)
         if not guest then
             raise("emulator-guest is not installed for this configuration")
         end
-        return run(app, guest:installdir(), program)
+        return run(app, guest:installdir(), program, placed_libraries(target), vulkan_driver(target))
     end)
     if not values or values[1] == nil then
         table.insert(found, failure or "the runtime run returned no results")

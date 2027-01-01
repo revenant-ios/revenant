@@ -32,15 +32,15 @@ inventory has. The one exception the test names is `SKOverlay`, whose device cla
 
 ## The shadow list
 
-`frameworks/Backports/modules/revenant/apple/lowering/shadowed-classes.txt` lists the system classes that a consumer must not bind. The file holds one
+`toolchain:modules/revenant/apple/lowering/shadowed-classes.txt` lists the system classes that a consumer must not bind. The file holds one
 line per class, after the `#` comment header, in this form:
 
     shadow <class> Revenant<class> _OBJC_CLASS_$_<class>
 
-A class is listed when all three of these hold (`shadowed_classes` in `frameworks/Backports/modules/revenant/apple/lowered.lua`):
+A class is listed when all three of these hold (`shadowed_classes` in `toolchain:modules/revenant/apple/lowered.lua`):
 
-1. `frameworks/Backports/modules/revenant/apple/lowering/device-members.txt` has a `class` line for it.
-2. `frameworks/Backports/modules/revenant/apple/lowering/lowered-members.txt` has member lines under its proxy `Revenant<class>`.
+1. `toolchain:modules/revenant/apple/lowering/device-members.txt` has a `class` line for it.
+2. `toolchain:modules/revenant/apple/lowering/lowered-members.txt` has member lines under its proxy `Revenant<class>`.
 3. `lowered-members.txt` has no member line under `<class>` itself. The library does not complete the system class.
 
 Condition 3 means a binding to the system class gets a class without the proxy's members. A class whose members the library
@@ -56,6 +56,9 @@ For each `shadow` line, an import of `<symbol>` is treated as unavailable on the
 library that exports `<symbol>`. Check the exporter with `nm -gU <library> | grep <symbol>`. Imports of classes that are not
 listed keep their current rule.
 
+The test of the recompiler makes small Backports libraries of its own. It takes `revenant_alias.h`, with
+`REVENANT_ALIAS`, from the package `backports-headers` (`revenant@backports-headers`), which installs the header as it is.
+
 [`recompiler/tools/translate.lua`](https://github.com/revenant-ios/recompiler/blob/main/tools/translate.lua) reads this list. `XL_SHADOWED_CLASSES` names another file. The recompiler's library mode
 is described in [library mode](https://github.com/revenant-ios/recompiler/blob/main/docs/reference/library-mode.md).
 
@@ -64,4 +67,4 @@ is described in [library mode](https://github.com/revenant-ios/recompiler/blob/m
     xmake l -P . frameworks/Backports/tools/shadowed_classes.lua
 
 The generator reads the proxy sources, `lowered-members.txt`, `device-members.txt` and the `src/` aliases, and writes the list
-to `frameworks/Backports/modules/revenant/apple/lowering/`. It needs no SDK.
+to `toolchain:modules/revenant/apple/lowering/`. It needs no SDK.

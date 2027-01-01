@@ -1,5 +1,6 @@
 #import "RevenantOperationScheduler.h"
 #import <objc/runtime.h>
+#include "../setup.h"
 
 extern NSString *const RevenantCurrentOperationQueueKey;
 
@@ -38,12 +39,7 @@ static RevenantOperationScheduler *revenant_scheduler(NSOperationQueue *queue)
 
 @end
 
-@interface RevenantUnderlyingQueuePatch : NSObject
-@end
-
-@implementation RevenantUnderlyingQueuePatch
-
-+ (void)load
+REVENANT_SETUP(load, revenant_install_underlying_queue)
 {
     if ([NSOperationQueue instancesRespondToSelector:@selector(underlyingQueue)])
         return;
@@ -139,5 +135,3 @@ static RevenantOperationScheduler *revenant_scheduler(NSOperationQueue *queue)
         return found ?: originalCurrent(class_, current);
     }), method_getTypeEncoding(class_getClassMethod(queue, current)));
 }
-
-@end

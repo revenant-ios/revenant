@@ -12,6 +12,7 @@ package("boringssl")
     add_urls("https://github.com/revenant-ios/boringssl/archive/4d8bb253dae5755eccc6c95fd05400cac8775cfa.tar.gz")
     add_versions("2024.03.06", "f83bac0b4512118a48daa64526eb5d08209793c7c8feca882d0c6112832016ca")
     add_links("ssl", "crypto")
+    add_deps("cmake", "ninja", {kind = "binary"})
     if is_plat("iphoneos") then
         add_deps("revenant@libcxx", {alias = "libcxx"})
         add_deps("revenant@apple-compat", {alias = "apple-compat"})

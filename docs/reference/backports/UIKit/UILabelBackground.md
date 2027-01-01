@@ -17,7 +17,8 @@ initialiser it looks at the label's background. When it is the default white (a 
 is the application's and stays. A label loaded from a nib keeps what the nib says (`initWithCoder:` is not touched), and a background an
 application sets after the initialiser is its own.
 
-An application written for iOS 6 that relied on the default white (a label on a coloured view, meant to show white) sees a transparent label.
+The later default belongs to programs linked against the SDK of iOS 7 or later, which is how Apple keeps the look of older programs. A
+program linked against an earlier SDK, the release's own applications included, keeps the default of iOS 6.
 
 ## Tests
 

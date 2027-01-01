@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import "RevenantContentSize.h"
 #import "RevenantTraitStyle.h"
 #import <objc/runtime.h>
@@ -110,10 +111,6 @@ static void revenant_install_attach_hooks(void)
 
 @implementation UIView (RevenantTraitEnvironment)
 
-+ (void)load
-{
-    revenant_install_attach_hooks();
-}
 
 - (UITraitCollection *)traitCollection
 {
@@ -148,3 +145,9 @@ static void revenant_install_attach_hooks(void)
 }
 
 @end
+
+REVENANT_SETUP(load, revenant_install_trait_environment)
+{
+    revenant_install_attach_hooks();
+}
+

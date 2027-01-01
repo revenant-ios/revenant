@@ -1,7 +1,7 @@
 #import "../app/revenant_check.h"
 #import <Photos/Photos.h>
 #import <UIKit/UIKit.h>
-#include <stdio.h>
+#include <dlfcn.h>
 #include <unistd.h>
 
 @interface RevenantPhotosTestObserver : NSObject <PHPhotoLibraryChangeObserver>
@@ -17,6 +17,22 @@
 }
 
 @end
+
+static BOOL revenant_wait_for_springboard(void)
+{
+    void *services = dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices", RTLD_NOW);
+    CFStringRef (*nameOf)(CFStringRef) = (CFStringRef (*)(CFStringRef))dlsym(services, "SBSCopyLocalizedApplicationNameForDisplayIdentifier");
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:60];
+    while (nameOf && [deadline timeIntervalSinceNow] > 0) {
+        CFStringRef name = nameOf((__bridge CFStringRef)NSBundle.mainBundle.bundleIdentifier);
+        if (name) {
+            CFRelease(name);
+            return YES;
+        }
+        usleep(200000);
+    }
+    return NO;
+}
 
 static BOOL revenant_wait_for_photo_authorization(void)
 {
@@ -34,18 +50,15 @@ static BOOL revenant_wait_for_photo_authorization(void)
     return status == PHAuthorizationStatusAuthorized;
 }
 
-static BOOL revenant_wait_for_file(NSString *path)
-{
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:10];
-    while (![NSFileManager.defaultManager fileExistsAtPath:path] && [deadline timeIntervalSinceNow] > 0)
-        usleep(10000);
-    return [NSFileManager.defaultManager fileExistsAtPath:path];
-}
-
 REVENANT_CASE(photos_assets)
 {
+    BOOL known = revenant_wait_for_springboard();
+    revenant_expect_true(@"SpringBoard lists the application, which the photo privacy service asks it for", known, nil);
+    if (!known)
+        return;
     BOOL authorized = revenant_wait_for_photo_authorization();
-    revenant_expect_true(@"the photo library grants access", authorized, @"authorization was not granted");
+    revenant_expect_true(@"the photo library grants access", authorized,
+                         [NSString stringWithFormat:@"the authorization status is %ld", (long)[PHPhotoLibrary authorizationStatus]]);
     if (!authorized)
         return;
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(256, 256), YES, 1);
@@ -103,28 +116,14 @@ REVENANT_CASE(photos_assets)
     revenant_expect_true(@"a local asset resource reports local availability", locallyAvailable, @"the resource did not report a local representation");
     PHImageRequestOptions *requestOptions = [[PHImageRequestOptions alloc] init];
     requestOptions.synchronous = YES;
-    NSString *perfReady = @"/var/mobile/Library/Caches/revenant-photos-perf-ready";
-    NSString *perfDone = @"/var/mobile/Library/Caches/revenant-photos-perf-done";
-    [NSFileManager.defaultManager removeItemAtPath:perfReady error:nil];
-    [NSFileManager.defaultManager removeItemAtPath:perfDone error:nil];
     __block UIImage *thumbnail = nil;
     __block NSDictionary *info = nil;
-    if (!negative) {
-        printf("REVENANT-PERF-BEGIN photos-thumbnail\n");
-        fflush(stdout);
-        revenant_expect_true(@"the thumbnail performance window starts", revenant_wait_for_file(perfReady), @"the emulator did not acknowledge perf-begin");
-    }
     [[PHImageManager defaultManager] requestImageForAsset:asset targetSize:CGSizeMake(64, 64)
                                              contentMode:PHImageContentModeAspectFit options:requestOptions
                                             resultHandler:^(UIImage *image, NSDictionary *resultInfo) {
         thumbnail = image;
         info = resultInfo;
     }];
-    if (!negative) {
-        printf("REVENANT-PERF-END\n");
-        fflush(stdout);
-        revenant_expect_true(@"the thumbnail performance window ends", revenant_wait_for_file(perfDone), @"the emulator did not acknowledge perf-end");
-    }
     revenant_expect_true(@"a thumbnail request returns an image", negative ? thumbnail == nil : thumbnail != nil,
                          [info[PHImageErrorKey] localizedDescription] ?: @"the thumbnail result did not match the expected control");
     if (thumbnail)

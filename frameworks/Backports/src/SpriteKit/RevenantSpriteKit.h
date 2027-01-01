@@ -23,6 +23,10 @@ typedef UIColor RevenantSKColor;
 typedef NSColor RevenantSKColor;
 #endif
 
+@interface SKNode (RevenantConstraints)
+- (void)revenant_applyConstraintsInTree;
+@end
+
 @interface SKNode (RevenantSpriteKitMatching)
 - (NSArray *)revenant_nodesMatchingPath:(NSString *)path;
 @end

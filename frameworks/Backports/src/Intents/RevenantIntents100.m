@@ -768,36 +768,6 @@ typedef NS_ENUM(NSInteger, RevenantIntentsRideOutcome) {
 
 @end
 
-@implementation INRideDriver (RevenantDeprecatedInitialisers)
-
-static NSString *RevenantRideDriverNameFromComponents(NSPersonNameComponents *components)
-{
-    NSMutableArray *parts = [NSMutableArray array];
-    if (components.givenName.length) {
-        [parts addObject:components.givenName];
-    }
-    if (components.familyName.length) {
-        [parts addObject:components.familyName];
-    }
-    return parts.count ? [parts componentsJoinedByString:@" "] : nil;
-}
-
-- (instancetype)initWithHandle:(NSString *)handle displayName:(NSString *)displayName image:(INImage *)image rating:(NSString *)rating phoneNumber:(NSString *)phoneNumber
-{
-    INPersonHandle *personHandle = [[INPersonHandle alloc] initWithValue:handle type:INPersonHandleTypeUnknown];
-    NSString *name = displayName ?: (handle ?: @"");
-    return [self initWithPersonHandle:personHandle nameComponents:nil displayName:name image:image rating:rating phoneNumber:phoneNumber];
-}
-
-- (instancetype)initWithHandle:(NSString *)handle nameComponents:(NSPersonNameComponents *)nameComponents image:(INImage *)image rating:(NSString *)rating phoneNumber:(NSString *)phoneNumber
-{
-    INPersonHandle *personHandle = [[INPersonHandle alloc] initWithValue:handle type:INPersonHandleTypeUnknown];
-    NSString *name = RevenantRideDriverNameFromComponents(nameComponents) ?: (handle ?: @"");
-    return [self initWithPersonHandle:personHandle nameComponents:nameComponents displayName:name image:image rating:rating phoneNumber:phoneNumber];
-}
-
-@end
-
 static INRecurrenceFrequency RevenantRecurrenceFrequencyFromEventKit(EKRecurrenceFrequency frequency)
 {
     switch (frequency) {

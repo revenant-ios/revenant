@@ -34,8 +34,9 @@ local function xmake(out, name, argv)
     return status, log
 end
 
-local function configure(out, settings)
-    local argv = {"f", "-c", "-P", ".", "-p", "iphoneos", "-a", "armv7", "--emulate=y", "-y"}
+local function configure(out, chosen, settings)
+    local argv = {"f", "-c", "-P", ".", "-p", "iphoneos", "-a", "armv7", "--emulate=y",
+                  "--emulate_firmware=" .. chosen.release .. "+" .. chosen.device:gsub(",", "."), "-y"}
     for key, value in pairs(settings or {}) do
         table.insert(argv, "--" .. key .. "=" .. value)
     end
@@ -57,7 +58,7 @@ local function restore(out, settings)
 end
 
 local function emulate(out, name, chosen, ...)
-    local argv = {"emulate", "-P", ".", "-d", chosen.device, "-r", chosen.release, "-s", chosen.seconds, "-t", chosen.timeout, ...}
+    local argv = {"emulate", "-P", ".", "-s", chosen.seconds, "-t", chosen.timeout, ...}
     local status, log = xmake(out, name, argv)
     local text = io.readfile(log)
     io.write(text)
@@ -85,8 +86,8 @@ end
 local function tests(arguments)
     local chosen = options(arguments, {device = "iPhone4,1", release = "6.1.3", seconds = "240", timeout = "1500"})
     local out = tree.fresh("tests")
-    configure(out)
-    local installed, install_log = xmake(out, "install", {"emulate", "-P", ".", "-d", chosen.device, "-r", chosen.release, "install"})
+    configure(out, chosen)
+    local installed, install_log = xmake(out, "install", {"emulate", "-P", ".", "install"})
     if installed ~= 0 then
         raise("xmake emulate install failed with %s; its log is %s", installed, install_log)
     end
@@ -118,7 +119,7 @@ local function snapshots(arguments)
     local out = tree.fresh("snapshots")
     local shots = path.join(out, "shots")
     os.mkdir(shots)
-    configure(out, {component = "SwiftUIDemo", swiftui_snapshot_only = chosen.only})
+    configure(out, chosen, {component = "SwiftUIDemo", swiftui_snapshot_only = chosen.only})
     local status, folder, log = emulate(out, "launch", chosen, "launch", "space.kern0x1b.swiftui.snapshots", "until-exit")
     restore(out, {component = "", swiftui_snapshot_only = ""})
     local rendered = folder and path.join(folder, "results", "swiftui-snapshots")
@@ -174,7 +175,9 @@ local function snapshots(arguments)
         else
             differs = differs + 1
             print("DIFFERS %s", name)
-            local diff = os.iorunv("diff", {"-u", reference, shot}, {try = true}) or ""
+            local report = path.join(shots, name .. ".diff")
+            os.execv("diff", {"-u", reference, shot}, {try = true, stdout = report})
+            local diff = io.readfile(report)
             local count = 0
             for line in diff:gmatch("[^\n]*\n?") do
                 count = count + 1
@@ -192,7 +195,7 @@ end
 local function perf(arguments)
     local chosen = options(arguments, {device = "iPod4,1", release = "6.0", seconds = "240", timeout = "3000"})
     local out = tree.fresh("perf")
-    configure(out, {swiftui_perf = "y"})
+    configure(out, chosen, {swiftui_perf = "y"})
     local status, folder, log = emulate(out, "launch", chosen, "launch", "space.kern0x1b.swiftui.demo", "until-exit")
     restore(out, {swiftui_perf = "n"})
     local stdout = folder and path.join(folder, "results", "app.stdout")
@@ -210,7 +213,7 @@ end
 local function package(arguments)
     local chosen = options(arguments, {device = "iPhone4,1", release = "6.1.3", seconds = "240", timeout = "3600"})
     local out = tree.fresh("package")
-    configure(out, {component = "SwiftUIDemo"})
+    configure(out, chosen, {component = "SwiftUIDemo"})
     local status, folder, log = emulate(out, "launch", chosen, "launch", "space.kern0x1b.swiftui.demo")
     restore(out, {component = ""})
     local text = io.readfile(log):gsub("\27%[[%d;]*m", "")

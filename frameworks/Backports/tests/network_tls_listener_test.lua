@@ -18,7 +18,7 @@ end
 
 function main()
     local out = workspace.run("backports-tests", "NetworkTLSListener")
-    local identity = identity_fixture.write(out)
+    local identity = identity_fixture.write_source(out)
     local boringssl = os.getenv("REVENANT_BORINGSSL") or raise("REVENANT_BORINGSSL is unset; run this through xmake test")
     assert(os.isfile(path.join(boringssl, "include", "openssl", "err.h")), "the macOS BoringSSL install has no headers: " .. boringssl)
     local host = path.join(out, "host")
@@ -36,17 +36,20 @@ function main()
         clang({"-c", "-fobjc-arc", "-Wno-deprecated-declarations", path.join(tls, file), "-o", object})
         table.insert(options, object)
     end
-    swiftc({fixture, "-o", host})
+    swiftc({fixture, identity, "-o", host})
     swiftc(table.join({"-D", "REVENANT_BACKPORT", "-I", path.join(tls, "RevenantTLS"), "-I", path.join(src, "RevenantNetworkC"), "-Xcc", "-I" .. path.join(boringssl, "include")},
                       os.files(path.join(src, "*.swift")),
-                      {fixture, bridge},
+                      {fixture, identity, bridge},
                       options,
                       renamed,
                       {path.join(boringssl, "lib", "libssl.a"), path.join(boringssl, "lib", "libcrypto.a"), "-lc++", "-o", backport}))
-    os.execv(host, {identity}, {stdout = host .. ".out"})
-    os.execv(backport, {identity}, {stdout = backport .. ".out"})
+    os.execv(host, {}, {stdout = host .. ".out"})
+    os.execv(backport, {}, {stdout = backport .. ".out"})
     local expected, got = io.readfile(host .. ".out"), io.readfile(backport .. ".out")
     assert(#expected > 0, "the host Network TLS listener program printed nothing")
     assert(expected:find("tls listener server negotiated h2", 1, true), "the host did not negotiate h2")
+    if expected ~= got then
+        os.execv("diff", {"-u", host .. ".out", backport .. ".out"}, {try = true})
+    end
     assert(expected == got, "the backport Network TLS differs from the host in " .. out)
 end

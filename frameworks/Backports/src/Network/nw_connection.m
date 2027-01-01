@@ -4,9 +4,7 @@
 #import "../TLS/RevenantTLS/RevenantTLSEngine.h"
 #import "../TLS/RevenantSecProtocolMetadata.h"
 
-#include <assert.h>
 #include <errno.h>
-#include <mach/mach_time.h>
 #include <stdio.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -24,6 +22,17 @@
 
 enum { nw_connection_state_setup = 0 };
 
+@interface RevenantNWSocket : NSObject {
+@public
+    dispatch_source_t _readSource;
+    dispatch_source_t _writeSource;
+    BOOL _writing;
+}
+@end
+
+@implementation RevenantNWSocket
+@end
+
 @interface RevenantNWConnection : NSObject <OS_nw_connection> {
 @public
     RevenantNWEndpointValue *_endpoint;
@@ -38,17 +47,17 @@ enum { nw_connection_state_setup = 0 };
     nw_path_t _currentPath;
     nw_path_monitor_t _monitor;
     RevenantNWEndpointValue *_currentEndpoint;
-    BOOL _started, _cancelled, _finished, _secure, _viable, _viableKnown, _connecting;
+    RevenantNWError *_failure;
+    RevenantNWConnection *_running;
+    BOOL _started, _cancelled, _finished, _secure, _viable, _viableKnown;
     int _socket;
-    int _acceptedSocket;
     RevenantTLSEngine *_ssl;
-    dispatch_source_t _readSource;
-    dispatch_source_t _writeSource;
-    BOOL _readingSource, _handshaking;
+    RevenantNWSocket *_sources;
+    BOOL _handshaking;
     NSMutableArray *_sends;
     NSMutableArray *_receives;
-    NSMutableData *_pendingWrite;
     NSMutableData *_pendingRead;
+    NSMutableArray *_datagrams;
     uint64_t _sentBytes, _receivedBytes;
     uint64_t _startedAtMilliseconds;
     uint32_t _attempts;
@@ -67,6 +76,7 @@ enum { nw_connection_state_setup = 0 };
 @interface RevenantNWSend : NSObject {
 @public
     NSData *_content;
+    NSUInteger _written;
     nw_content_context_t _context;
     bool _isComplete;
     nw_connection_send_completion_t _completion;
@@ -79,6 +89,7 @@ enum { nw_connection_state_setup = 0 };
 @public
     uint32_t _minimum;
     uint32_t _maximum;
+    BOOL _message;
     nw_connection_receive_completion_t _completion;
 }
 @end
@@ -117,29 +128,15 @@ static RevenantNWProtocolOptions *revenant_stack_framer(RevenantNWParameters *pa
 }
 
 static void revenant_deliver_received(RevenantNWConnection *connection);
-static void revenant_ready(RevenantNWConnection *connection);
-static void revenant_tls_pump(RevenantNWConnection *connection);
-static void revenant_handshake(RevenantNWConnection *connection);
+static void revenant_begin(RevenantNWConnection *connection);
 static void revenant_flush(RevenantNWConnection *connection);
-static void revenant_connect_finished(RevenantNWConnection *connection);
-static void revenant_install_sources(RevenantNWConnection *connection);
-static BOOL revenant_take_connected_socket(RevenantNWConnection *connection, int handle, RevenantNWEndpointValue *endpoint);
-static void revenant_stop(RevenantNWConnection *connection, nw_connection_state_t state, RevenantNWError *error);
-static void revenant_readable(RevenantNWConnection *connection);
+static void revenant_fail(RevenantNWConnection *connection, RevenantNWError *error);
 static RevenantSecProtocolOptions *revenant_tls_options(RevenantNWParameters *parameters);
-
-#pragma mark - the state machine
 
 static void revenant_report_state(RevenantNWConnection *connection, nw_connection_state_t state, RevenantNWError *error)
 {
-    if (getenv("REVENANT_TRACE_CONNECTION"))
-        fprintf(stderr, "[%8llu] port: state fd=%d -> %d error=%d/%d\n",
-                (unsigned long long)(mach_absolute_time() / 1000000), connection->_socket, state,
-                error ? error->_domain : 0, error ? error->_code : 0);
     @synchronized(connection) {
-        if (connection->_cancelled && state != nw_connection_state_cancelled)
-            return;
-        if (connection->_value == state && state != nw_connection_state_failed && state != nw_connection_state_ready)
+        if (connection->_value == state || connection->_value == nw_connection_state_cancelled)
             return;
         connection->_value = state;
     }
@@ -165,9 +162,8 @@ static RevenantNWError *revenant_posix_error(void)
 
 #pragma mark - the socket
 
-static void revenant_apply_options(RevenantNWConnection *connection)
+static void revenant_apply_options(RevenantNWConnection *connection, int handle)
 {
-    int handle = connection->_socket;
     RevenantNWParameters *parameters = connection->_parameters;
     RevenantNWProtocolStack *stack = parameters->_stack;
     if (!connection->_isDatagram) {
@@ -244,6 +240,11 @@ static void revenant_apply_options(RevenantNWConnection *connection)
 static void revenant_received(RevenantNWConnection *connection, NSData *bytes)
 {
     connection->_receivedBytes += bytes.length;
+    if (connection->_isDatagram && !connection->_framer) {
+        [connection->_datagrams addObject:bytes];
+        revenant_deliver_received(connection);
+        return;
+    }
     if (connection->_framer) {
         [connection->_framer->_input appendData:bytes];
         if (connection->_framer->_inputHandler)
@@ -273,167 +274,168 @@ static NSData *revenant_framer_message(RevenantNWConnection *connection, BOOL *i
     return nil;
 }
 
-static void revenant_deliver_received(RevenantNWConnection *connection)
+static void revenant_answer(RevenantNWConnection *connection, RevenantNWReceive *receive, NSData *bytes, BOOL final, BOOL complete,
+                            RevenantNWError *error)
 {
-    if (getenv("REVENANT_TRACE_FD"))
-        fprintf(stderr, "[revenant] drain: enter connection=%p state=%d receives=%lu pendingRead=%lu framer=%d\n",
-                (__bridge void *)connection, connection->_value, (unsigned long)connection->_receives.count,
-                (unsigned long)connection->_pendingRead.length, connection->_framer ? 1 : 0);
-    for (RevenantNWReceive *receive in [connection->_receives copy]) {
-        NSData *message = nil;
-        BOOL isComplete = NO;
-        if (connection->_framer && connection->_framer->_delivered.count)
-            message = revenant_framer_message(connection, &isComplete);
-        if (!message)
-            break;
-        if (message.length < receive->_minimum) {
-            [connection->_pendingRead appendData:message];
-            continue;
+    [connection->_receives removeObject:receive];
+    if (!receive->_completion)
+        return;
+    nw_content_context_t context = nil;
+    if (bytes || complete) {
+        context = nw_content_context_create("received");
+        nw_content_context_set_is_final(context, final);
+        if (connection->_lastFramerMessage) {
+            nw_content_context_set_metadata_for_protocol(context, (nw_protocol_metadata_t)connection->_lastFramerMessage);
+            connection->_lastFramerMessage = nil;
         }
-        if (receive->_maximum && message.length > receive->_maximum) {
-            [connection->_pendingRead appendData:message];
-            continue;
-        }
-        nw_content_context_t context = nw_content_context_create("received");
-        if (context) {
-            nw_content_context_set_is_final(context, isComplete);
-            if (connection->_lastFramerMessage) {
-                nw_content_context_set_metadata_for_protocol(context, (nw_protocol_metadata_t)connection->_lastFramerMessage);
-                connection->_lastFramerMessage = nil;
-            }
-        }
-        dispatch_data_t payload = dispatch_data_create((const void *)message.bytes, message.length, connection->_queue,
-                                                       DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-        [connection->_receives removeObject:receive];
-        if (receive->_completion)
-            receive->_completion(payload, context, isComplete, NULL);
-        break;
     }
-    if (connection->_pendingRead.length && !connection->_framer) {
-        for (RevenantNWReceive *receive in [connection->_receives copy]) {
-            NSUInteger take = connection->_pendingRead.length;
-            if (receive->_maximum && take > receive->_maximum)
-                take = receive->_maximum;
-            if (getenv("REVENANT_TRACE_FD"))
-                fprintf(stderr, "[revenant] drain: stream take=%lu min=%u max=%u\n", (unsigned long)take,
-                        receive->_minimum, receive->_maximum);
-            if (take < receive->_minimum)
-                break;
-            NSData *message = [connection->_pendingRead subdataWithRange:NSMakeRange(0, take)];
-            [connection->_pendingRead replaceBytesInRange:NSMakeRange(0, take) withBytes:NULL length:0];
-            BOOL more = connection->_pendingRead.length > 0;
-            nw_content_context_t context = nw_content_context_create("received");
-            if (context)
-                nw_content_context_set_is_final(context, !more);
-            dispatch_data_t payload = dispatch_data_create((const void *)message.bytes, message.length, connection->_queue,
-                                                           DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-            [connection->_receives removeObject:receive];
-            if (receive->_completion)
-                receive->_completion(payload, context, !more, NULL);
-            break;
-        }
+    dispatch_data_t payload = bytes ? dispatch_data_create(bytes.bytes, bytes.length, connection->_queue, DISPATCH_DATA_DESTRUCTOR_DEFAULT) : nil;
+    receive->_completion(payload, context, complete, error);
+}
+
+static void revenant_end_operations(RevenantNWConnection *connection, BOOL complete, RevenantNWError *receiveError, RevenantNWError *sendError)
+{
+    for (RevenantNWReceive *receive in [connection->_receives copy])
+        revenant_answer(connection, receive, nil, YES, complete, receiveError);
+    for (RevenantNWSend *send in [connection->_sends copy]) {
+        [connection->_sends removeObject:send];
+        if (send->_completion)
+            send->_completion(sendError);
     }
 }
 
-static void revenant_dump(RevenantNWConnection *connection, const char *where)
+static RevenantNWError *revenant_refusal(RevenantNWConnection *connection)
 {
-    if (!getenv("REVENANT_TRACE_CONNECTION"))
+    switch (connection->_value) {
+        case nw_connection_state_cancelled:
+            return revenant_error(nw_error_domain_posix, ECANCELED);
+        case nw_connection_state_failed:
+            return revenant_error(nw_error_domain_posix, ENOTCONN);
+        default:
+            return nil;
+    }
+}
+
+static void revenant_deliver_received(RevenantNWConnection *connection)
+{
+    while (connection->_receives.count) {
+        RevenantNWReceive *receive = connection->_receives.firstObject;
+        if (connection->_framer) {
+            BOOL complete = NO;
+            NSData *message = revenant_framer_message(connection, &complete);
+            if (!message)
+                break;
+            revenant_answer(connection, receive, message, complete, complete, nil);
+            continue;
+        }
+        if (connection->_isDatagram) {
+            NSData *message = connection->_datagrams.firstObject;
+            if (!message)
+                break;
+            [connection->_datagrams removeObjectAtIndex:0];
+            revenant_answer(connection, receive, message, NO, YES, nil);
+            continue;
+        }
+        NSUInteger length = connection->_pendingRead.length;
+        if (!length || (!connection->_finished && (receive->_message || length < receive->_minimum)))
+            break;
+        NSUInteger take = receive->_maximum ? MIN(length, receive->_maximum) : length;
+        NSData *bytes = [connection->_pendingRead subdataWithRange:NSMakeRange(0, take)];
+        [connection->_pendingRead replaceBytesInRange:NSMakeRange(0, take) withBytes:NULL length:0];
+        revenant_answer(connection, receive, bytes, YES, connection->_finished && take == length, nil);
+    }
+}
+
+static void revenant_finish_reading(RevenantNWConnection *connection)
+{
+    connection->_finished = YES;
+    if (connection->_sources)
+        dispatch_source_cancel(connection->_sources->_readSource);
+    revenant_deliver_received(connection);
+    for (RevenantNWReceive *receive in [connection->_receives copy])
+        revenant_answer(connection, receive, nil, YES, YES, nil);
+}
+
+static void revenant_want_write(RevenantNWConnection *connection, BOOL wanted)
+{
+    RevenantNWSocket *sources = connection->_sources;
+    if (!sources || sources->_writing == wanted)
         return;
-    uintptr_t read_data = connection->_readSource ? dispatch_source_get_data(connection->_readSource) : 0;
-    fprintf(stderr, "[revenant] %s fd=%d state=%d queue=%p readSource=%p over=%d writeSource=%p over=%d writing=%d "
-                    "started=%d cancelled=%d datagram=%d secure=%d sends=%lu receives=%lu\n",
-            where, connection->_socket, connection->_value, (__bridge void *)connection->_queue,
-            (__bridge void *)connection->_readSource, (int)read_data, (__bridge void *)connection->_writeSource,
-            connection->_writeSource ? (int)dispatch_source_get_data(connection->_writeSource) : 0,
-            connection->_readingSource, connection->_started, connection->_cancelled, connection->_isDatagram,
-            connection->_secure, (unsigned long)connection->_sends.count, (unsigned long)connection->_receives.count);
+    sources->_writing = wanted;
+    if (wanted)
+        dispatch_resume(sources->_writeSource);
+    else
+        dispatch_suspend(sources->_writeSource);
+}
+
+static RevenantNWError *revenant_put(RevenantNWConnection *connection, RevenantNWSend *send, BOOL *blocked)
+{
+    NSUInteger length = send->_content.length;
+    while (send->_written < length) {
+        const uint8_t *bytes = (const uint8_t *)send->_content.bytes + send->_written;
+        if (connection->_ssl) {
+            size_t put = 0;
+            OSStatus status = RevenantTLSEngineWrite(connection->_ssl, bytes, length - send->_written, &put);
+            send->_written += put;
+            connection->_sentBytes += put;
+            *blocked = status == errSSLWouldBlock;
+            if (*blocked)
+                return nil;
+            if (status != noErr)
+                return revenant_error(nw_error_domain_tls, (int)status);
+            continue;
+        }
+        ssize_t result = write(connection->_socket, bytes, length - send->_written);
+        if (result < 0 && errno == EINTR)
+            continue;
+        if (result < 0) {
+            *blocked = errno == EAGAIN || errno == ENOBUFS;
+            return *blocked ? nil : revenant_posix_error();
+        }
+        send->_written += (NSUInteger)result;
+        connection->_sentBytes += (uint64_t)result;
+    }
+    return nil;
 }
 
 static void revenant_flush(RevenantNWConnection *connection)
 {
-    revenant_dump(connection, "flush");
-    while (connection->_pendingWrite.length) {
-        size_t length = connection->_pendingWrite.length;
-        ssize_t put = write(connection->_socket, connection->_pendingWrite.bytes, length);
-        if (put > 0)
-            length = (size_t)put;
-        else if (put < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+    BOOL blocked = NO;
+    while (connection->_value == nw_connection_state_ready && connection->_sends.count) {
+        RevenantNWSend *send = connection->_sends.firstObject;
+        RevenantNWError *error = revenant_put(connection, send, &blocked);
+        if (blocked)
             break;
-        else {
-            revenant_report_state(connection, nw_connection_state_failed, revenant_posix_error());
+        if (error) {
+            revenant_fail(connection, error);
             return;
         }
-        [connection->_pendingWrite replaceBytesInRange:NSMakeRange(0, length) withBytes:NULL length:0];
-    }
-    while (connection->_sends.count && !connection->_pendingWrite.length) {
-        RevenantNWSend *send = connection->_sends.firstObject;
-        NSData *content = send->_content;
-        size_t length = content.length;
-        nw_connection_send_completion_t completion = send->_completion;
         [connection->_sends removeObjectAtIndex:0];
-        if (connection->_ssl) {
-            size_t written = 0;
-            OSStatus status = RevenantTLSEngineWrite(connection->_ssl, content.bytes, length, &written);
-            length = written;
-            if (status == errSSLWouldBlock) {
-                [connection->_sends insertObject:send atIndex:0];
-                break;
-            }
-            if (status != noErr) {
-                if (completion)
-                    completion(revenant_error(nw_error_domain_tls, (int)status));
-                revenant_report_state(connection, nw_connection_state_failed, revenant_error(nw_error_domain_tls, (int)status));
-                return;
-            }
-        } else {
-            ssize_t put = write(connection->_socket, content.bytes, length);
-            if (put > 0)
-                length = (size_t)put;
-            else if (put < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                [connection->_pendingWrite appendData:content];
-                [connection->_sends insertObject:send atIndex:0];
-                break;
-            } else {
-                if (completion)
-                    completion(revenant_posix_error());
-                revenant_report_state(connection, nw_connection_state_failed, revenant_posix_error());
-                return;
-            }
+        if (send->_isComplete && send->_context && nw_content_context_get_is_final(send->_context) && !connection->_isDatagram) {
+            if (connection->_ssl)
+                RevenantTLSEngineClose(connection->_ssl);
+            shutdown(connection->_socket, SHUT_WR);
         }
-        connection->_sentBytes += length;
-        if (completion)
-            completion(NULL);
+        if (send->_completion)
+            send->_completion(nil);
     }
-    if (connection->_writeSource && !connection->_connecting) {
-        if (connection->_pendingWrite.length || connection->_sends.count) {
-            if (!connection->_readingSource) {
-                dispatch_resume(connection->_writeSource);
-                connection->_readingSource = YES;
-            }
-        } else if (connection->_readingSource) {
-            dispatch_suspend(connection->_writeSource);
-            connection->_readingSource = NO;
-        }
-    }
+    revenant_want_write(connection, blocked);
 }
 
 static void revenant_tls_pump(RevenantNWConnection *connection)
 {
     uint8_t buffer[16384];
-    for (;;) {
+    while (connection->_ssl && !connection->_finished) {
         size_t length = 0;
         OSStatus status = RevenantTLSEngineRead(connection->_ssl, buffer, sizeof buffer, &length);
         if (status == errSSLWouldBlock)
             return;
         if (status == errSSLClosedGraceful || status == errSSLClosedNoNotify) {
-            connection->_finished = YES;
-            revenant_deliver_received(connection);
-            revenant_report_state(connection, nw_connection_state_cancelled, nil);
+            revenant_finish_reading(connection);
             return;
         }
         if (status != noErr) {
-            connection->_finished = YES;
-            revenant_report_state(connection, nw_connection_state_failed, revenant_error(nw_error_domain_tls, (int)status));
+            revenant_fail(connection, revenant_error(nw_error_domain_tls, (int)status));
             return;
         }
         revenant_received(connection, [NSData dataWithBytes:buffer length:length]);
@@ -442,35 +444,21 @@ static void revenant_tls_pump(RevenantNWConnection *connection)
 
 static void revenant_readable(RevenantNWConnection *connection)
 {
-    if (getenv("REVENANT_TRACE_FD"))
-        fprintf(stderr, "[revenant] readable: fd=%d\n", connection->_socket);
-    revenant_dump(connection, "read");
-    uint8_t buffer[16384];
-    while (YES) {
+    uint8_t buffer[65536];
+    while (connection->_socket >= 0 && !connection->_finished) {
         ssize_t got = read(connection->_socket, buffer, sizeof buffer);
-        if (getenv("REVENANT_TRACE_FD"))
-            fprintf(stderr, "[revenant] read: fd=%d connection=%p state=%d got=%zd errno=%d receives=%lu pendingRead=%lu\n",
-                    connection->_socket, (__bridge void *)connection, connection->_value, got, got < 0 ? errno : 0,
-                    (unsigned long)connection->_receives.count, (unsigned long)connection->_pendingRead.length);
-        if (got > 0) {
+        if (got > 0 || (got == 0 && connection->_isDatagram)) {
             revenant_received(connection, [NSData dataWithBytes:buffer length:(NSUInteger)got]);
-            if (connection->_cancelled || connection->_finished)
-                return;
-            if ((NSUInteger)got < sizeof buffer)
-                return;
             continue;
         }
         if (got == 0) {
-            connection->_finished = YES;
-            revenant_deliver_received(connection);
-            revenant_report_state(connection, nw_connection_state_cancelled, nil);
+            revenant_finish_reading(connection);
             return;
         }
-        if (errno == EAGAIN || errno == EWOULDBLOCK)
-            return;
         if (errno == EINTR)
             continue;
-        revenant_report_state(connection, nw_connection_state_failed, revenant_posix_error());
+        if (errno != EAGAIN)
+            revenant_fail(connection, revenant_posix_error());
         return;
     }
 }
@@ -491,29 +479,39 @@ static void revenant_tls_publish_metadata(RevenantNWConnection *connection)
     metadata.ocspResponse = ocsp ? [NSData dataWithBytes:ocsp length:length] : nil;
 }
 
+static void revenant_established(RevenantNWConnection *connection)
+{
+    revenant_report_state(connection, nw_connection_state_ready, nil);
+    connection->_viable = YES;
+    connection->_viableKnown = YES;
+    if (connection->_viability)
+        connection->_viability(true);
+    revenant_flush(connection);
+}
+
 static void revenant_handshake(RevenantNWConnection *connection)
 {
     OSStatus status = RevenantTLSEngineHandshake(connection->_ssl);
-    if (status == noErr) {
-        connection->_handshaking = NO;
-        revenant_tls_publish_metadata(connection);
-        revenant_report_state(connection, nw_connection_state_ready, nil);
+    if (status == errSSLWouldBlock) {
+        revenant_want_write(connection, RevenantTLSEngineWantsWrite(connection->_ssl));
         return;
     }
-    if (status == errSSLWouldBlock)
+    if (status != noErr) {
+        revenant_fail(connection, revenant_error(nw_error_domain_tls, (int)status));
         return;
-    revenant_report_state(connection, nw_connection_state_failed, revenant_error(nw_error_domain_tls, (int)status));
+    }
+    connection->_handshaking = NO;
+    revenant_want_write(connection, NO);
+    revenant_tls_publish_metadata(connection);
+    revenant_established(connection);
+    revenant_tls_pump(connection);
 }
 
 #pragma mark - opening and closing
 
 static void revenant_watch_path(RevenantNWConnection *connection)
 {
-    if (connection->_monitor)
-        return;
     nw_path_monitor_t monitor = nw_path_monitor_create();
-    if (!monitor)
-        return;
     connection->_monitor = monitor;
     nw_path_monitor_set_queue(monitor, connection->_queue);
     __weak RevenantNWConnection *weak = connection;
@@ -521,13 +519,23 @@ static void revenant_watch_path(RevenantNWConnection *connection)
         RevenantNWConnection *self = weak;
         if (!self || self->_cancelled)
             return;
+        nw_path_t before = self->_currentPath;
+        if (before && nw_path_is_equal(before, path))
+            return;
         self->_currentPath = path;
         BOOL satisfied = nw_path_get_status(path) == nw_path_status_satisfied;
         if (self->_path)
             self->_path(path);
-        if (!self->_viableKnown || self->_viable != satisfied) {
+        if (!before) {
+            revenant_begin(self);
+            return;
+        }
+        if (satisfied && self->_value == nw_connection_state_waiting) {
+            nw_connection_restart((nw_connection_t)self);
+            return;
+        }
+        if (self->_viableKnown && self->_viable != satisfied) {
             self->_viable = satisfied;
-            self->_viableKnown = YES;
             if (self->_viability)
                 self->_viability(satisfied);
         }
@@ -554,90 +562,70 @@ static void revenant_make_framer(RevenantNWConnection *connection)
     connection->_framer = framer;
 }
 
-static void revenant_install_sources(RevenantNWConnection *connection)
+static void revenant_release_socket(RevenantNWConnection *connection)
 {
-    if (connection->_readSource || connection->_writeSource)
-        return;
-    if (getenv("REVENANT_TRACE_FD"))
-        fprintf(stderr, "[revenant] sources: fd=%d connecting=%d queue=%p\n", connection->_socket,
-                connection->_connecting, (__bridge void *)connection->_queue);
-    connection->_readSource = connection->_connecting ? NULL : revenant_nw_read_source(connection->_socket, connection->_queue);
-    if (connection->_readSource) {
-        __weak RevenantNWConnection *weak = connection;
-        dispatch_source_set_event_handler(connection->_readSource, ^{
-            RevenantNWConnection *self = weak;
-            if (!self || self->_cancelled)
-                return;
-            if (self->_ssl && self->_handshaking) {
-                revenant_handshake(self);
-                return;
-            }
-            if (self->_ssl) {
-                revenant_tls_pump(self);
-                return;
-            }
-            revenant_readable(self);
-            if (!self->_cancelled)
-                revenant_flush(self);
-        });
+    if (connection->_ssl) {
+        RevenantTLSEngineClose(connection->_ssl);
+        RevenantTLSEngineFree(connection->_ssl);
+        connection->_ssl = NULL;
     }
-    connection->_writeSource = revenant_nw_write_source(connection->_socket, connection->_queue);
-    if (connection->_writeSource) {
-        __weak RevenantNWConnection *weak = connection;
-        dispatch_source_set_event_handler(connection->_writeSource, ^{
-            RevenantNWConnection *self = weak;
-            if (!self || self->_cancelled)
-                return;
-            if (self->_connecting) {
-                revenant_connect_finished(self);
-                return;
-            }
-            revenant_flush(self);
-        });
-        if (connection->_connecting) {
-            dispatch_resume(connection->_writeSource);
-            connection->_readingSource = YES;
-            return;
-        }
+    connection->_handshaking = NO;
+    if (connection->_sources) {
+        revenant_want_write(connection, YES);
+        dispatch_source_cancel(connection->_sources->_readSource);
+        dispatch_source_cancel(connection->_sources->_writeSource);
+        connection->_sources = nil;
+    } else if (connection->_socket >= 0) {
+        close(connection->_socket);
     }
-    revenant_flush(connection);
+    connection->_socket = -1;
 }
 
-static void revenant_connect_finished(RevenantNWConnection *connection)
+static void revenant_install_sources(RevenantNWConnection *connection)
 {
-    if (connection->_readSource)
-        return;
-    int failure = 0;
-    socklen_t length = sizeof failure;
-    if (getsockopt(connection->_socket, SOL_SOCKET, SO_ERROR, &failure, &length) != 0)
-        failure = errno;
-    connection->_connecting = NO;
-    if (connection->_writeSource && connection->_readingSource) {
-        dispatch_suspend(connection->_writeSource);
-        connection->_readingSource = NO;
-    }
-    if (failure) {
-        revenant_stop(connection, nw_connection_state_failed, revenant_error(nw_error_domain_posix, failure));
-        return;
-    }
-    revenant_ready(connection);
+    RevenantNWSocket *sources = [[RevenantNWSocket alloc] init];
+    int handle = connection->_socket;
+    sources->_readSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)handle, 0, connection->_queue);
+    sources->_writeSource = dispatch_source_create(DISPATCH_SOURCE_TYPE_WRITE, (uintptr_t)handle, 0, connection->_queue);
+    dispatch_group_t cancelled = dispatch_group_create();
+    dispatch_block_t leave = ^{
+        dispatch_group_leave(cancelled);
+    };
+    dispatch_group_enter(cancelled);
+    dispatch_group_enter(cancelled);
+    dispatch_source_set_cancel_handler(sources->_readSource, leave);
+    dispatch_source_set_cancel_handler(sources->_writeSource, leave);
+    dispatch_group_notify(cancelled, connection->_queue, ^{
+        close(handle);
+    });
+    __weak RevenantNWConnection *weak = connection;
+    __weak RevenantNWSocket *current = sources;
+    dispatch_source_set_event_handler(sources->_readSource, ^{
+        RevenantNWConnection *self = weak;
+        if (!self || !self->_sources || self->_sources != current)
+            return;
+        if (self->_handshaking)
+            revenant_handshake(self);
+        else if (self->_ssl)
+            revenant_tls_pump(self);
+        else
+            revenant_readable(self);
+    });
+    dispatch_source_set_event_handler(sources->_writeSource, ^{
+        RevenantNWConnection *self = weak;
+        if (!self || !self->_sources || self->_sources != current)
+            return;
+        if (self->_handshaking)
+            revenant_handshake(self);
+        else
+            revenant_flush(self);
+    });
+    connection->_sources = sources;
+    dispatch_resume(sources->_readSource);
 }
 
 void RevenantNWConnectionAttach(nw_connection_t value, int handle, BOOL connected)
 {
-    if (getenv("REVENANT_TRACE_CONNECTION")) {
-        RevenantNWConnection *attached = (RevenantNWConnection *)value;
-        unsigned peer_port = 0;
-        struct sockaddr_storage peer;
-        socklen_t peer_length = sizeof peer;
-        memset(&peer, 0, sizeof peer);
-        if (getpeername(handle, (struct sockaddr *)&peer, &peer_length) == 0)
-            peer_port = revenant_nw_sockaddr_port((const struct sockaddr *)&peer);
-        fprintf(stderr, "[%8llu] port: attached fd=%d peerPort=%u connected=%d queue=%p datagram=%d secure=%d\n",
-                (unsigned long long)(mach_absolute_time() / 1000000), handle, peer_port, connected,
-                attached ? (__bridge void *)attached->_queue : NULL, attached ? attached->_isDatagram : 0,
-                attached ? attached->_secure : 0);
-    }
     RevenantNWConnection *connection = (RevenantNWConnection *)value;
     (void)connected;
     if (!connection || handle < 0)
@@ -646,9 +634,7 @@ void RevenantNWConnectionAttach(nw_connection_t value, int handle, BOOL connecte
         if (connection->_cancelled)
             return;
         connection->_socket = handle;
-        connection->_acceptedSocket = handle;
         connection->_currentEndpoint = connection->_endpoint;
-        assert(connection->_socket == handle);
     }
     revenant_nw_set_nonblocking(handle);
     RevenantNWParameters *parameters = connection->_parameters;
@@ -687,10 +673,6 @@ BOOL RevenantNWConnectionTakeSocket(nw_connection_t value, int *out_handle, void
 
 static void revenant_ready(RevenantNWConnection *connection)
 {
-    if (connection->_cancelled)
-        return;
-    revenant_report_state(connection, nw_connection_state_preparing, nil);
-    revenant_watch_path(connection);
     RevenantNWProtocolMetadata *ip = [[RevenantNWProtocolMetadata alloc] init];
     ip->_definition = (RevenantNWProtocolDefinition *)nw_protocol_copy_ip_definition();
     ip->_values = [NSMutableDictionary dictionary];
@@ -733,29 +715,46 @@ static void revenant_ready(RevenantNWConnection *connection)
                                                    reason, sizeof reason, &status);
         if (!connection->_ssl) {
             fprintf(stderr, "Network: TLS setting refused: %s\n", reason);
-            revenant_report_state(connection, nw_connection_state_failed, revenant_error(nw_error_domain_tls, (int)status));
+            revenant_fail(connection, revenant_error(nw_error_domain_tls, (int)status));
             return;
         }
         connection->_handshaking = YES;
         revenant_handshake(connection);
-        if (connection->_handshaking)
-            return;
-        if (connection->_cancelled)
-            return;
+        return;
     }
-    revenant_report_state(connection, nw_connection_state_ready, nil);
+    revenant_established(connection);
 }
 
-static BOOL revenant_take_connected_socket(RevenantNWConnection *connection, int handle, RevenantNWEndpointValue *endpoint)
+static void revenant_connected(RevenantNWConnection *connection, int handle, uint32_t attempt)
 {
-    @synchronized(connection) {
-        if (connection->_cancelled)
-            return NO;
+    dispatch_async(connection->_queue, ^{
+        if (connection->_value != nw_connection_state_preparing || connection->_attempts != attempt) {
+            close(handle);
+            return;
+        }
         connection->_socket = handle;
-        connection->_currentEndpoint = endpoint;
+        connection->_currentEndpoint = connection->_endpoint;
         revenant_nw_set_nonblocking(handle);
-        return YES;
-    }
+        revenant_ready(connection);
+    });
+}
+
+static void revenant_wait(RevenantNWConnection *connection, RevenantNWError *error, uint32_t attempt)
+{
+    dispatch_async(connection->_queue, ^{
+        if (connection->_value != nw_connection_state_preparing || connection->_attempts != attempt)
+            return;
+        connection->_failure = error;
+        revenant_end_operations(connection, YES, error, error);
+        revenant_report_state(connection, nw_connection_state_waiting, error);
+    });
+}
+
+static RevenantNWError *revenant_resolution_error(int failure)
+{
+    enum { NO_SUCH_RECORD = -65554, UNKNOWN = -65537, TIMED_OUT = -65568 };
+    int code = failure == EAI_NONAME || failure == EAI_NODATA ? NO_SUCH_RECORD : failure == EAI_AGAIN ? TIMED_OUT : UNKNOWN;
+    return revenant_error(nw_error_domain_dns, code);
 }
 
 static RevenantSecProtocolOptions *revenant_tls_options(RevenantNWParameters *parameters)
@@ -764,156 +763,115 @@ static RevenantSecProtocolOptions *revenant_tls_options(RevenantNWParameters *pa
     return tls ? tls->_objects[@"sec_protocol_options"] : nil;
 }
 
+static int revenant_connect(RevenantNWConnection *connection, int family, int type, int protocol, const struct sockaddr *address,
+                            socklen_t length, int *failure)
+{
+    int handle = revenant_nw_blocking_socket(family, type, protocol);
+    if (handle < 0) {
+        *failure = errno;
+        return -1;
+    }
+    revenant_apply_options(connection, handle);
+    if (connect(handle, address, length) == 0)
+        return handle;
+    *failure = errno;
+    close(handle);
+    return -1;
+}
+
 static void revenant_open(RevenantNWConnection *connection)
 {
-    RevenantNWConnection *self = connection;
     RevenantNWEndpointValue *endpoint = connection->_endpoint;
-    RevenantNWParameters *parameters = connection->_parameters;
-    connection->_isDatagram = revenant_is_datagram(parameters);
-    connection->_secure = revenant_is_secure(parameters);
-
-    struct addrinfo hints;
-    memset(&hints, 0, sizeof hints);
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = connection->_isDatagram ? SOCK_DGRAM : SOCK_STREAM;
-    hints.ai_protocol = connection->_isDatagram ? IPPROTO_UDP : IPPROTO_TCP;
-    const char *host = endpoint->_hostname.UTF8String;
-    const char *service = endpoint->_port.length ? endpoint->_port.UTF8String : NULL;
-
-    int last = ECONNREFUSED;
-    RevenantNWPrivacyContext *privacy = parameters->_privacyContext;
-    if (host && privacy && privacy->_requireEncrypted) {
-        dispatch_async(connection->_queue, ^{
-            revenant_report_state(connection, nw_connection_state_failed, revenant_error(nw_error_domain_dns, EAI_FAIL));
-        });
+    uint32_t attempt = connection->_attempts;
+    int type = connection->_isDatagram ? SOCK_DGRAM : SOCK_STREAM;
+    int protocol = connection->_isDatagram ? IPPROTO_UDP : IPPROTO_TCP;
+    RevenantNWPrivacyContext *privacy = connection->_parameters->_privacyContext;
+    if (endpoint->_hostname && privacy && privacy->_requireEncrypted) {
+        revenant_fail(connection, revenant_error(nw_error_domain_dns, EAI_FAIL));
         return;
     }
-    if (host) {
-        struct addrinfo *list = NULL;
-        int failure = getaddrinfo(host, service, &hints, &list);
-        if (failure != 0 || !list) {
-            last = failure ? failure : EAI_NONAME;
-            dispatch_async(connection->_queue, ^{
-                revenant_report_state(connection, nw_connection_state_failed, revenant_error(nw_error_domain_dns, failure));
-            });
-            return;
-        }
-        for (struct addrinfo *entry = list; entry; entry = entry->ai_next) {
-            int handle = revenant_nw_blocking_socket(entry->ai_family, entry->ai_socktype, entry->ai_protocol);
-            if (handle < 0) {
-                last = errno;
-                continue;
-            }
-            connection->_socket = handle;
-            revenant_apply_options(connection);
-            if (connect(handle, entry->ai_addr, entry->ai_addrlen) == 0) {
-                freeaddrinfo(list);
-                if (!revenant_take_connected_socket(self, handle, endpoint)) {
-                    close(handle);
-                    return;
-                }
-                dispatch_async(connection->_queue, ^{
-                    revenant_install_sources(self);
-                    revenant_ready(self);
-                });
+    dispatch_async(connection->_connectQueue, ^{
+        int failure = ECONNREFUSED;
+        int handle = -1;
+        if (endpoint->_hostname) {
+            struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = type, .ai_protocol = protocol};
+            struct addrinfo *list = NULL;
+            const char *service = endpoint->_port.length ? endpoint->_port.UTF8String : NULL;
+            int unresolved = getaddrinfo(endpoint->_hostname.UTF8String, service, &hints, &list);
+            if (unresolved) {
+                revenant_wait(connection, revenant_resolution_error(unresolved), attempt);
                 return;
             }
-            last = errno;
-            close(handle);
-            connection->_socket = -1;
-        }
-        freeaddrinfo(list);
-    } else if (endpoint->_address.length) {
-        struct sockaddr_storage address;
-        memset(&address, 0, sizeof address);
-        memcpy(&address, endpoint->_address.bytes, MIN(endpoint->_address.length, sizeof address));
-        int family = address.ss_family;
-        int type = connection->_isDatagram ? SOCK_DGRAM : SOCK_STREAM;
-        int protocol = connection->_isDatagram ? IPPROTO_UDP : IPPROTO_TCP;
-        int handle = revenant_nw_blocking_socket(family, type, protocol);
-        if (handle < 0) {
-            revenant_report_state(connection, nw_connection_state_failed, revenant_posix_error());
-            return;
-        }
-        connection->_socket = handle;
-        revenant_apply_options(connection);
-        if (connect(handle, (struct sockaddr *)&address, (socklen_t)endpoint->_address.length) != 0) {
-            last = errno;
-            close(handle);
-            connection->_socket = -1;
+            for (struct addrinfo *entry = list; entry && handle < 0; entry = entry->ai_next)
+                handle = revenant_connect(connection, entry->ai_family, type, protocol, entry->ai_addr, entry->ai_addrlen, &failure);
+            freeaddrinfo(list);
+        } else if (endpoint->_address.length) {
+            const struct sockaddr *address = endpoint->_address.bytes;
+            handle = revenant_connect(connection, address->sa_family, type, protocol, address, (socklen_t)endpoint->_address.length, &failure);
         } else {
-            if (!revenant_take_connected_socket(self, handle, endpoint)) {
-                close(handle);
-                return;
-            }
-            dispatch_async(connection->_queue, ^{
-                revenant_install_sources(self);
-                revenant_ready(self);
-            });
+            revenant_wait(connection, revenant_resolution_error(EAI_NONAME), attempt);
             return;
         }
-    } else {
-        revenant_report_state(connection, nw_connection_state_failed, revenant_error(nw_error_domain_dns, EAI_NONAME));
-        return;
-    }
-    dispatch_async(connection->_queue, ^{
-        revenant_report_state(connection, nw_connection_state_failed, revenant_error(nw_error_domain_posix, last));
+        if (handle < 0)
+            revenant_wait(connection, revenant_error(nw_error_domain_posix, failure), attempt);
+        else
+            revenant_connected(connection, handle, attempt);
     });
 }
 
-static void revenant_stop(RevenantNWConnection *connection, nw_connection_state_t state, RevenantNWError *error)
+static void revenant_fail(RevenantNWConnection *connection, RevenantNWError *error)
+{
+    if (connection->_value == nw_connection_state_failed || connection->_value == nw_connection_state_cancelled)
+        return;
+    revenant_release_socket(connection);
+    connection->_failure = error;
+    revenant_end_operations(connection, YES, error, error);
+    revenant_report_state(connection, nw_connection_state_failed, error);
+}
+
+static void revenant_cancel(RevenantNWConnection *connection, BOOL force)
 {
     @synchronized(connection) {
-        if (connection->_cancelled && state != nw_connection_state_cancelled)
+        if (connection->_cancelled)
             return;
-        connection->_cancelled = state == nw_connection_state_cancelled;
+        connection->_cancelled = YES;
     }
-    if (connection->_readSource) {
-        dispatch_source_cancel(connection->_readSource);
-        connection->_readSource = nil;
-        connection->_socket = -1;
+    if (force && connection->_socket >= 0) {
+        struct linger reset = {1, 0};
+        setsockopt(connection->_socket, SOL_SOCKET, SO_LINGER, &reset, sizeof reset);
     }
-    if (connection->_writeSource) {
-        if (connection->_readingSource)
-            dispatch_resume(connection->_writeSource);
-        dispatch_source_cancel(connection->_writeSource);
-        connection->_writeSource = nil;
-        connection->_readingSource = NO;
-    }
-    if (connection->_ssl) {
-        RevenantTLSEngineClose(connection->_ssl);
-        RevenantTLSEngineFree(connection->_ssl);
-        connection->_ssl = NULL;
-    }
-    if (connection->_socket >= 0) {
-        close(connection->_socket);
-        connection->_socket = -1;
-    }
+    revenant_release_socket(connection);
     if (connection->_monitor) {
         nw_path_monitor_cancel(connection->_monitor);
         connection->_monitor = nil;
     }
+    RevenantNWError *cancelled = revenant_error(nw_error_domain_posix, ECANCELED);
+    revenant_end_operations(connection, NO, cancelled, cancelled);
+    revenant_report_state(connection, nw_connection_state_cancelled, connection->_failure);
     connection->_path = nil;
     connection->_viability = nil;
     connection->_betterPath = nil;
     connection->_state = nil;
+    connection->_running = nil;
+}
 
-    for (RevenantNWReceive *receive in [connection->_receives copy]) {
-        [connection->_receives removeObject:receive];
-        if (receive->_completion)
-            receive->_completion(NULL, NULL, true, error);
-    }
-    for (RevenantNWSend *send in [connection->_sends copy]) {
-        [connection->_sends removeObject:send];
-        if (send->_completion)
-            send->_completion(error);
-    }
-    revenant_report_state(connection, state, error);
+static void revenant_begin(RevenantNWConnection *connection)
+{
+    revenant_report_state(connection, nw_connection_state_preparing, nil);
+    if (connection->_socket >= 0)
+        revenant_ready(connection);
+    else
+        revenant_open(connection);
+}
+
+static dispatch_queue_t revenant_queue(RevenantNWConnection *connection)
+{
+    return connection->_queue ?: dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
 }
 
 #pragma mark - the calls
 
-nw_connection_t BACKPORT_IMPL(nw_connection_create)(nw_endpoint_t endpoint, nw_parameters_t parameters)
+BACKPORT_RETAINED nw_connection_t BACKPORT_IMPL(nw_connection_create)(nw_endpoint_t endpoint, nw_parameters_t parameters)
 {
     if (!endpoint || !parameters)
         return nil;
@@ -921,22 +879,21 @@ nw_connection_t BACKPORT_IMPL(nw_connection_create)(nw_endpoint_t endpoint, nw_p
     connection->_endpoint = (RevenantNWEndpointValue *)endpoint;
     connection->_parameters = (RevenantNWParameters *)parameters;
     connection->_socket = -1;
-    connection->_acceptedSocket = -1;
     connection->_connectQueue = dispatch_queue_create("revenant.connect", DISPATCH_QUEUE_SERIAL);
     connection->_sends = [NSMutableArray array];
     connection->_receives = [NSMutableArray array];
-    connection->_pendingWrite = [NSMutableData data];
+    connection->_datagrams = [NSMutableArray array];
     connection->_pendingRead = [NSMutableData data];
     connection->_value = nw_connection_state_setup;
     return connection;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_connection_copy_endpoint)(nw_connection_t connection)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_connection_copy_endpoint)(nw_connection_t connection)
 {
     return connection ? ((RevenantNWConnection *)connection)->_endpoint : NULL;
 }
 
-nw_parameters_t BACKPORT_IMPL(nw_connection_copy_parameters)(nw_connection_t connection)
+BACKPORT_RETAINED nw_parameters_t BACKPORT_IMPL(nw_connection_copy_parameters)(nw_connection_t connection)
 {
     return connection ? ((RevenantNWConnection *)connection)->_parameters : NULL;
 }
@@ -980,23 +937,15 @@ void BACKPORT_IMPL(nw_connection_start)(nw_connection_t connection)
         if (self->_started || self->_cancelled || !self->_queue)
             return;
         self->_started = YES;
+        self->_running = self;
     }
     dispatch_async(self->_queue, ^{
         if (self->_cancelled)
             return;
         self->_startedAtMilliseconds = revenant_nw_uptime_milliseconds();
-        revenant_report_state(self, nw_connection_state_waiting, nil);
-        if (self->_acceptedSocket >= 0) {
-            @synchronized(self) {
-                assert(self->_socket == self->_acceptedSocket);
-            }
-            revenant_install_sources(self);
-            revenant_ready(self);
-            return;
-        }
-        dispatch_async(self->_connectQueue, ^{
-            revenant_open(self);
-        });
+        self->_isDatagram = revenant_is_datagram(self->_parameters);
+        self->_secure = revenant_is_secure(self->_parameters);
+        revenant_watch_path(self);
     });
 }
 
@@ -1005,13 +954,9 @@ void BACKPORT_IMPL(nw_connection_cancel)(nw_connection_t connection)
     if (!connection)
         return;
     RevenantNWConnection *self = (RevenantNWConnection *)connection;
-    dispatch_block_t stop = ^{
-        revenant_stop(self, nw_connection_state_cancelled, nil);
-    };
-    if (self->_queue)
-        dispatch_async(self->_queue, stop);
-    else
-        stop();
+    dispatch_async(revenant_queue(self), ^{
+        revenant_cancel(self, NO);
+    });
 }
 
 void BACKPORT_IMPL(nw_connection_force_cancel)(nw_connection_t connection)
@@ -1019,7 +964,9 @@ void BACKPORT_IMPL(nw_connection_force_cancel)(nw_connection_t connection)
     if (!connection)
         return;
     RevenantNWConnection *self = (RevenantNWConnection *)connection;
-    revenant_stop(self, nw_connection_state_cancelled, nil);
+    dispatch_async(revenant_queue(self), ^{
+        revenant_cancel(self, YES);
+    });
 }
 
 void BACKPORT_IMPL(nw_connection_restart)(nw_connection_t connection)
@@ -1027,15 +974,12 @@ void BACKPORT_IMPL(nw_connection_restart)(nw_connection_t connection)
     if (!connection)
         return;
     RevenantNWConnection *self = (RevenantNWConnection *)connection;
-    dispatch_async(self->_queue ?: dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        if (self->_cancelled)
+    dispatch_async(revenant_queue(self), ^{
+        if (self->_value != nw_connection_state_waiting)
             return;
         self->_attempts++;
-        self->_finished = NO;
-        if (self->_socket >= 0)
-            close(self->_socket);
-        self->_socket = -1;
-        revenant_report_state(self, nw_connection_state_waiting, nil);
+        self->_failure = nil;
+        revenant_report_state(self, nw_connection_state_preparing, nil);
         revenant_open(self);
     });
 }
@@ -1045,17 +989,16 @@ void BACKPORT_IMPL(nw_connection_cancel_current_endpoint)(nw_connection_t connec
     if (!connection)
         return;
     RevenantNWConnection *self = (RevenantNWConnection *)connection;
-    self->_currentEndpoint = nil;
-    dispatch_async(self->_queue ?: dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        if (self->_cancelled)
+    dispatch_async(revenant_queue(self), ^{
+        if (self->_value != nw_connection_state_ready)
             return;
-        if (self->_socket >= 0) {
-            close(self->_socket);
-            self->_socket = -1;
-        }
-        self->_attempts++;
-        revenant_report_state(self, nw_connection_state_waiting, nil);
-        revenant_open(self);
+        self->_currentEndpoint = nil;
+        revenant_want_write(self, NO);
+        if (!self->_finished)
+            dispatch_source_cancel(self->_sources->_readSource);
+        RevenantNWError *down = revenant_error(nw_error_domain_posix, ENETDOWN);
+        revenant_report_state(self, nw_connection_state_failed, down);
+        revenant_end_operations(self, YES, nil, down);
     });
 }
 
@@ -1073,7 +1016,7 @@ void BACKPORT_IMPL(nw_connection_batch)(nw_connection_t connection, dispatch_blo
     });
 }
 
-nw_path_t BACKPORT_IMPL(nw_connection_copy_current_path)(nw_connection_t connection)
+BACKPORT_RETAINED nw_path_t BACKPORT_IMPL(nw_connection_copy_current_path)(nw_connection_t connection)
 {
     RevenantNWConnection *value = (RevenantNWConnection *)connection;
     return value ? value->_currentPath : NULL;
@@ -1167,9 +1110,10 @@ void BACKPORT_IMPL(nw_connection_send)(nw_connection_t connection, dispatch_data
         return;
     }
     dispatch_async(self->_queue, ^{
-        if (self->_cancelled || self->_value != nw_connection_state_ready) {
+        RevenantNWError *refusal = revenant_refusal(self);
+        if (refusal) {
             if (completion)
-                completion(revenant_error(nw_error_domain_posix, self->_cancelled ? ECANCELED : ENOTCONN));
+                completion(refusal);
             return;
         }
         RevenantNWSend *send = [[RevenantNWSend alloc] init];
@@ -1193,8 +1137,8 @@ void BACKPORT_IMPL(nw_connection_send)(nw_connection_t connection, dispatch_data
     });
 }
 
-void BACKPORT_IMPL(nw_connection_receive)(nw_connection_t connection, uint32_t minimum_incomplete_length, uint32_t maximum_length,
-                           nw_connection_receive_completion_t completion)
+static void revenant_receive(nw_connection_t connection, uint32_t minimum, uint32_t maximum, BOOL message,
+                             nw_connection_receive_completion_t completion)
 {
     if (!connection)
         return;
@@ -1206,20 +1150,34 @@ void BACKPORT_IMPL(nw_connection_receive)(nw_connection_t connection, uint32_t m
     }
     dispatch_async(self->_queue, ^{
         RevenantNWReceive *receive = [[RevenantNWReceive alloc] init];
-        receive->_minimum = minimum_incomplete_length;
-        receive->_maximum = maximum_length;
+        receive->_minimum = minimum;
+        receive->_maximum = maximum;
+        receive->_message = message;
         receive->_completion = completion;
         [self->_receives addObject:receive];
+        RevenantNWError *refusal = revenant_refusal(self);
+        if (refusal) {
+            revenant_answer(self, receive, nil, NO, NO, refusal);
+            return;
+        }
         revenant_deliver_received(self);
+        if (self->_finished && [self->_receives containsObject:receive])
+            revenant_answer(self, receive, nil, NO, NO, revenant_error(nw_error_domain_posix, ENODATA));
     });
+}
+
+void BACKPORT_IMPL(nw_connection_receive)(nw_connection_t connection, uint32_t minimum_incomplete_length, uint32_t maximum_length,
+                           nw_connection_receive_completion_t completion)
+{
+    revenant_receive(connection, minimum_incomplete_length, maximum_length, NO, completion);
 }
 
 void BACKPORT_IMPL(nw_connection_receive_message)(nw_connection_t connection, nw_connection_receive_completion_t completion)
 {
-    nw_connection_receive(connection, 1, 0, completion);
+    revenant_receive(connection, 0, 0, YES, completion);
 }
 
-nw_protocol_metadata_t BACKPORT_IMPL(nw_connection_copy_protocol_metadata)(nw_connection_t connection, nw_protocol_definition_t definition)
+BACKPORT_RETAINED nw_protocol_metadata_t BACKPORT_IMPL(nw_connection_copy_protocol_metadata)(nw_connection_t connection, nw_protocol_definition_t definition)
 {
     RevenantNWConnection *self = (RevenantNWConnection *)connection;
     if (!self || !definition)

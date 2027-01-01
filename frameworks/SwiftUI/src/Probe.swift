@@ -34,6 +34,7 @@ import CoreImage
         return total
     }
     public var hostView: UIView { host.view }
+    public var hostController: UIViewController { host }
     public static var measurements: (computed: Int, cached: Int) { (LayoutCounters.misses, LayoutCounters.hits) }
     public static var phaseSeconds: (render: Double, mount: Double, layout: Double) {
         (LayoutCounters.renderTime, LayoutCounters.mountTime, LayoutCounters.layoutTime)
@@ -222,6 +223,7 @@ import CoreImage
 
     public func rowHeight(_ index: Int) -> CGFloat {
         guard let list = listNode, index < list.rows.count else { return 0 }
+        list.fill(list.rows[index])
         let table = list.uiView as! UITableView
         return table.delegate!.tableView!(table, heightForRowAt: IndexPath(row: index, section: 0))
     }
@@ -247,6 +249,7 @@ import CoreImage
 
     public func rowBadge(_ index: Int) -> String? {
         guard let list = listNode, index < list.rows.count else { return nil }
+        list.fill(list.rows[index])
         return list.rows[index].traits.badge
     }
 
@@ -324,6 +327,7 @@ import CoreImage
         if index >= 0 && index < actions.count { actions[index]() }
     }
 
+    public static func usePasteboard(_ board: any _Pasteboard) { SystemPasteboard.current = { board } }
     public static func copiedText(_ payload: [String]) -> String { pasteboardText(payload) }
 
     public static func returnKeyBlocked(_ text: String, blocking: Bool) -> Bool {

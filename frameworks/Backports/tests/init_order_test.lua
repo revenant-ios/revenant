@@ -1,8 +1,9 @@
 local macho = import("revenant.apple.macho", {anonymous = true})
 local workspace = import("revenant.workspace", {anonymous = true})
 
-local ATTACH = "_revenant_backports_attach"
+local SETUP = "_revenant_backports_setup"
 local LOAD = "_revenant_backports_load"
+local DEFINE = "_revenant_backports_define"
 local STUB = "^_revenant_stub_"
 local USAGE = "usage: xmake l -P . frameworks/Backports/tests/init_order_test.lua check FOLDER"
 
@@ -33,8 +34,9 @@ function describe(data, found)
             end
         end
     end
-    description.attach = position(ATTACH)
+    description.setup = position(SETUP)
     description.load = position(LOAD)
+    description.defines = macho.symbol(data, found, DEFINE) ~= nil
     for _, entries in pairs(macho.code_symbols(data, found)) do
         for _, entry in ipairs(entries) do
             if entry.name:find(STUB) then
@@ -50,15 +52,18 @@ function problems(name, description)
     if description.unreadable then
         return {name .. ": it has no symbol table, so neither its initialisers nor its stubs can be read"}
     end
-    if description.categories and not description.attach then
-        table.insert(found, name .. ": it has categories of its own and revenant_backports_attach is not among its initialisers, so they are never added")
+    if description.categories and not description.setup then
+        table.insert(found, name .. ": it has categories of its own and revenant_backports_setup is not among its initialisers, so they are never added")
+    end
+    if description.defines and not description.setup then
+        table.insert(found, name .. ": it has copies of the system's constants and revenant_backports_setup is not among its initialisers, so they stay empty")
     end
     if description.stubs and not description.load then
         table.insert(found, name .. ": it has stubs and revenant_backports_load is not among its initialisers, so they are never registered")
     end
-    if description.attach and description.load and description.attach > description.load then
-        table.insert(found, string.format("%s: revenant_backports_load (initialiser %d) runs before revenant_backports_attach (initialiser %d), so a stub would take the place of a member the library implements in a category",
-            name, description.load, description.attach))
+    if description.setup and description.load and description.setup > description.load then
+        table.insert(found, string.format("%s: revenant_backports_load (initialiser %d) runs before revenant_backports_setup (initialiser %d), so a stub would take the place of a member the library implements in a category",
+            name, description.load, description.setup))
     end
     return found
 end
@@ -73,7 +78,7 @@ local function check(folder)
         for _, found in ipairs(macho.images(data)) do
             local description = describe(data, found)
             local wrong = problems(path.filename(library), description)
-            if description.attach and description.load then
+            if description.setup and description.load then
                 both = true
             end
             table.join2(failures, wrong)
@@ -91,7 +96,7 @@ local function check(folder)
     if checked == 0 then
         raise("init order: no library in %s has both initialisers; a check that reads nothing would pass for every library", folder)
     end
-    print(string.format("init order: revenant_backports_attach runs before revenant_backports_load in %d of %d libraries; none is out of order", checked, #libraries))
+    print(string.format("init order: revenant_backports_setup runs before revenant_backports_load in %d of %d libraries; none is out of order", checked, #libraries))
 end
 
 function main(command, folder)

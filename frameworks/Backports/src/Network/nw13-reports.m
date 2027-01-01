@@ -36,7 +36,7 @@ bool BACKPORT_IMPL(nw_establishment_report_get_used_proxy)(nw_establishment_repo
     return value ? value->_usedProxy : false;
 }
 
-nw_endpoint_t BACKPORT_IMPL(nw_establishment_report_copy_proxy_endpoint)(nw_establishment_report_t report)
+BACKPORT_RETAINED nw_endpoint_t BACKPORT_IMPL(nw_establishment_report_copy_proxy_endpoint)(nw_establishment_report_t report)
 {
     RevenantNWEstablishmentReport *value = (RevenantNWEstablishmentReport *)report;
     return value ? value->_proxyEndpoint : NULL;
@@ -109,7 +109,7 @@ static bool revenant_collected(nw_data_transfer_report_t report, uint32_t path_i
 #define REVENANT_REPORT_COUNT(report, path_index, field)                 \
     (revenant_collected((report), (path_index)) ? ((RevenantNWDataTransferReport *)(report))->field : 0)
 
-nw_interface_t BACKPORT_IMPL(nw_data_transfer_report_copy_path_interface)(nw_data_transfer_report_t report, uint32_t path_index)
+BACKPORT_RETAINED nw_interface_t BACKPORT_IMPL(nw_data_transfer_report_copy_path_interface)(nw_data_transfer_report_t report, uint32_t path_index)
 {
     if (!revenant_collected(report, path_index))
         return NULL;

@@ -12,7 +12,7 @@ void BACKPORT_IMPL(nw_framer_options_set_object_value)(nw_protocol_options_t opt
         [held->_objects removeObjectForKey:@(key)];
 }
 
-id BACKPORT_IMPL(nw_framer_options_copy_object_value)(nw_protocol_options_t options, const char *key)
+BACKPORT_RETAINED id BACKPORT_IMPL(nw_framer_options_copy_object_value)(nw_protocol_options_t options, const char *key)
 {
     RevenantNWProtocolOptions *held = (RevenantNWProtocolOptions *)options;
     if (!held || !key)

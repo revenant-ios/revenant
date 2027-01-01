@@ -26,6 +26,6 @@ function main()
     assert(status == 0 and said:find("library FoundationBackports", 1, true), "a library of the list is selected, and the configure said: " .. said)
     status, said = configure(folder, "FoundationBackports,NoSuchBackports")
     assert(status ~= 0, "a name that is no library must fail the configure")
-    assert(said:find("REVENANT_BACKPORTS_LIBRARIES names NoSuchBackports, which is no Backports library", 1, true),
+    assert(said:find("the selection of Backports libraries names NoSuchBackports, which is no Backports library", 1, true),
            "the failure must name the library, and it said: " .. said)
 end

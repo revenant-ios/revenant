@@ -1,11 +1,7 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 
-@interface RevenantEndEditingReason : NSObject
-@end
-
-@implementation RevenantEndEditingReason
-
-+ (void)load
+REVENANT_SETUP(load, revenant_end_editing_reason)
 {
     if ([[UIDevice currentDevice].systemVersion floatValue] >= 10.0)
         return;
@@ -17,4 +13,3 @@
     }];
 }
 
-@end

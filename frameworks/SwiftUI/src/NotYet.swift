@@ -186,9 +186,9 @@ public struct GraphicalDatePickerStyle: DatePickerStyle {
 public struct FieldDatePickerStyle: DatePickerStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> AnyView {
-        AnyView(HStack(alignment: .center, spacing: 8) {
+        AnyView(HStack(alignment: .center, spacing: 0) {
             configuration.label
-            Spacer()
+            Spacer(minLength: 8)
             _DateField(date: configuration.selection, components: configuration.displayedComponents)
         })
     }
@@ -197,9 +197,9 @@ public struct FieldDatePickerStyle: DatePickerStyle {
 public struct StepperFieldDatePickerStyle: DatePickerStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> AnyView {
-        AnyView(HStack(alignment: .center, spacing: 8) {
+        AnyView(HStack(alignment: .center, spacing: 0) {
             configuration.label
-            Spacer()
+            Spacer(minLength: 8)
             _DateStepperField(date: configuration.selection, components: configuration.displayedComponents)
         })
     }

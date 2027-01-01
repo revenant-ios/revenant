@@ -1,20 +1,15 @@
+#include "../setup.h"
 #import "RevenantTraitStyle.h"
 
 #pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"
 
 static NSString *const RevenantActiveAppearance = @"ActiveAppearance";
 
-@interface RevenantTraitKinds14 : NSObject
-@end
-
-@implementation RevenantTraitKinds14
-
-+ (void)load
+REVENANT_SETUP(load, revenant_trait_kinds14)
 {
     revenant_register_trait_kind((RevenantTraitKind){RevenantActiveAppearance, 1, NO, @"Inactive", @"Active"});
 }
 
-@end
 
 @implementation UITraitCollection (RevenantAppearance14)
 

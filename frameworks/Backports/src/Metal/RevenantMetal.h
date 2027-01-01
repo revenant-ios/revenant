@@ -6,6 +6,7 @@
 #import <OpenGLES/ES2/gl.h>
 #import <OpenGLES/ES2/glext.h>
 #include "../air2cpu-abi.h"
+#import "../RevenantMetalLayer.h"
 
 enum { RevenantMetalThreadExecutionWidth = 32, RevenantMetalMaxThreadsPerThreadgroup = 128 };
 
@@ -136,6 +137,9 @@ typedef struct {
 - (CVOpenGLESTextureCacheRef)textureCache;
 @end
 
+@interface RevenantMetalDevice (RevenantMetalLayer) <RevenantMetalLayerDevice>
+@end
+
 @interface RevenantMetalBuffer : NSObject <MTLBuffer>
 @property (nonatomic, readonly) void *bytes;
 @property (nonatomic, readonly) NSUInteger length;
@@ -158,6 +162,7 @@ typedef struct {
 - (CVOpenGLESTextureRef)revenantOpenGLESTexture;
 - (instancetype)initScreenWithFramebuffer:(GLuint)framebuffer width:(NSUInteger)width height:(NSUInteger)height pixelFormat:(MTLPixelFormat)format;
 - (GLuint)renderTarget;
+- (BOOL)revenantMarkDrawn;
 @property (nonatomic, readonly) int attachmentKind;
 @property (nonatomic, readonly) GLuint renderbuffer;
 @property (nonatomic) GLuint checkedDepth;
@@ -314,12 +319,10 @@ typedef struct {
 extern NSUInteger RevenantMetalBindEpoch;
 void RevenantMetalSynchroniseSurfaceTextures(void);
 void RevenantMetalBeginEncoder(void);
-void RevenantIOSurfaceLayersRefresh(void);
 void RevenantMetalRegisterResident(id<RevenantMetalResident> resident);
 void RevenantMetalDropPrograms(void);
 
 extern NSString *const RevenantMetalErrorDomain;
 NSError *RevenantMetalError(NSInteger code, NSString *message);
-id<CAMetalDrawable> RevenantMetalNextDrawable(CAMetalLayer *layer);
 BOOL RevenantMetalDeviceHasExtension(const char *required);
 NSUInteger RevenantMetalTexelBytes(MTLPixelFormat pixelFormat);

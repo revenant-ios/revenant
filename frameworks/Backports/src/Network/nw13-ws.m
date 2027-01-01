@@ -6,7 +6,7 @@
 
 #pragma mark - options
 
-nw_protocol_options_t BACKPORT_IMPL(nw_ws_create_options)(nw_ws_version_t version)
+BACKPORT_RETAINED nw_protocol_options_t BACKPORT_IMPL(nw_ws_create_options)(nw_ws_version_t version)
 {
     RevenantNWProtocolOptions *options = [[RevenantNWProtocolOptions alloc] init];
     options->_definition = (RevenantNWProtocolDefinition *)nw_protocol_copy_ws_definition();
@@ -63,7 +63,7 @@ void BACKPORT_IMPL(nw_ws_options_set_client_request_handler)(nw_protocol_options
 
 #pragma mark - metadata
 
-nw_protocol_metadata_t BACKPORT_IMPL(nw_ws_create_metadata)(nw_ws_opcode_t opcode)
+BACKPORT_RETAINED nw_protocol_metadata_t BACKPORT_IMPL(nw_ws_create_metadata)(nw_ws_opcode_t opcode)
 {
     RevenantNWProtocolMetadata *metadata = [[RevenantNWProtocolMetadata alloc] init];
     metadata->_definition = (RevenantNWProtocolDefinition *)nw_protocol_copy_ws_definition();
@@ -106,7 +106,7 @@ void BACKPORT_IMPL(nw_ws_metadata_set_pong_handler)(nw_protocol_metadata_t metad
     value->_objects[@"pong_handler"] = pong_handler;
 }
 
-nw_ws_response_t BACKPORT_IMPL(nw_ws_metadata_copy_server_response)(nw_protocol_metadata_t metadata)
+BACKPORT_RETAINED nw_ws_response_t BACKPORT_IMPL(nw_ws_metadata_copy_server_response)(nw_protocol_metadata_t metadata)
 {
     if (!nw_protocol_metadata_is_ws(metadata))
         return NULL;
@@ -116,7 +116,7 @@ nw_ws_response_t BACKPORT_IMPL(nw_ws_metadata_copy_server_response)(nw_protocol_
 
 #pragma mark - request
 
-nw_ws_response_t BACKPORT_IMPL(nw_ws_response_create)(nw_ws_response_status_t status, const char *selected_subprotocol)
+BACKPORT_RETAINED nw_ws_response_t BACKPORT_IMPL(nw_ws_response_create)(nw_ws_response_status_t status, const char *selected_subprotocol)
 {
     RevenantNWWebSocketResponse *response = [[RevenantNWWebSocketResponse alloc] init];
     response->_status = status;

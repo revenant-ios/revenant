@@ -207,7 +207,8 @@ struct _DisclosureChrome<Label: View, Content: View>: View {
             HStack {
                 label
                 Spacer()
-                Text(isExpanded.wrappedValue ? "▾" : "▸").foregroundColor(.gray)
+                Image(systemName: isExpanded.wrappedValue ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 13, weight: .bold)).foregroundColor(Color(white: 0.5))
             }
             .onTapGesture { isExpanded.wrappedValue.toggle() }
             if isExpanded.wrappedValue {
@@ -226,13 +227,26 @@ extension View {
     }
 }
 
+public protocol _Pasteboard: AnyObject {
+    var string: String? { get set }
+    var url: URL? { get set }
+    var image: UIImage? { get set }
+    var items: [[String: Any]] { get set }
+}
+
+extension UIPasteboard: _Pasteboard {}
+
+enum SystemPasteboard {
+    static var current: () -> any _Pasteboard = { UIPasteboard.general }
+}
+
 func copyToPasteboard<T>(_ payload: [T]) {
     if let url = payload.compactMap({ $0 as? URL }).first {
-        UIPasteboard.general.url = url
+        SystemPasteboard.current().url = url
     } else if let image = payload.compactMap({ $0 as? UIImage }).first {
-        UIPasteboard.general.image = image
+        SystemPasteboard.current().image = image
     } else {
-        UIPasteboard.general.string = pasteboardText(payload)
+        SystemPasteboard.current().string = pasteboardText(payload)
     }
 }
 
@@ -246,7 +260,7 @@ func activityItems<T>(_ payload: [T]) -> [Any] {
 }
 
 func clearPasteboard() {
-    UIPasteboard.general.items = []
+    SystemPasteboard.current().items = []
 }
 
 func showReleaseMenu(_ entries: [(String, () -> Void)], in view: UIView?) {

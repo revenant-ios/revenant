@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -81,12 +82,7 @@ static void revenant_store(UIImageView *view, UIImage *image, BOOL highlighted)
     set(view, selector, template ? revenant_tinted(image, view.tintColor) : image);
 }
 
-@interface RevenantImageTemplate : NSObject
-@end
-
-@implementation RevenantImageTemplate
-
-+ (void)load
+REVENANT_SETUP(load, revenant_image_template)
 {
     if ([UIImage instancesRespondToSelector:@selector(imageWithRenderingMode:)])
         return;
@@ -142,4 +138,3 @@ static void revenant_store(UIImageView *view, UIImage *image, BOOL highlighted)
     }), "v@:");
 }
 
-@end

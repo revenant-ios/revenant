@@ -7,7 +7,9 @@
 #include <dlfcn.h>
 #include <limits.h>
 #include <netinet/in.h>
+#include <openssl/digest.h>
 #include <openssl/err.h>
+#include <openssl/evp.h>
 #include <openssl/rsa.h>
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
@@ -227,10 +229,7 @@ static OSStatus RevenantPeerFailure(void)
 }
 
 static const uint16_t kRevenantSignaturePreferences[] = {
-#if TARGET_OS_OSX
-    0x0804, 0x0805, 0x0806,
-#endif
-    0x0401, 0x0501, 0x0601, 0x0201,
+    0x0804, 0x0805, 0x0806, 0x0401, 0x0501, 0x0601, 0x0201,
 };
 
 static size_t RevenantDigestInfo(uint16_t algorithm, const uint8_t *input, size_t count, uint8_t *output, size_t capacity)
@@ -273,6 +272,19 @@ static size_t RevenantDigestInfo(uint16_t algorithm, const uint8_t *input, size_
     memcpy(output + prefixLength, digest, digestLength);
     return length;
 }
+
+#if !TARGET_OS_OSX
+enum { kRevenantRawPadding = 0, kRevenantBlockPadding = 1 };
+
+static size_t RevenantProbabilisticBlock(uint16_t algorithm, const RSA *key, const uint8_t *input, size_t count, uint8_t *output, size_t capacity)
+{
+    const EVP_MD *hash = algorithm == 0x0804 ? EVP_sha256() : algorithm == 0x0805 ? EVP_sha384() : EVP_sha512();
+    uint8_t digest[EVP_MAX_MD_SIZE];
+    if (!key || RSA_size(key) != capacity || !EVP_Digest(input, count, digest, NULL, hash, NULL))
+        return 0;
+    return RSA_padding_add_PKCS1_PSS_mgf1(key, output, digest, hash, hash, -1) ? capacity : 0;
+}
+#endif
 
 #if TARGET_OS_OSX
 static SecKeyAlgorithm RevenantMessageAlgorithm(uint16_t algorithm)
@@ -870,9 +882,13 @@ static BIO_METHOD *RevenantCallbackMethod(void)
     if (error)
         CFRelease(error);
 #else
-    uint8_t digest[CC_SHA512_DIGEST_LENGTH + 32];
-    size_t digestLength = RevenantDigestInfo(algorithm, input, length, digest, sizeof digest);
-    if (digestLength == 0)
+    BOOL probabilistic = algorithm >> 8 == 0x08;
+    size_t blockSize = SecKeyGetBlockSize(_signingKey);
+    NSMutableData *block = [NSMutableData dataWithLength:MAX(blockSize, (size_t)CC_SHA512_DIGEST_LENGTH + 32)];
+    size_t blockLength = probabilistic
+        ? RevenantProbabilisticBlock(algorithm, EVP_PKEY_get0_RSA(X509_get0_pubkey(SSL_get_certificate(_ssl))), input, length, block.mutableBytes, blockSize)
+        : RevenantDigestInfo(algorithm, input, length, block.mutableBytes, block.length);
+    if (blockLength == 0)
         return ssl_private_key_failure;
     static void *handle = NULL;
     static OSStatus (*rawSign)(SecKeyRef, int, const uint8_t *, size_t, uint8_t *, size_t *);
@@ -883,10 +899,9 @@ static BIO_METHOD *RevenantCallbackMethod(void)
     });
     if (!rawSign)
         return ssl_private_key_failure;
-    size_t blockSize = SecKeyGetBlockSize(_signingKey);
     NSMutableData *buffer = [NSMutableData dataWithLength:blockSize];
     size_t signed_length = blockSize;
-    if (rawSign(_signingKey, 1, digest, digestLength, buffer.mutableBytes, &signed_length) != errSecSuccess)
+    if (rawSign(_signingKey, probabilistic ? kRevenantRawPadding : kRevenantBlockPadding, block.bytes, blockLength, buffer.mutableBytes, &signed_length) != errSecSuccess)
         return ssl_private_key_failure;
     signature = [buffer subdataWithRange:NSMakeRange(0, signed_length)];
 #endif

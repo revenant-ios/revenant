@@ -1,11 +1,5 @@
 import Foundation
 import UIKit
-#if REVENANT_CARRIES_LOCALIZED_STRING
-import AppIntents
-#endif
-#if REVENANT_CARRIES_LOCALIZED_STRING
-import AppIntents
-#endif
 
 public protocol TipViewStyle {
     associatedtype Configuration = TipViewStyleConfiguration
@@ -298,11 +292,7 @@ enum RevenantEmptyTip {
 
 enum RevenantTipText {
     static var empty: LocalizedStringResource {
-        #if REVENANT_CARRIES_LOCALIZED_STRING
         return LocalizedStringResource(stringLiteral: "")
-        #else
-        return LocalizedStringResource(stringLiteral: "")
-        #endif
     }
 }
 

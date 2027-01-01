@@ -1,7 +1,7 @@
 #include "../revenant_impl.h"
 #import "RevenantNW.h"
 
-nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_ws_definition)(void)
+BACKPORT_RETAINED nw_protocol_definition_t BACKPORT_IMPL(nw_protocol_copy_ws_definition)(void)
 {
     static RevenantNWProtocolDefinition *definition;
     static dispatch_once_t once;

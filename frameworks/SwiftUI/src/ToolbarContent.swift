@@ -26,7 +26,7 @@ extension ToolbarItemGroup: ToolbarContent {
 
 public struct TupleToolbarContent<T>: ToolbarContent, CustomizableToolbarContent {
     public typealias Body = Never
-    public var body: Never { neverBody(Self.self) }
+    public var body: Never { return neverBody(Self.self) }
     let value: T
     let views: [any View]
     public var _toolbarViews: [any View] { views }
@@ -34,14 +34,14 @@ public struct TupleToolbarContent<T>: ToolbarContent, CustomizableToolbarContent
 
 public struct _ConditionalToolbarContent<T: ToolbarContent, F: ToolbarContent>: ToolbarContent, CustomizableToolbarContent {
     public typealias Body = Never
-    public var body: Never { neverBody(Self.self) }
+    public var body: Never { return neverBody(Self.self) }
     let views: [any View]
     public var _toolbarViews: [any View] { views }
 }
 
 public struct _OptionalToolbarContent<Wrapped: ToolbarContent>: ToolbarContent, CustomizableToolbarContent {
     public typealias Body = Never
-    public var body: Never { neverBody(Self.self) }
+    public var body: Never { return neverBody(Self.self) }
     let views: [any View]
     public var _toolbarViews: [any View] { views }
 }
@@ -49,7 +49,7 @@ public struct _OptionalToolbarContent<Wrapped: ToolbarContent>: ToolbarContent, 
 @resultBuilder
 public struct ToolbarContentBuilder {
     public static func buildExpression<C: ToolbarContent>(_ content: C) -> C { content }
-    public static func buildBlock<C: ToolbarContent>(_ content: C) -> C { content }
+    public static func buildBlock<C: ToolbarContent>(_ content: C) -> some ToolbarContent { content }
     public static func buildBlock<each C: ToolbarContent>(_ content: repeat each C) -> TupleToolbarContent<(repeat each C)> {
         var views: [any View] = []
         for part in repeat each content { views += part._toolbarViews }
@@ -67,12 +67,13 @@ public struct ToolbarContentBuilder {
 }
 
 extension View {
-    public func toolbar<Content: ToolbarContent>(@ToolbarContentBuilder content: @escaping () -> Content) -> some View {
-        toolbar { () -> TupleView<Void> in
-            TupleView((), views: content()._toolbarViews)
+    public func toolbar<Content: ToolbarContent>(@ToolbarContentBuilder content: () -> Content) -> some View {
+        let views = content()._toolbarViews
+        return toolbar { () -> TupleView<Void> in
+            TupleView((), views: views)
         }
     }
-    public func toolbar<Content: CustomizableToolbarContent>(id: String, @ToolbarContentBuilder content: @escaping () -> Content) -> some View {
+    public func toolbar<Content: CustomizableToolbarContent>(id: String, @ToolbarContentBuilder content: () -> Content) -> some View {
         toolbar(content: content)
     }
 }

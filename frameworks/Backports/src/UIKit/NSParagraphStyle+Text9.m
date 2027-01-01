@@ -1,3 +1,4 @@
+#include "../setup.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -58,12 +59,7 @@ static BOOL is_equal(id self, SEL selector, id other)
     return self == other || ![other isKindOfClass:[NSParagraphStyle class]] || (tightening_of(self) == tightening_of(other) && strategy_of(self) == strategy_of(other));
 }
 
-@interface RevenantParagraphStyle9 : NSObject
-@end
-
-@implementation RevenantParagraphStyle9
-
-+ (void)load
+REVENANT_SETUP(load, revenant_paragraph_style9)
 {
     if (NSFoundationVersionNumber >= NSFoundationVersionNumber_iOS_9_0)
         return;
@@ -90,7 +86,6 @@ static BOOL is_equal(id self, SEL selector, id other)
     }
 }
 
-@end
 
 @implementation NSParagraphStyle (RevenantText9)
 

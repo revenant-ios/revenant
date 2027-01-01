@@ -76,8 +76,8 @@ public struct DefaultButtonStyle: PrimitiveButtonStyle, PressedButtonStyle {
     public func makeBody(configuration: Configuration, pressed: Bool) -> some View {
         configuration.label
             .padding(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
-            .background(pressed ? Color(white: 0.85) : Color.white, cornerRadius: 8)
-            .border(Color(white: 0.7), width: 1)
+            .background(_ButtonBody(shape: RoundedRectangle(cornerRadius: 9), colors: pressed ? [Color(red: 0.02, green: 0.55, blue: 0.96), Color(red: 0.00, green: 0.36, blue: 0.90)] : [.white, .white],
+                                    edge: Color(white: 0.67), gloss: false))
     }
 }
 
@@ -250,6 +250,13 @@ struct _ButtonBody<S: Shape>: View {
     }
 }
 
+struct _RaisedPanel: View {
+    var radius: CGFloat = 9
+    var body: some View {
+        _ButtonBody(shape: RoundedRectangle(cornerRadius: radius), colors: [Color(white: 0.99), Color(white: 0.91)], edge: Color(white: 0.66), gloss: false)
+    }
+}
+
 struct _Gloss: Shape {
     func path(in rect: CGRect) -> Path {
         Path(roundedRect: CGRect(x: 1, y: 1, width: max(0, rect.width - 2), height: max(0, rect.height / 2 - 1)), cornerRadius: 6)
@@ -278,10 +285,7 @@ public struct SwitchToggleStyle: ToggleStyle {
 public struct ButtonToggleStyle: ToggleStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 6) {
-            Text(configuration.isOn ? "✓" : "✗")
-            configuration.label
-        }
+        _BorderedChrome(label: AnyView(configuration.label), prominent: configuration.isOn, pressed: configuration.isOn)
     }
 }
 

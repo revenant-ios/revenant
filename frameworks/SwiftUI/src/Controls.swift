@@ -58,6 +58,12 @@ public struct DefaultDateProgressLabel: View {
     }
 }
 
+extension ProgressView {
+    public init<V: BinaryFloatingPoint>(value: V?, total: V = 1.0) where Label == EmptyView, CurrentValueLabel == EmptyView {
+        self.init(value: value.map(Double.init), total: Double(total))
+    }
+}
+
 extension ProgressView where CurrentValueLabel == EmptyView {
     public init(@ViewBuilder label: () -> Label) {
         self.init(value: nil, total: 1); self.label = label()
@@ -121,9 +127,6 @@ extension ProgressView where Label == EmptyView, CurrentValueLabel == EmptyView 
 
 extension ProgressView where Label == EmptyView, CurrentValueLabel == EmptyView {
     public init() { self.init(value: nil, total: 1) }
-    public init<V: BinaryFloatingPoint>(value: V?, total: V = 1.0) {
-        self.init(value: value.map(Double.init), total: Double(total))
-    }
 }
 
 protocol ProgressLike {
@@ -357,6 +360,8 @@ final class PickerNode: LayoutNode {
 
     init() {
         super.init(view: UISegmentedControl())
+        let barStyle = 2
+        if segmented.responds(to: NSSelectorFromString("setSegmentedControlStyle:")) { segmented.setValue(barStyle, forKey: "segmentedControlStyle") }
         segmented.addTarget(target, action: #selector(ControlTarget.changed(_:)), for: .valueChanged)
     }
 
@@ -460,7 +465,7 @@ final class TagNode: Node {
     var child: Node?
     var tag: AnyHashable?
     override var disposableChildren: [Node] { child.map { [$0] } ?? [] }
-    override var flattened: [LayoutNode] { child?.flattened ?? [] }
+    override var inlineChildren: [Node] { child.map { [$0] } ?? [] }
     override func update(_ view: any View, _ env: EnvironmentValues) {
         super.update(view, env)
         let tagged = view as! TaggedViewLike
@@ -481,22 +486,36 @@ extension _TaggedView: TaggedViewLike {
 }
 
 public protocol TextFieldStyle {
-    var _borderStyle: UITextField.BorderStyle { get }
+    associatedtype _Body: View
+    @ViewBuilder func _body(configuration: TextField<_TextFieldStyleLabel>) -> _Body
+}
+
+public struct _TextFieldStyleLabel: View, WrappedView {
+    let wrapped: any View
+    public var body: some View { AnyView(wrapped) }
+}
+
+extension TextFieldStyle {
+    public typealias _Label = _TextFieldStyleLabel
 }
 
 public struct RoundedBorderTextFieldStyle: TextFieldStyle {
     public init() {}
-    public var _borderStyle: UITextField.BorderStyle { .roundedRect }
+    public func _body(configuration: TextField<_TextFieldStyleLabel>) -> some View {
+        configuration.applyingToViews { ($0 as? UITextField)?.borderStyle = .roundedRect }
+    }
 }
 
 public struct PlainTextFieldStyle: TextFieldStyle {
     public init() {}
-    public var _borderStyle: UITextField.BorderStyle { .none }
+    public func _body(configuration: TextField<_TextFieldStyleLabel>) -> some View {
+        configuration.applyingToViews { ($0 as? UITextField)?.borderStyle = .none }
+    }
 }
 
 public struct DefaultTextFieldStyle: TextFieldStyle {
     public init() {}
-    public var _borderStyle: UITextField.BorderStyle { .roundedRect }
+    public func _body(configuration: TextField<_TextFieldStyleLabel>) -> some View { configuration }
 }
 
 extension TextFieldStyle where Self == RoundedBorderTextFieldStyle {
@@ -541,10 +560,7 @@ extension View {
     public func tag<V: Hashable>(_ tag: V) -> some View { _TaggedView(content: self, tag: tag) }
 
     public func textFieldStyle<S: TextFieldStyle>(_ style: S) -> some View {
-        let border = style._borderStyle
-        return applyingToViews { view in
-            if let field = view as? UITextField { field.borderStyle = border }
-        }
+        _ModifiedView(content: self, modifier: EnvironmentModifier(apply: { $0.textFieldStyle = { AnyView(style._body(configuration: $0)) } }, onUpdate: nil))
     }
 
     public func pickerStyle<S: PickerStyle>(_ style: S) -> some View {

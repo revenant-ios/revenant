@@ -1,0 +1,7 @@
+Package: org.revenant.gateway
+Name: Revenant gateway
+Architecture: iphoneos-arm
+Description: applications built for a newer iOS find the classes and functions this one lacks
+Maintainer: kern0x1b
+Author: kern0x1b
+Section: System
