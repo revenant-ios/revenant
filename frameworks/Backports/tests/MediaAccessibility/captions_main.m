@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#include <string.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
 #import <MediaAccessibility/MediaAccessibility.h>
@@ -62,14 +63,25 @@ static void print_domain(MACaptionAppearanceDomain domain)
     }
 }
 
-int main(void)
+static void clear_keys(void)
+{
+    CFStringRef domain = CFSTR("com.revenant.mediaaccessibility");
+    CFStringRef keys[] = {CFSTR("DisplayType.User"), CFSTR("DisplayType.Default"), CFSTR("SelectedLanguages.User"),
+        CFSTR("SelectedLanguages.Default")};
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        CFPreferencesSetAppValue(keys[i], NULL, domain);
+    }
+    CFPreferencesAppSynchronize(domain);
+}
+
+int main(int argc, char **argv)
 {
     @autoreleasepool {
-        CFPreferencesSetAppValue(CFSTR("DisplayType.User"), NULL, CFSTR("com.revenant.mediaaccessibility"));
-        CFPreferencesSetAppValue(CFSTR("DisplayType.Default"), NULL, CFSTR("com.revenant.mediaaccessibility"));
-        CFPreferencesSetAppValue(CFSTR("SelectedLanguages.User"), NULL, CFSTR("com.revenant.mediaaccessibility"));
-        CFPreferencesSetAppValue(CFSTR("SelectedLanguages.Default"), NULL, CFSTR("com.revenant.mediaaccessibility"));
-        CFPreferencesAppSynchronize(CFSTR("com.revenant.mediaaccessibility"));
+        if (argc > 1 && strcmp(argv[1], "clear") == 0) {
+            clear_keys();
+            return 0;
+        }
+        clear_keys();
         printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicDescribesMusicAndSoundForAccessibility UTF8String]);
         printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicTranscribesSpokenDialogForAccessibility UTF8String]);
         printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicDescribesVideoForAccessibility UTF8String]);
@@ -84,6 +96,7 @@ int main(void)
         CFRelease(languages);
         MACaptionAppearanceSetDisplayType(kMACaptionAppearanceDomainUser, kMACaptionAppearanceDisplayTypeAlwaysOn);
         printf("user display after set %d\n", (int)MACaptionAppearanceGetDisplayType(kMACaptionAppearanceDomainUser));
+        clear_keys();
     }
     return 0;
 }

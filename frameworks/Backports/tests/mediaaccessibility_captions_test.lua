@@ -22,11 +22,22 @@ local function lines_of(text)
     return lines
 end
 
-function main()
-    local work = workspace.fresh("mediaaccessibility-captions")
-    local program = path.join(work, "captions")
-    os.vrunv(clang(), {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-framework", "Foundation", "-framework", "CoreGraphics",
-        "-framework", "CoreText", "-framework", "MediaAccessibility", MAIN, SOURCE, "-o", program})
+local function domain_contents()
+    local text = ""
+    try {
+        function ()
+            text = os.iorunv("defaults", {"read", PREFERENCES})
+        end,
+        catch {
+            function ()
+                text = ""
+            end
+        }
+    }
+    return (text:gsub("%s", ""))
+end
+
+local function compare(program)
     local backport = lines_of(os.iorunv(program, {}))
     local expected = lines_of(io.readfile(EXPECTED))
     local differing = {}
@@ -36,7 +47,32 @@ function main()
         end
     end
     assert(#backport == #expected and #differing == 0, "the caption appearance differs from the iOS simulator's framework:\n  " .. table.concat(differing, "\n  "))
-    os.tryrm(os.getenv("HOME") and path.join(os.getenv("HOME"), "Library", "Preferences", PREFERENCES .. ".plist") or "")
+    return #expected
+end
+
+function main()
+    local work = workspace.fresh("mediaaccessibility-captions")
+    local program = path.join(work, "captions")
+    os.vrunv(clang(), {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-framework", "Foundation", "-framework", "CoreGraphics",
+        "-framework", "CoreText", "-framework", "MediaAccessibility", MAIN, SOURCE, "-o", program})
+    local count = 0
+    local failure = nil
+    try {
+        function ()
+            count = compare(program)
+        end,
+        catch {
+            function (errors)
+                failure = errors or "the caption appearance check failed"
+            end
+        }
+    }
+    os.vrunv(program, {"clear"})
+    local leftover = domain_contents()
     os.tryrm(work)
-    print(string.format("MEDIAACCESSIBILITY_CAPTIONS_TEST passed (%d lines agree with the iOS simulator's MediaAccessibility framework)", #expected))
+    if failure then
+        raise("%s", failure)
+    end
+    assert(leftover == "{}" or leftover == "", "the preference domain " .. PREFERENCES .. " keeps values after the suite: " .. leftover)
+    print(string.format("MEDIAACCESSIBILITY_CAPTIONS_TEST passed (%d lines agree with the iOS simulator's MediaAccessibility framework; the domain is empty)", count))
 end
