@@ -40,7 +40,7 @@ Consequences to respect:
   `CFRunLoopTimer` tolerance in `Foundation/Helpers/Portability.swift`) sit
   behind `#available`, and `URLSession`'s publisher is marked iOS 7. Never
   paper over the check with `-disable-availability-checking`; only the tests
-  compile with it off.
+  compile with it off, and [test results](../../reference/combine/test-results.md) says why they need it.
 - **The C helper keeps upstream's name**, `COpenCombineHelpers`, and its
   `opencombine_*` symbols; the archive that holds it is `libCombineHelpers.a`, and the
   module map names that archive (`link "CombineHelpers"`, the last commit of the series), so a link that
