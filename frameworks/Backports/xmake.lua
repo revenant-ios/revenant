@@ -414,6 +414,7 @@ else
         avfoundation_content_information = "avfoundation_content_information_test.lua",
         avfoundation_compositing_export = "avfoundation_compositing_export_test.lua",
         avfoundation_legible_output = "avfoundation_legible_output_test.lua",
+        avfoundation_compositing_export_defects = "avfoundation_compositing_export_defects_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
         compression = "compression_roundtrip_test.lua",
