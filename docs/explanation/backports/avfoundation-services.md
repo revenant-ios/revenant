@@ -1,8 +1,8 @@
 # AVFoundation services that iOS 6.1.3 lacks: what the image has and what was measured
 
 This page records the measurements behind the AVFoundation services in the Backports library (issue #397): the content information
-of `AVAssetResourceLoader`, custom video compositing, and the legible and timed metadata outputs. It says what iOS 6.1.3 offers,
-what was measured on macOS and on the 6.1.3 emulator, and what is still open.
+of `AVAssetResourceLoader`, custom video compositing, and the legible and timed metadata outputs. It gives what iOS 6.1.3 offers,
+what was measured on macOS, on the 6.1.3 emulator and on a real iPhone 4S (iOS 6.1.3), and what is still open.
 
 ## What the 6.1.3 image contains
 
@@ -12,16 +12,26 @@ of each class.
 
 | Present in the cache | Absent from the cache |
 | --- | --- |
-| `AVAssetResourceLoadingRequest`, `AVAssetResourceLoader` | `AVAssetResourceLoadingContentInformationRequest` |
-| `AVVideoComposition`, `AVMutableVideoComposition`, `AVVideoCompositionInstruction`, `AVVideoCompositionLayerInstruction` | `AVVideoCompositing` |
-| `AVAssetExportSession`, `AVAssetImageGenerator`, `AVAssetReaderVideoCompositionOutput` | `AVAsynchronousVideoCompositionRequest`, `AVVideoCompositionRenderContext` |
-| `AVPlayerItemVideoOutput`, `AVPlayerItemOutput` (its category methods), `AVSynchronizedLayer` | the `customVideoCompositorClass` selector |
-| `AVTimedMetadataGroup`, `AVMetadataItem` | `AVPlayerItemLegibleOutput`, `AVPlayerItemMetadataOutput` |
+| `AVAssetResourceLoadingRequest`, `AVAssetResourceLoader` | `AVAssetResourceLoadingContentInformationRequest`, `AVAssetResourceLoadingDataRequest` |
+| `AVVideoComposition`, `AVMutableVideoComposition`, `AVVideoCompositionInstruction`, `AVVideoCompositionLayerInstruction` | `AVVideoCompositing`, `AVAsynchronousVideoCompositionRequest`, `AVVideoCompositionRenderContext` |
+| `AVAssetExportSession`, `AVAssetImageGenerator`, `AVAssetReaderVideoCompositionOutput` | the `customVideoCompositorClass` selector |
+| `AVPlayerItemVideoOutput`, `AVPlayerItemOutput` (the base class is present at runtime), `AVSynchronizedLayer` | `AVPlayerItemLegibleOutput`, `AVPlayerItemMetadataOutput` (both absent at runtime) |
+| `AVTimedMetadataGroup`, `AVMetadataItem`, `AVPlayerItem.timedMetadata` and the legible media selection group | |
 
-The absent names are absent from the cache strings. The survey does not prove that a name is unused by the image, so each absent
-class has to be treated as missing and implemented, which the backports do.
+The absent names are absent from the cache strings and, for the two outputs, from the runtime class list on the phone. The survey does
+not prove that a name is unused by the image, so each absent class is implemented by the backports.
 
-## Content information: what macOS sends
+## The iOS 6 resource loader API
+
+On iOS 6.1.3 the system `AVAssetResourceLoadingRequest` has `request` (the `NSURLRequest`, whose `Range` header names the bytes
+wanted), `finishLoadingWithResponse:data:redirect:`, `finishLoadingWithError:` and `finishLoading`. It has no `dataRequest`, no
+`contentInformationRequest` and no `respondWithData:`: these come from iOS 7 and later, and the repository's
+`AVAssetResourceLoadingRequest+Data7.m` and `AVAssetResourceLoadingDataRequest7.m` supply them.
+
+A correction to the earlier runs: the first emulator probes called `request.dataRequest`, which was the Backports category and not the
+system. The device probes below use only the system API.
+
+## Content information on macOS
 
 On the macOS host, a loader delegate receives these requests for a custom scheme with generated media:
 
@@ -32,37 +42,86 @@ On the macOS host, a loader delegate receives these requests for a custom scheme
 A second asset on the same URL gets the content information request again. Content information is therefore per loader, and the
 request itself does not name its loader.
 
-## Content information: what iOS 6.1.3 sends and accepts
+## Measurements on the emulator: the media path is the cause there
 
-Each run below ran on the 6.1.3 emulator (`iPhone4,1`, 10B329) through a runtime case that installs a loader delegate for a custom
-scheme and records each request. The content information request is absent on every run, because the class is absent.
+The emulator cannot load a real file's metadata at all. A runtime case, with no resource loader, loads `duration` and `tracks` of an
+H.264 + AAC MP4 (52 KB, `moov` first, made with ffmpeg) over a file URL: status 3 (failed), `AVFoundationErrorDomain -11800` with
+underlying `-12843`. The same happens with a synthetic MP4. The emulator's loader results therefore say nothing about iOS 6.
 
-| Run | Media | Responses tried | Result |
-| --- | --- | --- | --- |
-| 1 | 4096 bytes, zeros after an `ftyp` | 200 with `Content-Length` 4096, 2 bytes delivered | one request (`bytes=0-1`), then `duration` failed: `AVFoundationErrorDomain -11850`, underlying `-12939` ("The server is not correctly configured.") |
-| 2 | the same | 206 with `Content-Range` | the same result |
-| 3 | the same | 8 shapes: 200 and 206, `Content-Length` of the resource or of the part, `Content-Range`, `Accept-Ranges`; delivery by `finishLoadingWithResponse:data:redirect:`, by `setResponse:` with `respondWithData:` and `finishLoading`, and by `respondWithData:` with `finishLoadingWithResponse:data:nil` | one request in each case, then `-11850`, and `-1` for the last delivery path |
-| 4 | a synthetic MP4 of 136 bytes: `ftyp`, and `moov` with an `mvhd` of duration 2 s (built by the test) | 5 shapes, as in run 3 | one request in each case, then `-11850`, and no duration |
-| 5 | the same 4096 bytes | `NSURLResponse` (not an HTTP response) with the resource length; a finish after a 0.2 s delay | one request in each case; `-11850` for the `NSURLResponse`, `-1` for the delayed finish |
+## Measurements on the iPhone 4S (iOS 6.1.3)
 
-The macOS host loads the same 136-byte file with two requests and status 2. The iOS 6.1.3 loader therefore stops after the first
-response in every shape tried, while the macOS loader continues. No run showed a second request, so the failure lies in how the
-first response is accepted, and the cause is not known. Open: which response fields the loader reads, whether it expects the
-MIME type in another form, and what the error path checks. The 6.1.3 AVFoundation binary is not in the firmware package as a file
-(it is in the dyld shared cache), and no extractor is installed, so the loader's finish path has not been read.
+A standalone program (no Backports library, linked against the system AVFoundation only, minimum iOS 6.0) ran on the phone. The media
+was the same 52 KB clip, served over HTTP from a Range-capable server on the Mac through a reverse tunnel, or read from the phone's
+own file.
 
-The probe cases are kept out of the tree. They are reproducible from the notes above and from the runtime harness
-(`frameworks/Backports/tests/runtime/`).
+| Case | Result |
+| --- | --- |
+| file URL, no loader (after the holder folder was made readable to the media server) | `duration` and `tracks` loaded: 3 tracks |
+| HTTP URL, no loader | `duration` loaded: 3.000 s, 2 tracks. The system requests `bytes=0-1`, then `bytes=0-52070` |
+| custom scheme, loader, 206 with `Content-Range: bytes 0-1/52071` and 2 bytes (the public iOS 6 pattern) | one request (`bytes=0-1`), then `AVErrorServerIncorrectlyConfigured` (-11850, underlying -12939) |
+| the same with a 200 and the full file, a 206 with the full body, other MIME types (`video/quicktime`, `application/octet-stream`), no `Accept-Ranges`, `Date`/`Server`/`ETag`/`Last-Modified` headers, HTTP/1.0 | one request in each case, then -12939 |
+| `NSURLResponse` (not HTTP) with the resource length | -12939 |
+| no response at all (the request left open) | no error for 30 s: the loader waits |
+| `finishLoadingWithError:` | `NSURLErrorDomain` -1 and underlying -12935 |
+
+So the loader accepts the request and rejects every finish with a response, whatever its headers and body; the HTTP path, given the
+same bytes and headers, loads. The reason has not been found. `-11850` is `AVErrorServerIncorrectlyConfigured` (its text is in the
+firmware's `AVError.strings`), and the loader does not name the field it rejects. The firmware's AVFoundation binary is in the
+dyld shared cache, which is not extracted, so the finish path has not been read.
+
+## Decode and encode on the iPhone 4S
+
+`AVAssetReader` refuses an asset at a non-local URL ("Cannot initialize an instance of AVAssetReader with an asset at non-local URL"), so
+the decode test reads the clip from a local file. `AVAssetWriter` could not create its output under `/var/root` while the holder folder was
+private (`-12143`), so the holder folder was opened for the run and closed afterwards.
+
+| Step | Result |
+| --- | --- |
+| `AVAssetReaderTrackOutput`, BGRA, 320x240, 30 fps, 90 frames | all 90 frames read |
+| `AVAssetWriter`, H.264 Baseline 3.0, `AVAssetWriterInputPixelBufferAdaptor`, 90 frames | all 90 appended, no failures; output file 51.5 KB, readable |
+| timing | 0.44 s for read and write (about 205 fps on this 3-second clip) |
+
+This is the weakest assumption of the export design, and it holds on the device.
+
+## Subtitles on the iPhone 4S
+
+A clip with a `tx3g` (mov_text) subtitle track, made with ffmpeg from an SRT file, gives these results:
+
+- the track is listed with media type `sbtl` and format `tx3g`;
+- `AVAssetReaderTrackOutput` with nil output settings returns the samples with their times and durations: `First cue` at 0.5 s for
+  1.0 s, `Second cue` at 1.8 s for 1.0 s, and empty filler samples in between; each sample's bytes are a 2-byte length and the UTF-8 text;
+- `AVPlayerItem` responds to `timedMetadata`, and the asset has a legible media selection group.
 
 ## Content information: what is implemented
 
 The content information class is implemented (`frameworks/Backports/src/AVFoundation/AVAssetResourceLoadingContentInformationRequest7.m`),
-with the members of the macOS framework and its host suite. `AVAssetResourceLoadingRequest`'s `contentInformationRequest` still returns `nil` on iOS 6.1.3:
-until the loader accepts a response for a custom scheme, handing the application an object whose values cannot reach the loader would be a no-op.
+with the members of the macOS framework and its host suite. `AVAssetResourceLoadingRequest`'s `contentInformationRequest` still returns
+`nil` on iOS 6.1.3: the loader refuses the responses above, so an object whose values could not reach the loader would be a no-op.
 
-## Video compositing and metadata outputs
+## Video compositing
 
-Not started beyond the survey above. On iOS 6.1.3 the composition instructions and `AVPlayerItemVideoOutput` exist, but there is
-no `AVVideoCompositing` protocol and no request or render context, so a custom compositor class cannot be attached through the system.
-Decoding is also unverified on the emulator, which cannot decode video, so a compositing path must be tested on a device.
-The legible and metadata outputs are absent entirely.
+See the section below for the design of the export path and its status.
+
+## Video compositing: design of the export path
+
+The system on iOS 6 cannot call a custom compositor: there is no `AVVideoCompositing` protocol and no request class, and
+`AVAssetExportSession` ignores a composition's compositor class. The pieces that do exist are `AVAssetReaderTrackOutput`
+(decoded BGRA frames, measured above), `AVAssetWriter` with a pixel-buffer adaptor (measured above), and `AVAssetExportSession`
+itself.
+
+Design: when the composition names a custom compositor class, the backport's `exportAsynchronouslyWithCompletionHandler:` on
+`AVAssetExportSession` (installed by exchanging implementations, the repository's usual pattern) runs this pipeline instead of the
+system export:
+
+1. One `AVAssetReaderTrackOutput` per source track that an instruction names, in BGRA, and one passthrough output for audio.
+2. For each instruction in order, an `AVAsynchronousVideoCompositionRequest` holding the source frames by track ID, the composition
+   time and the render context, and an instance of the compositor class. The compositor's `startVideoCompositionRequest:` is called,
+   and the export waits for `finishWithComposedVideoFrame:` (or the error form).
+3. The composed buffer is appended to an `AVAssetWriterInputPixelBufferAdaptor` whose pool the render context exposes, so no buffer is
+   allocated per frame.
+4. Audio is passed through from the reader to the writer.
+
+The weakest assumption is step 1 to 3 on the phone: decoding and encoding 30 frames a second, which the measurements above support.
+The playback path is a second step: `AVPlayerItemVideoOutput` delivers the source frames to a layer of ours that draws the composed
+frames, and it is not yet measured.
+
