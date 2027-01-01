@@ -909,6 +909,7 @@ if not is_plat("iphoneos") then
     host_tests("Foundation", {session_configuration = {"NSURLSessionConfiguration.m", "RevenantCookieStorage.m"}}, nil, {"Foundation"}, {prefix = "session_configuration_prefix.h"})
     host_tests("Release", {release = {"RevenantRelease.c"}}, nil, {}, {extension = "c", defines = {'REVENANT_RELEASE="26.2"', 'REVENANT_RELEASE_BUILD="23C53"'}})
     host_tests("Installd", {version = {"RevenantInstalld.c"}}, nil, {"CoreFoundation"}, {extension = "c"})
+    host_tests("CoreFoundation", {validated_format = {"CFStringCreateStringWithValidatedFormat.m", "CFStringCreateStringWithValidatedFormatAndArguments.m", "../Foundation/NSString+ValidatedFormat.m"}}, nil, {"Foundation", "CoreFoundation"})
     host_tests("AVFoundation", {qr_decoder ={"RevenantQRCode.c", "RevenantQRECI.c"}, audio_preset = {"RevenantAudioUnitPreset.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "AudioToolbox"})
     host_tests("AVFoundation", {track_frame_duration = {"AVAssetTrackFrameDuration7.m"}}, nil, {"Foundation", "AVFoundation", "CoreMedia", "CoreVideo"})
     if is_arch("arm64", "x86_64") then
