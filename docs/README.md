@@ -10,6 +10,7 @@ The documents of revenant, by kind ([Diátaxis](https://diataxis.fr)): tutorials
 | [Architecture](explanation/architecture.md) | the three layers, what each top-level folder is, and how an app built outside gets our libraries |
 | [Target architecture](explanation/target-architecture.md) | the architecture the rebuild moves to: stock xmake, our code as targets, packages for upstream code only, generation by reading, and the order of work |
 | [Loading the backports](explanation/backports-loading.md) | how the backport libraries are loaded |
+| [AVFoundation services that iOS 6.1.3 lacks](explanation/backports/avfoundation-services.md) | what the 6.1.3 image has of the resource loader, compositing and metadata classes, the measured loader contract on macOS and the emulator, and what is open |
 | [Vision text recognition on iOS 6](explanation/backports/vision-text.md) | `VNRecognizeTextRequest` on Tesseract: the languages, the differences from Vision, the measurements, and the packaging |
 | [What iOS 6.1.3 can reach over TLS](explanation/backports/tls-reach-ios-6.md) | the firmware's SecureTransport versions and ciphers, the hosts it reaches, and the proposed BoringSSL fix |
 | [Metal on iOS 6](explanation/backports/metal-on-ios6.md) | the Metal render path and the fragment-pass compute that ship in v1 through air2es, the driver-level backlog for v2, the device findings, and the licence rules for both |
