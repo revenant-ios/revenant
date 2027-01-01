@@ -404,6 +404,7 @@ else
         audiotoolbox_listeners = "audiotoolbox_listeners_test.lua",
         audiotoolbox_listeners_interval = "audiotoolbox_listeners_interval_test.lua",
         audiotoolbox_listeners_race = "audiotoolbox_listeners_race_test.lua",
+        audiotoolbox_event_listeners = "audiotoolbox_event_listeners_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
         compression = "compression_roundtrip_test.lua",
@@ -662,6 +663,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("imagecapture_constants")
         add_tests("cryptotokenkit_tlv_atr")
         add_tests("audiotoolbox_listeners")
+        add_tests("audiotoolbox_event_listeners")
         add_tests("mediaaccessibility_captions")
         add_tests("mediatoolbox_names")
         add_tests("addressbook_composite")
