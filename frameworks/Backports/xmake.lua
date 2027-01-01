@@ -433,6 +433,7 @@ else
         data_classes = "data_classes_test.lua",
         facts_folder = "facts_folder_test.lua",
         forwarders = "forwarders_test.lua",
+        global_handles = "global_handles_test.lua",
         foundation_base64 = "foundation_base64_test.lua",
         foundation_url_resource_values = "foundation_url_resource_values_test.lua",
         imagecapture_constants = "imagecapture_constants_test.lua",
