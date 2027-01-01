@@ -41,11 +41,13 @@ NSString *const BACKPORT_IMPL(WKWebsiteDataTypeServiceWorkerRegistrations) = @"W
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    return [WKWebsiteDataStore defaultDataStore];
+    return [coder decodeBoolForKey:@"isDefaultDataStore"] ? [WKWebsiteDataStore defaultDataStore] : [WKWebsiteDataStore nonPersistentDataStore];
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
 {
+    if (_persistent)
+        [coder encodeBool:YES forKey:@"isDefaultDataStore"];
 }
 
 - (BOOL)isPersistent

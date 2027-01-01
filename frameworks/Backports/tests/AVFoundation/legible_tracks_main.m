@@ -490,12 +490,27 @@ int main(int argc, char **argv)
             AVPlayerItemLegibleOutput *output = [[AVPlayerItemLegibleOutput alloc] initWithMediaSubtypesForNativeRepresentation:@[]];
             [output setDelegate:sink queue:dispatch_get_main_queue()];
             [item addOutput:output];
-            NSDate *ready = [NSDate dateWithTimeIntervalSinceNow:10];
+            NSDate *ready = [NSDate dateWithTimeIntervalSinceNow:60];
             while (item.status != AVPlayerItemStatusReadyToPlay && [ready timeIntervalSinceNow] > 0)
                 pump(0.01);
+            if (item.status != AVPlayerItemStatusReadyToPlay) {
+                fprintf(stderr, "the player did not get ready in 60 s: %s\n", [[item.error description] UTF8String]);
+                return 1;
+            }
             [item selectMediaOption:option inMediaSelectionGroup:group];
             [player play];
-            pump(2.5);
+            CMTime end = CMTimeSubtract(item.duration, CMTimeMake(1, 10));
+            NSDate *played = [NSDate dateWithTimeIntervalSinceNow:60];
+            while (CMTimeCompare(item.currentTime, end) < 0 && [played timeIntervalSinceNow] > 0)
+                pump(0.05);
+            if (CMTimeCompare(item.currentTime, end) < 0) {
+                fprintf(stderr, "the movie did not play to its end in 60 s: it stopped at %.2f s\n", CMTimeGetSeconds(item.currentTime));
+                return 1;
+            }
+            NSDate *delivered = [NSDate dateWithTimeIntervalSinceNow:5];
+            while (sink.texts.count == 0 && [delivered timeIntervalSinceNow] > 0)
+                pump(0.05);
+            pump(0.25);
             [player pause];
             printf("DELIVERED language %s texts %s\n", [optionLanguage(option) UTF8String],
                    [[sink.texts componentsJoinedByString:@"|"] UTF8String]);

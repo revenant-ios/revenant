@@ -417,6 +417,7 @@ if is_plat("iphoneos") and not SELECTED then
     backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua"}, built)
 else
     backports_tests("backports", {
+        archived_settings = "archived_settings_test.lua",
         alias_protocols = "alias_protocols_test.lua",
         assetimage = "asset_image_backport_test.lua",
         ast_names = "ast_names_test.lua",
@@ -451,6 +452,7 @@ else
         libsystem = "libsystem_test.lua",
         libsystem_at = "libsystem_at_test.lua",
         libsystem_dispatch = "libsystem_dispatch_test.lua",
+        libsystem_simd = "libsystem_simd_test.lua",
         libsystem_unfair = "libsystem_unfair_test.lua",
         lowered_import = "lowered_import_test.lua",
         lowering = "lowering_test.lua",
@@ -480,6 +482,7 @@ else
         sec_shared_web = "security_shared_web_test.lua",
         secure_collections = "secure_collections_test.lua",
         securetransport = "security_ssl_test.lua",
+        setup_phases = "setup_phase_test.lua",
         sincospi_header = "sincospi_header_test.lua",
         spritekit_actions = "spritekit_actions_test.lua",
         spritekit_actions_more = "spritekit_actions_more_test.lua",
@@ -642,6 +645,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         set_group("device")
         add_deps("backports_runtime_app", "RevenantWeakProbe", "RevenantMissingProbe", "RevenantSystemProbe", "RevenantStaleUserProbe")
         add_packages("emulator-guest", "emulator", "swiftshader")
+        add_tests("hooks_installed")
         add_tests("foundation_url_components")
         add_tests("foundation_url_resource_values")
         add_tests("foundation_url_local_keys")
@@ -663,6 +667,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("spritekit_placeholder")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
+        add_tests("libsystem_simd")
         add_tests("cf_mutable_cast")
         add_tests("gesture_failure")
         add_tests("popover_controller_background_color")
