@@ -151,7 +151,31 @@ func showRelations(_ directory: String) {
     }
 }
 
+func showDiscovery(_ directory: String) {
+    if let charts = load(directory, "charts", MusicCatalogChartsResponse.self) {
+        print("charts: songs=\(charts.songCharts.count) albums=\(charts.albumCharts.count) videos=\(charts.musicVideoCharts.count) playlists=\(charts.playlistCharts.count)")
+        for chart in charts.songCharts { print("  song chart id=\(chart.id) kind=\(chart.kind) title=\(chart.title) items=\(chart.items.map { $0.title })") }
+        for chart in charts.albumCharts { print("  album chart id=\(chart.id) kind=\(chart.kind) title=\(chart.title) items=\(chart.items.map { $0.title })") }
+        for chart in charts.musicVideoCharts { print("  video chart id=\(chart.id) kind=\(chart.kind) title=\(chart.title) items=\(chart.items.map { $0.title })") }
+        for chart in charts.playlistCharts { print("  playlist chart id=\(chart.id) kind=\(chart.kind) title=\(chart.title) items=\(chart.items.map { $0.name })") }
+    }
+    if let recent = load(directory, "recent", MusicRecentlyPlayedResponse<RecentlyPlayedMusicItem>.self) {
+        for item in recent.items { print("recent id=\(item.id) title=\(item.title) subtitle=\(text(item.subtitle)) artwork=\(text(item.artwork?.maximumWidth))") }
+    }
+    if let recommendations = load(directory, "recommendations", MusicPersonalRecommendationsResponse.self) {
+        for recommendation in recommendations.recommendations {
+            print("recommendation id=\(recommendation.id) title=\(text(recommendation.title)) reason=\(text(recommendation.reason)) refresh=\(text(recommendation.nextRefreshDate))")
+            print("  albums=\(recommendation.albums.map { $0.title }) playlists=\(recommendation.playlists.count) stations=\(recommendation.stations.map { $0.name }) items=\(recommendation.items.map { $0.id })")
+            print("  types=\(recommendation.types.count)")
+        }
+    }
+    if let suggestions = load(directory, "suggestions", MusicCatalogSearchSuggestionsResponse.self) {
+        print("suggestions: \(suggestions.suggestions.map { "\($0.searchTerm)|\($0.displayTerm)|\($0.id)" }) top=\(suggestions.topResults.map { $0.title })")
+    }
+}
+
 func run(_ directory: String) {
+    showDiscovery(directory)
     showRelations(directory)
     if let song = load(directory, "song", Song.self) { print("song:"); show(song) }
     if let song = load(directory, "song_sparse", Song.self) { print("song_sparse:"); show(song) }

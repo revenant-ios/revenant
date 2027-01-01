@@ -34,6 +34,14 @@ final class StubProtocol: URLProtocol {
             name = "song_page2.json"
         } else if url.path.hasSuffix("/search") {
             name = "search.json"
+        } else if url.path.hasSuffix("/charts") {
+            name = "charts.json"
+        } else if url.path.hasSuffix("/search/suggestions") {
+            name = "suggestions.json"
+        } else if url.path.hasSuffix("/me/recent/played") {
+            name = "recent.json"
+        } else if url.path.hasSuffix("/me/recommendations") {
+            name = "recommendations.json"
         }
         let body = (try? Data(contentsOf: URL(fileURLWithPath: StubProtocol.directory).appendingPathComponent(name))) ?? Data()
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
@@ -169,4 +177,42 @@ do {
     flush("with extended: \(album.title)")
 } catch {
     flush("with views: \(describe(error))")
+}
+
+do {
+    let genre = try JSONDecoder().decode(Genre.self, from: Data(#"{"id":"34","type":"genres","attributes":{"name":"Rock"}}"#.utf8))
+    let request = MusicCatalogChartsRequest(genre: genre, kinds: [.mostPlayed, .cityTop], types: [Song.self, Album.self])
+    var charts = request
+    charts.limit = 3
+    let response = try await charts.response()
+    flush("charts: songs=\(response.songCharts.count) albums=\(response.albumCharts.count) kinds=\(response.songCharts.map { "\($0.kind)" })")
+}
+
+do {
+    var request = MusicCatalogSearchSuggestionsRequest(term: "rock", includingTopResultsOfTypes: [Song.self])
+    request.limit = 4
+    let response = try await request.response()
+    flush("suggestions: \(response.suggestions.map { $0.searchTerm }) top=\(response.topResults.count)")
+}
+
+do {
+    let request = MusicCatalogSearchSuggestionsRequest(term: "rock")
+    let response = try await request.response()
+    flush("suggestions without top results: \(response.suggestions.count) top=\(response.topResults.count)")
+}
+
+do {
+    var request = MusicRecentlyPlayedRequest<RecentlyPlayedMusicItem>()
+    request.limit = 2
+    _ = try await request.response()
+    flush("recent played: returned")
+} catch {
+    flush("recent played: \(describe(error))")
+}
+
+do {
+    _ = try await MusicPersonalRecommendationsRequest().response()
+    flush("recommendations: returned")
+} catch {
+    flush("recommendations: \(describe(error))")
 }
