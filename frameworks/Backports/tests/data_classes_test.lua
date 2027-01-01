@@ -45,6 +45,10 @@ local FIXTURE = [=[
 - (instancetype)initWithExtra:(NSString *)extra;
 @property (readonly, copy) NSString *extra;
 @end
+@interface DCCategorised : NSObject <NSCopying, NSSecureCoding>
+- (instancetype)initWithTag:(NSString *)tag;
+@property (readonly, copy) NSString *tag;
+@end
 ]=]
 
 local MAIN = [=[
@@ -81,7 +85,15 @@ function main()
     local sdk = workspace.sdk()
     local version = sdkfiles.sdk_version(sdk)
     local text = facts.ast_dump(sdk, version, path.join(folder, "DCFixture.h"))
-    local model = data_classes.model(text, folder, {DCHandWritten = true})
+    local known = {DCHandWritten = true, DCCategorised = true}
+    local only = data_classes.category_only({"@implementation DCHandWritten", "@implementation DCNoCoding", "@implementation DCOutside (Other)"},
+        {"@implementation DCCategorised (DCTagging)", "@implementation DCHandWritten (DCElsewhere)"})
+    assert(only.DCCategorised and not only.DCHandWritten and not only.DCOutside and not only.DCNoCoding,
+           "only a class with a category in scope and no class @implementation is taken as unimplemented")
+    for name in pairs(only) do
+        known[name] = nil
+    end
+    local model = data_classes.model(text, folder, known)
     assert(model.rejected.DCHandWritten == nil and not table.contains(model.generated, "DCHandWritten"),
            "a class that the sources implement is neither generated nor refused")
 
@@ -90,7 +102,7 @@ function main()
         table.insert(generated, name)
     end
     table.sort(generated)
-    assert(table.concat(generated, " ") == "DCBase DCIntent DCNoCoding DCValue",
+    assert(table.concat(generated, " ") == "DCBase DCCategorised DCIntent DCNoCoding DCValue",
            "the data classes of the fixture are generated, got " .. table.concat(generated, " "))
     assert(model.rejected.DCChildOfValue and model.rejected.DCChildOfValue:find("no plain initializer", 1, true),
            "a class whose superclass has no plain initializer is refused, since its [super init] would not compile")
