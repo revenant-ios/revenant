@@ -1,0 +1,17 @@
+alternate birthday property 49
+keys calendarIdentifier era year month isLeapMonth day
+empty format 0 delimiter [ ]
+latin format 0 delimiter [ ]
+first only latin format 0 delimiter [ ]
+last only latin format 0 delimiter [ ]
+chinese format 1 delimiter []
+korean format 1 delimiter []
+kana format 1 delimiter []
+cyrillic format 0 delimiter [ ]
+mixed first cjk format 0 delimiter [ ]
+mixed last cjk format 0 delimiter [ ]
+hangul first latin last format 0 delimiter [ ]
+hiragana first katakana last format 1 delimiter []
+cjk punctuation first format 1 delimiter []
+last cjk only format 1 delimiter []
+first cjk only format 1 delimiter []
