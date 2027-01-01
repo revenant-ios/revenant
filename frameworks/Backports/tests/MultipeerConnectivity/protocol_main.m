@@ -687,8 +687,8 @@ static void mode_resources(int part)
     if (part == 0) {
     RevenantMCConnection *traversal = dial(port);
     check(traversal != nil && introduceRaw(traversal, hello(@"evil", @"evil-id", 0), nil, NO), @"resources: a peer attaches to send a resource");
-    NSString *marker = [NSString stringWithFormat:@"marker-%@", [[NSUUID UUID] UUIDString]];
-    check([traversal writeFrameType:RevenantMCFrameResourceBegin payload:plist(@{@"id": @1, @"name": @"../../revenant-escape.txt", @"size": @4})]
+    NSString *escapeName = [NSString stringWithFormat:@"../../revenant-escape-%@.txt", [[NSUUID UUID] UUIDString]];
+    check([traversal writeFrameType:RevenantMCFrameResourceBegin payload:plist(@{@"id": @1, @"name": escapeName, @"size": @4})]
           && [traversal writeFrameType:RevenantMCFrameResourceData payload:frameWithIdentifier(1, text(@"abcd"))]
           && [traversal writeFrameType:RevenantMCFrameResourceEnd payload:plist(@{@"id": @1})],
           @"resources: the peer sends a resource named with parent directories");
@@ -698,16 +698,17 @@ static void mode_resources(int part)
         }
     }), @"resources: the traversal name is delivered to the delegate");
     NSDictionary *record = hostRecorder.resources.firstObject;
-    check([record[@"name"] isEqualToString:@"../../revenant-escape.txt"], @"resources: the delegate gets the name as the peer sent it");
+    check([record[@"name"] isEqualToString:escapeName], @"resources: the delegate gets the name as the peer sent it");
     NSURL *url = [record[@"url"] isKindOfClass:[NSURL class]] ? record[@"url"] : nil;
     NSString *standard = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByStandardizingPath].path;
     NSString *where = [url.URLByStandardizingPath.path stringByStandardizingPath];
     check(url != nil && [where hasPrefix:standard], [NSString stringWithFormat:@"resources: the file is written inside the temporary directory (%@)", where]);
     check([[[NSString alloc] initWithData:[NSData dataWithContentsOfURL:url] encoding:NSUTF8StringEncoding] isEqualToString:@"abcd"],
           @"resources: the contents of the traversal-named file arrive intact");
-    check(![[NSFileManager defaultManager] fileExistsAtPath:[standard stringByAppendingPathComponent:@"../revenant-escape.txt"]],
+    check(![[NSFileManager defaultManager] fileExistsAtPath:[standard stringByAppendingPathComponent:[escapeName stringByReplacingOccurrencesOfString:@"../../" withString:@"../"]]],
           @"resources: nothing is written outside the transfer directory");
 
+    [[NSFileManager defaultManager] removeItemAtURL:url.URLByDeletingLastPathComponent error:NULL];
     }
     if (part == 1) {
     RevenantMCConnection *interrupted = dial(port);
@@ -828,11 +829,25 @@ static void mode_streams(void)
         }
     });
     spin(1);
-    [guest sendData:text(@"ping") toPeers:@[hostPeer] withMode:MCSessionSendDataReliable error:NULL];
-    check(until(5, ^BOOL {
+    NSError *pingError = nil;
+    BOOL pingSent = [guest sendData:text(@"ping") toPeers:@[hostPeer] withMode:MCSessionSendDataReliable error:&pingError];
+    BOOL pingArrived = until(5, ^BOOL {
         return [hostRecorder hasMessage:@"ping"];
-    }), @"streams: a message gets through while a stream the receiver does not read is full");
+    });
+    check(pingArrived, [NSString stringWithFormat:@"streams: a message gets through while a stream the receiver does not read is full (sent %d, error %@, received %lu)", pingSent, pingError.localizedDescription, (unsigned long)[hostRecorder messageCount]]);
     check(hostRecorder.streams.count == 1, @"streams: the receiver is handed the stream");
+    NSInputStream *bulk = hostRecorder.streams.firstObject;
+    [bulk open];
+    __block unsigned long long drained = 0;
+    NSMutableData *scratch = [NSMutableData dataWithLength:8192];
+    BOOL everything = until(60, ^BOOL {
+        NSInteger count;
+        while ([bulk hasBytesAvailable] && (count = [bulk read:scratch.mutableBytes maxLength:scratch.length]) > 0) {
+            drained += (unsigned long long)count;
+        }
+        return drained >= 128ull * 16 * 1024;
+    });
+    check(everything, [NSString stringWithFormat:@"streams: the receiver reads all 2 MiB of the stream once it reads (%llu bytes)", drained]);
 
     RevenantMCConnection *window = dial(port);
     check(window != nil && introduceRaw(window, hello(@"greedy", @"greedy-id", 0), nil, NO), @"streams: a peer attaches to overrun a stream");

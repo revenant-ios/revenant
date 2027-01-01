@@ -31,6 +31,9 @@ local MODES = {
     "frames",
     "admission",
     "mesh",
+    "resource-names",
+    "resource-interrupted",
+    "resource-progress",
 }
 
 local function clang()

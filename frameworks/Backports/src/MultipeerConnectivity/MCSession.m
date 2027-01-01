@@ -68,11 +68,48 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
 @interface RevenantMCOutboundResource : NSObject
 @property (nonatomic, copy) void (^completion)(NSError *error);
 @property (nonatomic, strong) NSProgress *progress;
+- (BOOL)isClosed;
+- (BOOL)queueWhileOpen:(void (^)(void))queue;
+- (BOOL)closeWith:(void (^)(void))final;
 @end
 
-@implementation RevenantMCOutboundResource
+@implementation RevenantMCOutboundResource {
+    BOOL _closed;
+}
 @synthesize completion = _completion;
 @synthesize progress = _progress;
+
+- (BOOL)isClosed
+{
+    @synchronized (self) {
+        return _closed;
+    }
+}
+
+- (BOOL)queueWhileOpen:(void (^)(void))queue
+{
+    @synchronized (self) {
+        if (_closed) {
+            return NO;
+        }
+        queue();
+        return YES;
+    }
+}
+
+- (BOOL)closeWith:(void (^)(void))final
+{
+    @synchronized (self) {
+        if (_closed) {
+            return NO;
+        }
+        _closed = YES;
+        if (final) {
+            final();
+        }
+        return YES;
+    }
+}
 @end
 
 @interface RevenantMCLink : NSObject
@@ -115,15 +152,23 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
 @interface RevenantMCInboundResource : NSObject
 @property (nonatomic, strong) NSString *name;
 @property (nonatomic, strong) NSURL *url;
+@property (nonatomic, strong) NSString *directory;
 @property (nonatomic, strong) NSFileHandle *file;
 @property (nonatomic, strong) NSProgress *progress;
+@property (nonatomic, assign) long long declaredSize;
+@property (nonatomic, assign) long long received;
+@property (nonatomic, assign) BOOL failed;
 @end
 
 @implementation RevenantMCInboundResource
 @synthesize name = _name;
 @synthesize url = _url;
+@synthesize directory = _directory;
 @synthesize file = _file;
 @synthesize progress = _progress;
+@synthesize declaredSize = _declaredSize;
+@synthesize received = _received;
+@synthesize failed = _failed;
 @end
 
 @interface RevenantMCStreamPump : NSObject <NSStreamDelegate>
@@ -343,6 +388,7 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         [link.outboundResources removeAllObjects];
     }
     for (RevenantMCOutboundResource *resource in pending.allValues) {
+        [resource closeWith:nil];
         resource.completion(revenant_error(MCErrorNotConnected, revenant_not_connected(link.peer)));
     }
     [link.connection queueFrameType:RevenantMCFrameGoodbye payload:[NSData data]];
@@ -643,7 +689,17 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         [stream close];
     }
     for (RevenantMCOutboundResource *resource in pending.allValues) {
+        [resource closeWith:nil];
         resource.completion(revenant_error(MCErrorNotConnected, revenant_not_connected(link.peer)));
+    }
+    NSArray *inbound;
+    @synchronized (link) {
+        inbound = [link.inboundResources allValues];
+        [link.inboundResources removeAllObjects];
+    }
+    for (RevenantMCInboundResource *resource in inbound) {
+        [self abandonInboundResource:resource];
+        [self.delegate session:self didFinishReceivingResourceWithName:resource.name fromPeer:link.peer atURL:nil withError:revenant_error(MCErrorNotConnected, revenant_not_connected(link.peer))];
     }
 }
 
@@ -837,6 +893,58 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
     [link.inboundStreams removeObjectForKey:@(identifier)];
 }
 
+- (RevenantMCOutboundResource *)takeOutboundResource:(NSNumber *)identifier onLink:(RevenantMCLink *)link
+{
+    @synchronized (link) {
+        RevenantMCOutboundResource *outbound = link.outboundResources[identifier];
+        if (outbound) {
+            [link.outboundResources removeObjectForKey:identifier];
+        }
+        return outbound;
+    }
+}
+
+- (RevenantMCOutboundResource *)outboundResource:(NSNumber *)identifier onLink:(RevenantMCLink *)link
+{
+    @synchronized (link) {
+        return link.outboundResources[identifier];
+    }
+}
+
+- (void)cancelOutboundResource:(NSNumber *)identifier onLink:(RevenantMCLink *)link
+{
+    RevenantMCOutboundResource *outbound = [self outboundResource:identifier onLink:link];
+    if (outbound == nil) {
+        return;
+    }
+    RevenantMCConnection *connection = link.connection;
+    if (![outbound closeWith:^{
+        [connection queueFrameType:RevenantMCFrameResourceEnd payload:RevenantMCEncodePropertyList(@{@"id": identifier, @"cancelled": @YES})];
+    }]) {
+        return;
+    }
+    if ([self takeOutboundResource:identifier onLink:link] != nil) {
+        outbound.completion(revenant_error(MCErrorCancelled, @"The transfer was cancelled."));
+    }
+}
+
+- (void)failOutboundResource:(NSNumber *)identifier onLink:(RevenantMCLink *)link
+{
+    RevenantMCOutboundResource *outbound = [self outboundResource:identifier onLink:link];
+    if (outbound == nil) {
+        return;
+    }
+    RevenantMCConnection *connection = link.connection;
+    if (![outbound closeWith:^{
+        [connection queueFrameType:RevenantMCFrameResourceEnd payload:RevenantMCEncodePropertyList(@{@"id": identifier, @"failed": @YES})];
+    }]) {
+        return;
+    }
+    if ([self takeOutboundResource:identifier onLink:link] != nil) {
+        outbound.completion(revenant_error(MCErrorUnknown, @"The resource could not be read."));
+    }
+}
+
 - (NSProgress *)sendResourceAtURL:(NSURL *)resourceURL withName:(NSString *)resourceName toPeer:(MCPeerID *)peerID withCompletionHandler:(void (^)(NSError *))completionHandler
 {
     NSUInteger nameLength = [resourceName lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
@@ -861,8 +969,11 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         });
         return nil;
     }
-    NSProgress *progress = [NSProgress progressWithTotalUnitCount:(int64_t)[attributes fileSize]];
+    long long size = [attributes fileSize];
+    NSProgress *progress = [NSProgress progressWithTotalUnitCount:size];
+    progress.cancellable = YES;
     uint32_t identifier = [self nextIdentifier];
+    NSNumber *key = @(identifier);
     RevenantMCOutboundResource *outbound = [[RevenantMCOutboundResource alloc] init];
     outbound.completion = completionHandler;
     outbound.progress = progress;
@@ -870,7 +981,7 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
     @synchronized (link) {
         closed = link.closed;
         if (!closed) {
-            link.outboundResources[@(identifier)] = outbound;
+            link.outboundResources[key] = outbound;
         }
     }
     if (closed) {
@@ -879,23 +990,62 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
         });
         return progress;
     }
+    __weak MCSession *weakSelf = self;
+    __weak RevenantMCLink *weakLink = link;
+    progress.cancellationHandler = ^{
+        MCSession *session = weakSelf;
+        RevenantMCLink *current = weakLink;
+        if (session && current) {
+            [session cancelOutboundResource:key onLink:current];
+        }
+    };
     RevenantMCConnection *connection = link.connection;
-    [connection queueFrameType:RevenantMCFrameResourceBegin payload:RevenantMCEncodePropertyList(@{@"id": @(identifier), @"name": resourceName ?: @"", @"size": @([attributes fileSize])})];
+    [connection queueFrameType:RevenantMCFrameResourceBegin payload:RevenantMCEncodePropertyList(@{@"id": key, @"name": resourceName, @"size": @(size)})];
     dispatch_queue_t reader = dispatch_queue_create("org.revenant.multipeer.resource", DISPATCH_QUEUE_SERIAL);
     dispatch_async(reader, ^{
-        NSError *readError = nil;
-        NSFileHandle *file = [NSFileHandle fileHandleForReadingFromURL:resourceURL error:&readError];
-        if (file) {
-            NSData *chunk;
-            while ((chunk = [file readDataOfLength:REVENANT_MC_DATA_CHUNK]).length > 0) {
-                [connection queueFrameType:RevenantMCFrameResourceData payload:revenant_identified(identifier, chunk)];
-                progress.completedUnitCount += chunk.length;
-            }
-            [file closeFile];
+        NSFileHandle *file = nil;
+        @try {
+            file = [NSFileHandle fileHandleForReadingFromURL:resourceURL error:NULL];
+        } @catch (NSException *exception) {
+            file = nil;
         }
-        [connection queueFrameType:RevenantMCFrameResourceEnd payload:RevenantMCEncodePropertyList(@{@"id": @(identifier)})];
+        MCSession *session = weakSelf;
+        RevenantMCLink *current = weakLink;
         if (file == nil) {
-            [connection close];
+            [session failOutboundResource:key onLink:current];
+            return;
+        }
+        BOOL whole = YES;
+        while (YES) {
+            NSData *chunk = nil;
+            @try {
+                chunk = [file readDataOfLength:REVENANT_MC_DATA_CHUNK];
+            } @catch (NSException *exception) {
+                chunk = nil;
+            }
+            if (chunk.length == 0) {
+                break;
+            }
+            if (![connection waitUntilQueuedBelow:REVENANT_MC_RESOURCE_WINDOW]) {
+                whole = NO;
+                break;
+            }
+            NSUInteger count = chunk.length;
+            NSData *frame = revenant_identified(identifier, chunk);
+            if (![outbound queueWhileOpen:^{
+                [connection queueFrameType:RevenantMCFrameResourceData payload:frame written:^{
+                    progress.completedUnitCount += count;
+                }];
+            }]) {
+                whole = NO;
+                break;
+            }
+        }
+        [file closeFile];
+        if (whole) {
+            [outbound closeWith:^{
+                [connection queueFrameType:RevenantMCFrameResourceEnd payload:RevenantMCEncodePropertyList(@{@"id": key})];
+            }];
         }
     });
     return progress;
@@ -903,55 +1053,98 @@ static MCPeerID *revenant_peer_from(NSDictionary *fields)
 
 - (void)acknowledgeOutboundResource:(NSDictionary *)fields fromLink:(RevenantMCLink *)link
 {
-    RevenantMCOutboundResource *outbound;
-    @synchronized (link) {
-        outbound = link.outboundResources[fields[@"id"]];
-        [link.outboundResources removeObjectForKey:fields[@"id"]];
-    }
+    RevenantMCOutboundResource *outbound = [self takeOutboundResource:fields[@"id"] onLink:link];
     if (outbound) {
+        [outbound closeWith:nil];
         outbound.completion(nil);
     }
 }
 
+- (void)abandonInboundResource:(RevenantMCInboundResource *)resource
+{
+    [resource.file closeFile];
+    resource.file = nil;
+    [[NSFileManager defaultManager] removeItemAtPath:resource.directory error:NULL];
+}
+
 - (void)beginInboundResource:(NSDictionary *)fields fromLink:(RevenantMCLink *)link
 {
-    uint32_t identifier = (uint32_t)[fields[@"id"] unsignedIntValue];
+    NSNumber *key = fields[@"id"];
+    NSUInteger open;
+    @synchronized (link) {
+        open = link.inboundResources.count;
+    }
+    if (open >= REVENANT_MC_INBOUND_RESOURCE_LIMIT) {
+        [link.connection close];
+        return;
+    }
     NSString *name = fields[@"name"];
+    long long size = [fields[@"size"] longLongValue];
     NSFileManager *manager = [NSFileManager defaultManager];
-    NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
-    [manager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:NULL];
     RevenantMCInboundResource *resource = [[RevenantMCInboundResource alloc] init];
     resource.name = name;
-    resource.url = [NSURL fileURLWithPath:[directory stringByAppendingPathComponent:name]];
-    [manager createFileAtPath:resource.url.path contents:nil attributes:nil];
-    resource.file = [NSFileHandle fileHandleForWritingToURL:resource.url error:NULL];
-    resource.progress = [NSProgress progressWithTotalUnitCount:[fields[@"size"] longLongValue]];
-    link.inboundResources[@(identifier)] = resource;
+    resource.declaredSize = size;
+    resource.progress = [NSProgress progressWithTotalUnitCount:size];
+    resource.directory = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"revenant-%@", [[NSUUID UUID] UUIDString]]];
+    NSString *path = [resource.directory stringByAppendingPathComponent:@"resource"];
+    resource.url = [NSURL fileURLWithPath:path];
+    BOOL created = [manager createDirectoryAtPath:resource.directory withIntermediateDirectories:YES attributes:nil error:NULL]
+        && [manager createFileAtPath:path contents:nil attributes:nil];
+    resource.file = created ? [NSFileHandle fileHandleForWritingToURL:resource.url error:NULL] : nil;
+    resource.failed = resource.file == nil;
+    @synchronized (link) {
+        link.inboundResources[key] = resource;
+    }
     [self.delegate session:self didStartReceivingResourceWithName:name fromPeer:link.peer withProgress:resource.progress];
 }
 
 - (void)writeInboundResource:(NSData *)bytes identifier:(uint32_t)identifier fromLink:(RevenantMCLink *)link
 {
-    RevenantMCInboundResource *resource = link.inboundResources[@(identifier)];
-    if (resource == nil) {
+    RevenantMCInboundResource *resource;
+    @synchronized (link) {
+        resource = link.inboundResources[@(identifier)];
+    }
+    if (resource == nil || resource.received + (long long)bytes.length > resource.declaredSize) {
         [link.connection close];
         return;
     }
-    [resource.file writeData:bytes];
+    resource.received += bytes.length;
+    if (!resource.failed) {
+        @try {
+            [resource.file writeData:bytes];
+        } @catch (NSException *exception) {
+            resource.failed = YES;
+            [resource.file closeFile];
+            resource.file = nil;
+        }
+    }
     resource.progress.completedUnitCount += bytes.length;
 }
 
 - (void)endInboundResource:(NSDictionary *)fields fromLink:(RevenantMCLink *)link
 {
-    RevenantMCInboundResource *resource = link.inboundResources[fields[@"id"]];
+    RevenantMCInboundResource *resource;
+    @synchronized (link) {
+        resource = link.inboundResources[fields[@"id"]];
+        [link.inboundResources removeObjectForKey:fields[@"id"]];
+    }
     if (resource == nil) {
         [link.connection close];
         return;
     }
-    [resource.file closeFile];
-    [link.inboundResources removeObjectForKey:fields[@"id"]];
-    [self.delegate session:self didFinishReceivingResourceWithName:resource.name fromPeer:link.peer atURL:resource.url withError:nil];
-    [link.connection queueFrameType:RevenantMCFrameResourceAck payload:RevenantMCEncodePropertyList(@{@"id": fields[@"id"]})];
+    BOOL cancelled = [fields[@"cancelled"] integerValue] != 0;
+    BOOL peerFailed = [fields[@"failed"] integerValue] != 0;
+    BOOL whole = !cancelled && !peerFailed && !resource.failed && resource.received == resource.declaredSize;
+    if (whole) {
+        [resource.file closeFile];
+        resource.file = nil;
+        [self.delegate session:self didFinishReceivingResourceWithName:resource.name fromPeer:link.peer atURL:resource.url withError:nil];
+        [link.connection queueFrameType:RevenantMCFrameResourceAck payload:RevenantMCEncodePropertyList(@{@"id": fields[@"id"]})];
+        return;
+    }
+    [self abandonInboundResource:resource];
+    NSError *error = cancelled ? revenant_error(MCErrorCancelled, @"The transfer was cancelled.") : revenant_error(MCErrorUnknown, @"The resource did not arrive whole.");
+    [self.delegate session:self didFinishReceivingResourceWithName:resource.name fromPeer:link.peer atURL:nil withError:error];
 }
 
 @end

@@ -26,6 +26,8 @@
 #define REVENANT_MC_PREAUTH_SECONDS 10
 #define REVENANT_MC_INVITATION_SECONDS 60
 #define REVENANT_MC_SECRET_BYTES 16
+#define REVENANT_MC_RESOURCE_WINDOW (1024u * 1024u)
+#define REVENANT_MC_INBOUND_RESOURCE_LIMIT 8
 #define REVENANT_MC_INTRODUCTION_SECONDS 120
 #define REVENANT_MC_INTRODUCTION_LIMIT 32
 #define REVENANT_MC_CERTIFICATION_SECONDS 60
@@ -96,6 +98,8 @@ typedef void (^RevenantMCCloseHandler)(void);
 - (BOOL)readFrameType:(uint8_t *)type payload:(NSData **)payload;
 - (BOOL)writeFrameType:(uint8_t)type payload:(NSData *)payload;
 - (void)queueFrameType:(uint8_t)type payload:(NSData *)payload;
+- (void)queueFrameType:(uint8_t)type payload:(NSData *)payload written:(void (^)(void))written;
+- (BOOL)waitUntilQueuedBelow:(NSUInteger)bytes;
 - (void)setDeadline:(NSDate *)deadline;
 - (void)setPayloadLimit:(NSUInteger)limit;
 - (void)clearDeadline;

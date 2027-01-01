@@ -294,19 +294,23 @@ NSString *RevenantMCRemoteHost(int descriptor)
     return [self writeBytes:frame.bytes count:frame.length];
 }
 
-- (void)writeFrameTypeInBackground:(uint8_t)type payload:(NSData *)payload
+- (void)writeFrameTypeInBackground:(uint8_t)type payload:(NSData *)payload written:(void (^)(void))written
 {
     [_state lock];
     _queued += payload.length;
     [_state unlock];
     NSUInteger size = payload.length;
     dispatch_async(_writes, ^{
-        BOOL written = [self writeFrameType:type payload:payload];
+        BOOL sent = [self writeFrameType:type payload:payload];
         [_state lock];
         _queued -= size;
         [_state broadcast];
         [_state unlock];
-        if (!written) {
+        if (sent) {
+            if (written) {
+                written();
+            }
+        } else {
             [self close];
         }
     });
@@ -314,7 +318,23 @@ NSString *RevenantMCRemoteHost(int descriptor)
 
 - (void)queueFrameType:(uint8_t)type payload:(NSData *)payload
 {
-    [self writeFrameTypeInBackground:type payload:payload];
+    [self writeFrameTypeInBackground:type payload:payload written:nil];
+}
+
+- (void)queueFrameType:(uint8_t)type payload:(NSData *)payload written:(void (^)(void))written
+{
+    [self writeFrameTypeInBackground:type payload:payload written:written];
+}
+
+- (BOOL)waitUntilQueuedBelow:(NSUInteger)bytes
+{
+    [_state lock];
+    while (_queued > bytes && !_closed) {
+        [_state wait];
+    }
+    BOOL open = !_closed;
+    [_state unlock];
+    return open;
 }
 
 - (BOOL)secureAsServer:(BOOL)server identity:(SecIdentityRef)identity
