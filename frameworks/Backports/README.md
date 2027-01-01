@@ -1,12 +1,13 @@
 # Backports
 
-Lists every iOS SDK member that exists on iOS, emits a skeleton with a stub for each one `frameworks/Backports/src/` does not implement (a
-stub is used only where the system lacks the member), and counts how many are implemented and how many are unavailable
-on iOS. Paths are relative to the repository root.
+Lists every iOS SDK member that exists on iOS, emits a skeleton for the classes, C functions, globals and Swift symbols that the
+system lacks and `frameworks/Backports/src/` does not implement (an Objective-C method gets no stub, see Skeleton), and counts how
+many are implemented and how many are unavailable on iOS. Paths are relative to the repository root.
 
 ## Scope
 
-Every member of every iOS SDK framework is a candidate. The generator stubs a member when it exists on iOS. A member is
+Every member of every iOS SDK framework is a candidate. The generator stubs a class, C function, global or Swift symbol when it
+exists on iOS; an Objective-C method is never stubbed. A member is
 left out, counted as `unavailable on iOS` and never stubbed, when the header marks it unavailable on iOS
 (`API_UNAVAILABLE(ios)`), when its class is unavailable on iOS, or when its introduction is before the first iPhone OS
 release (2.0). No target release appears in the generator, its facts or its names. Whether the system's member or the
@@ -43,9 +44,6 @@ library's is used is decided at load or at first call, the same way on every rel
 functions are compiled as Objective-C with the rest of the framework, because their parameter types come from the
 umbrella header; there is no `<N>.c`.
 
-- Each member that exists on iOS gets a stub that aborts with its name, for example
-  `not implemented: -[NSUUID UUIDString]`. The skeleton does not read `frameworks/Backports/src/` for members: a stub is inert wherever
-  `frameworks/Backports/src/` implements its member.
 - Classes: each class that exists on iOS and that `frameworks/Backports/src/` does not implement gets `REVENANT_ALIAS_OF(X, Super)` in its
   framework's `<N>.m`, so `_OBJC_CLASS_$_X` and `_OBJC_METACLASS_$_X` are aliases of `RevenantX`
   (`frameworks/Backports/src/revenant_alias.h`). The proxy forwards to the system's `X` when there is one. `frameworks/Backports/src/` is
@@ -54,9 +52,12 @@ umbrella header; there is no `<N>.c`.
   `@implementation X`). A class is then never defined twice in a library. A name that is only passed to a macro is not
   seen; that class has no proxy, and `status.txt` shows it as not reachable. A class unavailable on iOS gets no proxy,
   and a proxy whose superclass is unavailable on iOS inherits from `NSObject`.
-- ObjC methods and properties are added by `revenant_backports_register` with `class_addMethod`, only when the class does
-  not already respond to the selector, so the system's implementation wins, as in `attach.c`. The class is `X` when the
-  runtime has it, otherwise `RevenantX`. No class is created at run time.
+- Objective-C methods and properties get no stub, and no constructor registers one. A method the system lacks is absent from
+  its class, so `respondsToSelector:` answers NO and a message raises `NSInvalidArgumentException` that names the selector, as
+  on iOS 6. A method that `frameworks/Backports/src/` writes is added by `attach.c` when a lookup first asks for it (see the
+  loading document). A stub registered by a constructor would answer `respondsToSelector:` YES for a method that only aborts, and would
+  take the place of a written method (#443). `frameworks/Backports/tests/method_stubs_test.lua` reads the built libraries for
+  the stub functions and for the registration, and fails when one holds either.
 - Protocols: each protocol that exists on iOS and is not marked `objc_non_runtime_protocol` is referenced with
   `@protocol` from the constructor, so the image registers it and `NSProtocolFromString` finds it. Clang gives every
   image a private copy of a header protocol (`weak private external`), so an app links an absent protocol without any
@@ -89,8 +90,10 @@ umbrella header; there is no `<N>.c`.
   that exports it: the install name of the `.tbd` that lists `X`, or the framework binary of its header when no `.tbd`
   lists it. When the system has `X`, the forwarder tail-calls it with the same arguments. When the system does not, the
   forwarder aborts naming the member, as a stub does. A variadic function, or a signature the generator cannot split
-  into a return type and parameter types, gets no stub: the count `not stubbed` names it, and an app that calls it
-  fails to link. The assembly trampolines of such functions follow the same rule: a trampoline `frameworks/Backports/src/` implements is a
+  into a return type and parameter types, gets no stub and no forwarder; the generator's log does not name it (the
+  count `unavailable on iOS (not stubbed)` counts other members). The variadic functions are the `C function` rows of
+  the facts whose signature has `...`. The SDK 26.2 has 13 (listed under [Variadic C functions](#variadic-c-functions)),
+  and only the ones the iOS 6.1.3 release lacks need an implementation in `frameworks/Backports/src/`. The assembly trampolines of such functions follow the same rule: a trampoline `frameworks/Backports/src/` implements is a
   strong definition, and a stub is weak.
 - Swift function stubs are weak definitions bound to the mangled symbol, so the strong definition in `frameworks/Backports/src/` wins at link
   time within a library. They have no forwarder (see Limits).
@@ -116,7 +119,7 @@ proxy inherits too.
   no `;` after the name. The rule reads the sources, not the objects, because clang gives every image a private copy of
   each protocol a translation unit references.
 - Reachable: a member is reachable when a library exports its symbol (a class's `_OBJC_CLASS_$_`, a C function, a global,
-  a Swift stub), or when a library's ObjC metadata has the method (a proxy's methods count for its class). A property
+  a Swift stub), or when a library's ObjC metadata has the method the sources implement (a proxy's methods count for its class). A property
   counts when its getter is reachable. Protocols are not counted in reachable: the libraries register them by name, which
   the export check cannot see.
 
@@ -125,7 +128,7 @@ proxy inherits too.
 - `xmake l -P . frameworks/Backports/tools/generate.lua`: the facts (cached per SDK content and the digest of the facts
   files) and the skeleton of every framework. The configure of the component runs it once; its last line counts the
   members that exist on iOS and are not stubbed (`unavailable on iOS`), the globals not copied and the C functions not
-  stubbed. It also generates the data classes of the Intents framework (`data_classes.lua`, see
+  stubbed. Objective-C methods are not stubbed at all. It also generates the data classes of the Intents framework (`data_classes.lua`, see
   [the Intents reference](../../docs/reference/backports/Intents/README.md#generated-data-classes)) and writes the classes it
   refused (`data-classes-refused.txt`) and the constants with no recorded value (`constants-without-value.txt`) beside the skeleton.
 - `grep 'timing:'` on the log of a configure, a build or a package install: one `timing: <phase>: <seconds> s` line per
@@ -221,9 +224,39 @@ into their class, and from the objects with `nm`, which lists each method implem
 - A global is copied once, when the library loads, so a system value that changes later is not seen.
 - A Swift function stub is linked with the library and has no forwarder, so on iOS 7 and later it shadows the system's
   Swift symbol.
-- A variadic C function is not stubbed (the count `not stubbed` names them), so an app that calls one fails to link.
+- A variadic C function has no symbol in the backports unless `frameworks/Backports/src/` implements it. The two the iOS 6.1.3
+  release lacks are listed under [Variadic C functions](#variadic-c-functions); `CGColorConversionInfoCreateFromList` is
+  not implemented there.
 - A Swift member that is unavailable on iOS is not detected: the digester's JSON carries `intro_iOS` and `declAttributes`
   but no iOS-unavailable marker, so the Swift stubs cover every Swift symbol the SDK declares.
+
+## Variadic C functions
+
+The SDK 26.2 declares 13 variadic C functions (the `C function` rows of the facts whose signature has `...`). Each is checked
+against the exports of every library in the iOS 6.1.3 dyld shared cache of the `iphoneos-firmware` package, the same
+cache the device release of the lowering reads:
+
+| Function | SDK framework | SDK introduced | iOS 6.1.3 | In the backports |
+| --- | --- | --- | --- | --- |
+| `cblas_errprn`, `cblas_xerbla` | Accelerate | iOS 4.0 | exported by vecLib | none, the system's |
+| `CFStringCreateWithFormat`, `CFStringAppendFormat` | CoreFoundation | not annotated | exported | none, the system's |
+| `CFCalendarComposeAbsoluteTime`, `CFCalendarDecomposeAbsoluteTime`, `CFCalendarAddComponents`, `CFCalendarGetComponentDifference` | CoreFoundation | not annotated | exported | none, the system's |
+| `NSLog` | Foundation | not annotated | exported | none, the system's |
+| `SCDynamicStoreKeyCreate` | SystemConfiguration | not annotated | exported | none, the system's |
+| `_NSDictionaryOfVariableBindings` | UIKit | iOS 6.0 | exported by Foundation | none, the system's |
+| `CFStringCreateStringWithValidatedFormat` | CoreFoundation | iOS 16.0 | not exported | `src/CoreFoundation/CFStringCreateStringWithValidatedFormat.m`, over the `va_list` variant |
+| `CGColorConversionInfoCreateFromList` | CoreGraphics | iOS 10.0 | not exported; the release has no `CGColorConversionInfo` | not implemented |
+
+The `va_list` variant of the validated-format function, `CFStringCreateStringWithValidatedFormatAndArguments` (iOS 16.0),
+is implemented in `src/CoreFoundation/CFStringCreateStringWithValidatedFormatAndArguments.m` with the NSString renderer
+of `NSString (RevenantValidatedFormat)`, so it needs FoundationBackports at run time. Its `formatOptions` dictionary is
+not read: the SDK headers name no key of it, so a locale cannot be taken from it, and the renderer uses no locale.
+`CGColorConversionInfoCreateFromList` and its `va_list` variant `CGColorConversionInfoCreateFromListWithArguments` need the
+colour conversion type, which the release lacks, so the backports do not provide them. Whether an app that calls one of them
+links against the release without a weak reference is not verified here.
+
+The backports' host test `frameworks/Backports/tests/CoreFoundation/validated_format_test.m` checks the two functions
+against the renderer (four checks).
 
 ## Open gaps
 

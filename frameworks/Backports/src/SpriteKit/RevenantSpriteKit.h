@@ -23,6 +23,18 @@ typedef UIColor RevenantSKColor;
 typedef NSColor RevenantSKColor;
 #endif
 
+@interface RevenantSKImageToken : NSObject
+- (instancetype)initWithImage:(CGImageRef)image;
+@property (nonatomic, readonly) CGImageRef image;
+@end
+
+@interface SKTexture (RevenantImageToken)
+- (RevenantSKImageToken *)revenantImageToken;
+- (CGImageRef)revenantCGImage;
+@end
+
+RevenantSKImageToken *RevenantSKTextureToken(SKTexture *texture);
+
 @interface SKNode (RevenantConstraints)
 - (void)revenant_applyConstraintsInTree;
 @end

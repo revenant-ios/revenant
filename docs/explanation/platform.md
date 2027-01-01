@@ -13,8 +13,8 @@ hardware the device does not have.
   everything newer than that. A new SDK brings only its difference.
 - Where the system has its own implementation, the system's wins when the library loads.
 - A generator reads the SDK with clang and swift-api-digester and writes the skeleton into the build folder. It is
-  never committed. A member nobody implemented fails with its name, for example
-  `not implemented: -[NSUUID UUIDString]`.
+  never committed. An Objective-C method nobody implemented is absent, as on iOS 6: a message to it raises
+  `NSInvalidArgumentException` that names it. A C function or global nobody implemented fails with its name.
 - Hand-written code lives in `frameworks/Backports/src/<Framework>`. The generator skips what `src` implements.
   One command reports, per framework, how much of it is implemented.
 - Clean room: the generator emits facts only (signatures, types, availability, relations). Behaviour is written

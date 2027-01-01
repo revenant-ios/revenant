@@ -11,6 +11,11 @@ void RevenantCKRecordSetParent(CKRecord *record, CKReference *parent)
     objc_setAssociatedObject(record, RevenantCKRecordParentKey, parent, OBJC_ASSOCIATION_COPY_NONATOMIC);
 }
 
+void RevenantCKRecordSetShare(CKRecord *record, CKReference *share)
+{
+    objc_setAssociatedObject(record, RevenantCKRecordShareKey, share, OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+
 void RevenantCKRecordSetParentReferenceFromRecordID(CKRecord *record, CKRecordID *parentRecordID)
 {
     if (!parentRecordID) {
@@ -23,7 +28,7 @@ void RevenantCKRecordSetParentReferenceFromRecordID(CKRecord *record, CKRecordID
                               userInfo:nil] raise];
     }
     RevenantCKRecordSetParent(record, [[CKReference alloc] initWithRecordID:parentRecordID
-                                                                 action:CKReferenceActionDeleteSelf]);
+                                                                 action:CKReferenceActionNone]);
 }
 
 void RevenantCKRecordSetParentReferenceFromRecord(CKRecord *record, CKRecord *parentRecord)
