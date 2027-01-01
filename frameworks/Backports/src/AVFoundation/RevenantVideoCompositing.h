@@ -17,6 +17,8 @@
 - (BOOL)revenant_isCancelled;
 - (BOOL)revenant_isFinished;
 - (void)revenant_waitUntilFinished;
+- (void)revenant_setCompletion:(void (^)(void))completion;
+- (void)finishCancelledRequest;
 @end
 
 extern NSString *const RevenantCompositionErrorDomain;

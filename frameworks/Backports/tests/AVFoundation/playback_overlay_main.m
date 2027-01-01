@@ -403,7 +403,10 @@ static void RevenantCheckLateFrames(AVURLAsset *asset)
     RevenantWait(^BOOL{
         double shown = 0;
         CVPixelBufferRelease(RevenantDisplayedFrame(output, 3.0, &shown));
-        return [RevenantFlightStarts containsObject:[NSNumber numberWithDouble:3.0]];
+        [RevenantFlightLock lock];
+        BOOL started = [RevenantFlightStarts containsObject:[NSNumber numberWithDouble:3.0]];
+        [RevenantFlightLock unlock];
+        return started;
     }, 3);
     [player seekToTime:CMTimeMakeWithSeconds(2.9, 600) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
     BOOL reached = NO, late = NO;

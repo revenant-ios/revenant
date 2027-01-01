@@ -203,6 +203,47 @@ static id RevenantStartTicking(id target)
 
 @end
 
+static dispatch_queue_t RevenantRenderQueue(void)
+{
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("revenant.playback.render", DISPATCH_QUEUE_SERIAL); });
+    return queue;
+}
+
+@interface RevenantReadyFrame : NSObject
+@property (nonatomic, assign) CMTime time;
+@property (nonatomic, assign) NSUInteger generation;
+@property (nonatomic, assign) CVPixelBufferRef buffer;
+@end
+
+@implementation RevenantReadyFrame
+
+- (void)dealloc
+{
+    if (_buffer)
+        CVPixelBufferRelease(_buffer);
+}
+
+@end
+
+@interface RevenantPlaybackJob : NSObject
+@property (nonatomic, assign) NSUInteger generation;
+@property (nonatomic, assign) CMTime time;
+@property (nonatomic, assign) CVPixelBufferRef source;
+@property (nonatomic, strong) AVAsynchronousVideoCompositionRequest *request;
+@end
+
+@implementation RevenantPlaybackJob
+
+- (void)dealloc
+{
+    if (_source)
+        CVPixelBufferRelease(_source);
+}
+
+@end
+
 @implementation RevenantPlaybackEngine {
     __weak AVPlayerItem *_item;
     AVVideoComposition *_composition;
@@ -215,12 +256,15 @@ static id RevenantStartTicking(id target)
     CVPixelBufferPoolRef _pool;
     CGSize _poolSize;
     CMPersistentTrackID _sourceTrackID;
-    CMTime _lastTime;
-    CVPixelBufferRef _lastFrame;
+    NSMutableArray *_ready;
     NSError *_error;
     NSLock *_lock;
     id _link;
     CFAbsoluteTime _lastRead;
+    NSUInteger _inFlight;
+    CMTime _requestedTime;
+    CMTime _delivered;
+    CMTime _presented;
     NSHashTable *_layers;
 }
 
@@ -229,7 +273,10 @@ static id RevenantStartTicking(id target)
     if ((self = [super init])) {
         _item = item;
         _lock = [[NSLock alloc] init];
-        _lastTime = kCMTimeInvalid;
+        _requestedTime = kCMTimeInvalid;
+        _delivered = kCMTimeInvalid;
+        _presented = kCMTimeInvalid;
+        _ready = [NSMutableArray array];
         _layers = [NSHashTable weakObjectsHashTable];
         _source = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
     }
@@ -241,8 +288,6 @@ static id RevenantStartTicking(id target)
     id link = _link;
     if (link)
         dispatch_async(dispatch_get_main_queue(), ^{ [link invalidate]; });
-    if (_lastFrame)
-        CVPixelBufferRelease(_lastFrame);
     if (_pool)
         CVPixelBufferPoolRelease(_pool);
 }
@@ -314,11 +359,12 @@ static id RevenantStartTicking(id target)
     AVAssetTrack *track = plan.track;
 
     [_lock lock];
-    if (_compositor && [_compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
-        [_compositor cancelAllPendingVideoCompositionRequests];
+    [self cancelPendingLocked];
     _composition = composition;
     _sourceTrackID = track.trackID;
     _error = nil;
+    [_ready removeAllObjects];
+    _delivered = kCMTimeInvalid;
     if (!_pool || _poolSize.width != size.width || _poolSize.height != size.height) {
         if (_pool)
             CVPixelBufferPoolRelease(_pool);
@@ -387,18 +433,12 @@ static id RevenantStartTicking(id target)
 {
     [self stopLink];
     [_lock lock];
-    if (_compositor && [_compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
-        [_compositor cancelAllPendingVideoCompositionRequests];
-    _generation++;
+    [self cancelPendingLocked];
     _requested = nil;
     _compositor = nil;
     _composition = nil;
     _context = nil;
-    if (_lastFrame) {
-        CVPixelBufferRelease(_lastFrame);
-        _lastFrame = NULL;
-    }
-    _lastTime = kCMTimeInvalid;
+    [_ready removeAllObjects];
     _error = nil;
     [_lock unlock];
     for (AVPlayerLayer *layer in [_layers allObjects])
@@ -423,6 +463,7 @@ static id RevenantStartTicking(id target)
     overlay.frame = layer.bounds;
     overlay.contentsGravity = RevenantGravityFor(layer.videoGravity);
     overlay.backgroundColor = [self error] ? RevenantBlackColor() : NULL;
+    _presented = kCMTimeInvalid;
     [_layers addObject:layer];
     [self ensureLink];
 }
@@ -495,14 +536,16 @@ static id RevenantStartTicking(id target)
     CMTime now = item.currentTime;
     if (!CMTIME_IS_VALID(now))
         return;
+    [self requestFrameForItemTime:now];
     [_lock lock];
-    BOOL moved = !CMTIME_IS_VALID(_lastTime) || CMTimeCompare(now, _lastTime) != 0;
+    RevenantReadyFrame *ready = _error ? nil : [self readyFrameAtTimeLocked:now];
+    BOOL fresh = ready && (!CMTIME_IS_VALID(_presented) || CMTimeCompare(ready.time, _presented) != 0);
+    CVPixelBufferRef frame = fresh ? (CVPixelBufferRef)CFRetain(ready.buffer) : NULL;
+    CMTime frameTime = fresh ? ready.time : kCMTimeInvalid;
     [_lock unlock];
-    if (!moved)
-        return;
-    CVPixelBufferRef frame = [self copyComposedFrameForItemTime:now displayTime:NULL];
     if (!frame)
         return;
+    _presented = frameTime;
     if (layers.count) {
         CGImageRef image = RevenantImageFromBuffer(frame);
         for (AVPlayerLayer *layer in layers)
@@ -512,90 +555,161 @@ static id RevenantStartTicking(id target)
     CVPixelBufferRelease(frame);
 }
 
-- (BOOL)hasComposedFrameForItemTime:(CMTime)time
+- (RevenantReadyFrame *)readyFrameAtTimeLocked:(CMTime)time
 {
-    [_lock lock];
-    BOOL covered = _lastFrame && RevenantCovers(_lastTime, time, RevenantFrameStep(_composition));
-    [_lock unlock];
-    return covered || [_source hasNewPixelBufferForItemTime:time];
+    RevenantReadyFrame *before = nil;
+    for (RevenantReadyFrame *frame in _ready)
+        if (CMTimeCompare(frame.time, time) <= 0)
+            before = frame;
+    return before ?: [_ready lastObject];
 }
 
-- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time displayTime:(CMTime *)displayTime
+- (void)cancelPendingLocked
 {
-    [_lock lock];
-    if (_error || !_composition) {
-        [_lock unlock];
-        return NULL;
-    }
+    _generation++;
+    _requestedTime = kCMTimeInvalid;
+    id compositor = _compositor;
+    if (!compositor)
+        return;
+    dispatch_async(RevenantRenderQueue(), ^{
+        if ([compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
+            [compositor cancelAllPendingVideoCompositionRequests];
+    });
+}
+
+- (CVPixelBufferRef)sourceFrameAtTimeLocked:(CMTime)time shown:(CMTime *)shown
+{
     CMTime step = RevenantFrameStep(_composition);
-    CMTime shown = kCMTimeInvalid;
-    CVPixelBufferRef source = [_source copyPixelBufferForItemTime:time itemTimeForDisplay:&shown];
-    while (source && CMTIME_IS_VALID(shown) && CMTimeCompare(CMTimeAdd(shown, step), time) <= 0
+    CMTime displayed = kCMTimeInvalid;
+    CVPixelBufferRef source = [_source copyPixelBufferForItemTime:time itemTimeForDisplay:&displayed];
+    while (source && CMTIME_IS_VALID(displayed) && CMTimeCompare(CMTimeAdd(displayed, step), time) <= 0
            && [_source hasNewPixelBufferForItemTime:time]) {
         CVPixelBufferRelease(source);
-        source = [_source copyPixelBufferForItemTime:time itemTimeForDisplay:&shown];
+        source = [_source copyPixelBufferForItemTime:time itemTimeForDisplay:&displayed];
     }
-    if (!source || (CMTIME_IS_VALID(shown) && CMTimeCompare(CMTimeAdd(shown, step), time) <= 0)) {
-        if (source)
-            CVPixelBufferRelease(source);
-        CVPixelBufferRef cached = NULL;
-        if (_lastFrame && RevenantCovers(_lastTime, time, step)) {
-            cached = (CVPixelBufferRef)CFRetain(_lastFrame);
-            if (displayTime)
-                *displayTime = _lastTime;
-        }
+    *shown = displayed;
+    return source;
+}
+
+- (void)requestFrameForItemTime:(CMTime)time
+{
+    [_lock lock];
+    if (_error || !_composition || !CMTIME_IS_VALID(time)) {
         [_lock unlock];
-        return cached;
+        return;
+    }
+    CMTime step = RevenantFrameStep(_composition);
+    if (CMTIME_IS_VALID(_requestedTime)) {
+        CMTime gap = CMTimeSubtract(time, _requestedTime);
+        if (CMTimeCompare(gap, kCMTimeZero) < 0 || CMTimeCompare(gap, CMTimeMultiply(step, 2)) > 0)
+            [self cancelPendingLocked];
+    }
+    if (_inFlight >= 2 || (CMTIME_IS_VALID(_requestedTime) && RevenantCovers(_requestedTime, time, step))) {
+        [_lock unlock];
+        return;
+    }
+    CMTime shown = kCMTimeInvalid;
+    CVPixelBufferRef source = [self sourceFrameAtTimeLocked:time shown:&shown];
+    if (!source) {
+        [_lock unlock];
+        return;
     }
     CMTime frameTime = CMTIME_IS_VALID(shown) ? shown : time;
-    if (_lastFrame && CMTimeCompare(frameTime, _lastTime) == 0) {
-        CVPixelBufferRelease(source);
-        CVPixelBufferRef cached = (CVPixelBufferRef)CFRetain(_lastFrame);
-        if (displayTime)
-            *displayTime = _lastTime;
-        [_lock unlock];
-        return cached;
-    }
     AVVideoCompositionInstruction *instruction = RevenantInstructionAt(_composition, frameTime);
-    if (!instruction) {
+    BOOL notYet = CMTIME_IS_VALID(shown) && CMTimeCompare(shown, time) > 0;
+    if (notYet || !instruction || (CMTIME_IS_VALID(_requestedTime) && CMTimeCompare(frameTime, _requestedTime) <= 0)) {
         CVPixelBufferRelease(source);
         [_lock unlock];
-        return NULL;
-    }
-    if (CMTIME_IS_VALID(_lastTime)) {
-        CMTime gap = CMTimeSubtract(frameTime, _lastTime);
-        if (CMTimeCompare(gap, kCMTimeZero) < 0 || CMTimeCompare(gap, CMTimeMultiply(step, 2)) > 0)
-            if ([_compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
-                [_compositor cancelAllPendingVideoCompositionRequests];
+        return;
     }
     NSDictionary *frames = @{@(_sourceTrackID): [NSValue valueWithPointer:source]};
     AVAsynchronousVideoCompositionRequest *request = [[AVAsynchronousVideoCompositionRequest alloc]
         initWithRevenantRenderContext:_context time:frameTime instruction:instruction sources:frames samples:@{}];
-    [_compositor startVideoCompositionRequest:request];
-    [request revenant_waitUntilFinished];
-    CVPixelBufferRef composed = NULL;
-    if ([request revenant_error]) {
-        _error = [request revenant_error];
-    } else if (![request revenant_isCancelled]) {
-        composed = [request revenant_composedFrame];
+    RevenantPlaybackJob *job = [[RevenantPlaybackJob alloc] init];
+    job.generation = _generation;
+    job.time = frameTime;
+    job.source = source;
+    job.request = request;
+    _inFlight++;
+    _requestedTime = frameTime;
+    id compositor = _compositor;
+    [_lock unlock];
+
+    [request revenant_setCompletion:^{ [self finishJob:job]; }];
+    dispatch_async(RevenantRenderQueue(), ^{
+        [self startJob:job compositor:compositor];
+    });
+}
+
+- (void)startJob:(RevenantPlaybackJob *)job compositor:(id)compositor
+{
+    [_lock lock];
+    BOOL stale = job.generation != _generation;
+    [_lock unlock];
+    if (stale) {
+        [job.request finishCancelledRequest];
+        return;
     }
-    CVPixelBufferRelease(source);
-    NSError *error = _error;
-    if (composed) {
-        CFRetain(composed);
-        if (_lastFrame)
-            CVPixelBufferRelease(_lastFrame);
-        _lastFrame = (CVPixelBufferRef)CFRetain(composed);
-        _lastTime = frameTime;
-        if (displayTime)
-            *displayTime = frameTime;
+    [compositor startVideoCompositionRequest:job.request];
+}
+
+- (void)finishJob:(RevenantPlaybackJob *)job
+{
+    AVAsynchronousVideoCompositionRequest *request = job.request;
+    NSError *error = [request revenant_error];
+    BOOL cancelled = [request revenant_isCancelled];
+    CVPixelBufferRef composed = (!error && !cancelled) ? [request revenant_composedFrame] : NULL;
+    if (!error && !cancelled && !composed)
+        error = RevenantCompositionError(@"the compositor finished a request without a frame");
+    [_lock lock];
+    _inFlight--;
+    BOOL current = job.generation == _generation;
+    BOOL failed = error && current && !_error;
+    if (failed)
+        _error = error;
+    RevenantReadyFrame *newest = _ready.lastObject;
+    BOOL late = newest && newest.generation == job.generation && CMTimeCompare(job.time, newest.time) <= 0;
+    if (composed && current && !late) {
+        RevenantReadyFrame *frame = [[RevenantReadyFrame alloc] init];
+        frame.time = job.time;
+        frame.generation = job.generation;
+        frame.buffer = (CVPixelBufferRef)CFRetain(composed);
+        [_ready addObject:frame];
+        if (_ready.count > 2)
+            [_ready removeObjectAtIndex:0];
     }
     [_lock unlock];
-    if (error) {
-        [self failWith:error];
-        return NULL;
+    if (job.source) {
+        CVPixelBufferRelease(job.source);
+        job.source = NULL;
     }
-    return composed;
+    if (failed)
+        dispatch_async(dispatch_get_main_queue(), ^{ [self failWith:error]; });
+}
+
+- (BOOL)hasComposedFrameForItemTime:(CMTime)time
+{
+    [self requestFrameForItemTime:time];
+    [_lock lock];
+    RevenantReadyFrame *frame = _error ? nil : [self readyFrameAtTimeLocked:time];
+    BOOL fresh = frame && CMTimeCompare(frame.time, time) <= 0 && (!CMTIME_IS_VALID(_delivered) || CMTimeCompare(frame.time, _delivered) != 0);
+    [_lock unlock];
+    return fresh;
+}
+
+- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time displayTime:(CMTime *)displayTime
+{
+    [self requestFrameForItemTime:time];
+    [_lock lock];
+    RevenantReadyFrame *frame = _error ? nil : [self readyFrameAtTimeLocked:time];
+    CVPixelBufferRef buffer = frame ? (CVPixelBufferRef)CFRetain(frame.buffer) : NULL;
+    if (frame) {
+        if (displayTime)
+            *displayTime = frame.time;
+        _delivered = frame.time;
+    }
+    [_lock unlock];
+    return buffer;
 }
 
 @end
