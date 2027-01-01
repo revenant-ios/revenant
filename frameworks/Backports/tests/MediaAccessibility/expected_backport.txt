@@ -54,6 +54,6 @@ add language again 1
 changes after same language local 1 darwin 1
 languages (    "fr-CA",    fr)
 user display after set 2
-default display after user set 0
+default display after user set 2
 changes after display set local 2 darwin 2
 changes after same display local 2 darwin 2

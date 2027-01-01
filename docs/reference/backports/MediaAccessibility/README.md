@@ -34,16 +34,14 @@ nothing, and a default-domain write posts nothing. The measurement is in `captio
 ## Persistence
 
 Setters persist under `com.revenant.mediaaccessibility` (the app's own preference domain, per user), not under Apple's
-`com.apple.mediaaccessibility`, so an app cannot change the user's system caption settings. The keys are `DisplayType.Default`,
-`DisplayType.User`, `SelectedLanguages.Default` and `SelectedLanguages.User`.
+`com.apple.mediaaccessibility`, so an app cannot change the user's system caption settings. The keys are `DisplayType` (one value
+for both domains, as the simulator's framework keeps it), `SelectedLanguages.Default` and `SelectedLanguages.User`.
 
 `MACaptionAppearanceAddSelectedLanguage` puts the language first and its base language second, without duplicates, and returns
 true. The simulator does the same (`fr-CA` then `fr`).
 
 ## Differences from Apple
 
-- Setting the display type in the user domain does not change the default domain. The simulator's framework does (the default
-  domain then reads the same value), so a program that reads the default domain after a user set gets the older value here.
 - The default selected languages are empty. The simulator returns the device's language list, for example
   `en-US@rg=plzzzz` and `en` for the en_US device, in a form this backport does not reproduce.
 - `kMACaptionAppearanceDomainVideoConferencing` (iOS 27) is read as the default domain.

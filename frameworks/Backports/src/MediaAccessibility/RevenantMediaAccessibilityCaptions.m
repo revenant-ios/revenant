@@ -59,10 +59,7 @@ static NSString *revenant_ma_language_key(MACaptionAppearanceDomain domain)
     return [@"SelectedLanguages." stringByAppendingString:revenant_ma_scope(domain)];
 }
 
-static NSString *revenant_ma_display_key(MACaptionAppearanceDomain domain)
-{
-    return [@"DisplayType." stringByAppendingString:revenant_ma_scope(domain)];
-}
+static NSString *const revenant_ma_display_key = @"DisplayType";
 
 static NSString *const revenant_ma_font_names[] = {
     @".AppleSystemUIFontMedium",
@@ -104,14 +101,14 @@ CFArrayRef MACaptionAppearanceCopySelectedLanguages(MACaptionAppearanceDomain do
 
 MACaptionAppearanceDisplayType MACaptionAppearanceGetDisplayType(MACaptionAppearanceDomain domain)
 {
-    NSNumber *stored = (__bridge_transfer NSNumber *)revenant_ma_stored(revenant_ma_display_key(domain));
+    NSNumber *stored = (__bridge_transfer NSNumber *)revenant_ma_stored(revenant_ma_display_key);
     return stored ? (MACaptionAppearanceDisplayType)stored.integerValue : kMACaptionAppearanceDisplayTypeForcedOnly;
 }
 
 void MACaptionAppearanceSetDisplayType(MACaptionAppearanceDomain domain, MACaptionAppearanceDisplayType displayType)
 {
     MACaptionAppearanceDisplayType previous = MACaptionAppearanceGetDisplayType(domain);
-    revenant_ma_store(revenant_ma_display_key(domain), (__bridge CFNumberRef)@(displayType));
+    revenant_ma_store(revenant_ma_display_key, (__bridge CFNumberRef)@(displayType));
     if (domain == kMACaptionAppearanceDomainUser && previous != displayType) {
         revenant_ma_post_settings_changed();
     }

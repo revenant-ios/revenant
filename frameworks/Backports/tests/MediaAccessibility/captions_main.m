@@ -84,8 +84,7 @@ static void pump(void)
 static void clear_keys(void)
 {
     CFStringRef domain = CFSTR("com.revenant.mediaaccessibility");
-    CFStringRef keys[] = {CFSTR("DisplayType.User"), CFSTR("DisplayType.Default"), CFSTR("SelectedLanguages.User"),
-        CFSTR("SelectedLanguages.Default")};
+    CFStringRef keys[] = {CFSTR("DisplayType"), CFSTR("SelectedLanguages.User"), CFSTR("SelectedLanguages.Default")};
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
         CFPreferencesSetAppValue(keys[i], NULL, domain);
     }
