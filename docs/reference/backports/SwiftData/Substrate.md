@@ -69,11 +69,12 @@ The floor is a property of the runtime and of the Core Data backports under it: 
 `"minimum": "6.0"`, so there is no Core Data backport for a band below 6.0. A module that imports Core Data, which is all of SwiftData, exists
 for the 6.0 and 6.1.3 bands and not for 4.3. Moving that floor is the Core Data band's decision.
 
-## The overlay is keyed by the exact SDK path
+## The headers follow the SDK of the build
 
-The port's headers are a VFS overlay keyed on the SDK's full path. An SDK picked by hand gives unlowered headers, and the backports' API reads as unavailable. A package's own build resolves the SDK from the toolchain, so a store whose SDK differs from the
-runtime's would compile the module against unlowered headers. `on_test` should assert that the overlay's root and the build's `sdkdir` are
-the same path; nothing asserts it yet.
+A build that imports the SDK reads its headers through a VFS overlay, which names the SDK's files by path. The toolchain writes that overlay
+into the project's own `build/generated/backports/`, from the SDK the same configure resolved, and writes it again when the path of the SDK,
+its contents or the list of lowered names changes (`modules/revenant/apple/lowered.lua` in the toolchain). No package ships an overlay, so
+the module cannot be compiled against headers lowered for another SDK, and `swift-data` has nothing to compare in a test of its own.
 
 ## The model executor
 
