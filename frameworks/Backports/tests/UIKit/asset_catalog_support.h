@@ -44,6 +44,8 @@ typedef struct {
 
 static BOOL asset_catalog_compile(NSString *source, NSString *output, NSString *target)
 {
+    source = [NSURL fileURLWithPath:source].path;
+    output = [NSURL fileURLWithPath:output].path;
     [[NSFileManager defaultManager] createDirectoryAtPath:output withIntermediateDirectories:YES attributes:nil error:NULL];
     NSTask *task = [[NSTask alloc] init];
     task.launchPath = @"/usr/bin/xcrun";
