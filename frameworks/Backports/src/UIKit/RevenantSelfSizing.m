@@ -132,7 +132,7 @@ void revenant_layout_perform(UICollectionViewLayout *layout, void (^work)(UIColl
 
 @end
 
-REVENANT_SETUP(load, revenant_install_self_sizing)
+REVENANT_SETUP(start, revenant_install_self_sizing)
 {
     SEL original = @selector(layoutSubviews), replacement = @selector(revenant_layoutSubviews);
     Method own = class_getInstanceMethod([UICollectionView class], replacement);
