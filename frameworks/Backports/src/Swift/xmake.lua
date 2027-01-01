@@ -132,7 +132,7 @@ swift_overlay("swiftNetwork", "Network", {frameworks = {"SystemConfiguration", "
 
 swift_overlay("swiftStoreKit", "StoreKit", {concurrency = true, underlying = true, frameworks = {"StoreKit", "UIKit", "Foundation"}})
 
-swift_overlay("swiftAuthenticationServices", "AuthenticationServices/Updater", {concurrency = true, underlying = true, frameworks = {"Foundation"}})
+swift_overlay("swiftAuthenticationServices", "AuthenticationServices/Updater", {concurrency = true, underlying = true, frameworks = {"Foundation"}, packages = {"swift-crypto"}, cmodule = {"RevenantASBridge"}})
 
 target("swift_backports_tests")
     set_kind("phony")

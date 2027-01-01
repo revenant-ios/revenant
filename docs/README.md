@@ -167,6 +167,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [AppIntentsMacros](reference/backports/AppIntentsMacros/README.md) | the macro plugins of AppIntents and TipKit; the package that would ship them, `revenant@appintents-macros`, does not exist yet |
 | [AuthenticationServices: errors](reference/backports/AuthenticationServices/Errors.md) | the error structs |
 | [AuthenticationServices: ASCredentialUpdater](reference/backports/AuthenticationServices/CredentialUpdater.md) | the reporting methods on iOS 6, the error they throw, and the dylib a consumer takes |
+| [AuthenticationServices: answers](reference/backports/AuthenticationServices/Answers.md) | what each passkey, security key, account creation and web browser API answers on iOS 6, and why |
 | [CloudKit: CKError](reference/backports/CloudKit/CKError.md) | `CKError` |
 | [CloudKit: CKRecord](reference/backports/CloudKit/CKRecord.md) | `CKRecord`, not yet visible to Swift on armv7 and iOS 6.1.3 |
 | [CoreGraphics: the type of an image](reference/backports/CoreGraphics/ImageType.md) | which images answer `CGImageGetUTType` on iOS 6, how the type is kept, and which images it does not cover |

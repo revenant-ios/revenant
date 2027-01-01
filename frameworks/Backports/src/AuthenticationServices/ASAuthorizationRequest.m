@@ -1,6 +1,7 @@
 #import "RevenantASHostNames.h"
 #import <AuthenticationServices/AuthenticationServices.h>
 #import "RevenantASConstruction.h"
+#import <objc/runtime.h>
 
 static NSString *const ASRevenantProviderCodingKey = @"org.revenant.authservices.provider";
 
@@ -14,6 +15,23 @@ static NSString *const ASRevenantProviderCodingKey = @"org.revenant.authservices
     if (self)
         _provider = provider;
     return self;
+}
+
+- (instancetype)initWithProvider:(id<ASAuthorizationProvider>)provider
+{
+    return [self revenant_initWithProvider:provider];
+}
+
+static const char RevenantRequiresPasskeysKey = 0;
+
+- (void)revenant_markRequiresPasskeys
+{
+    objc_setAssociatedObject(self, &RevenantRequiresPasskeysKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (BOOL)revenant_requiresPasskeys
+{
+    return [objc_getAssociatedObject(self, &RevenantRequiresPasskeysKey) boolValue];
 }
 
 - (instancetype)initWithCoder:(NSCoder *)coder

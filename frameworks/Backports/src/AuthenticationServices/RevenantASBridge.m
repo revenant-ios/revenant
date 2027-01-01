@@ -1,25 +1,40 @@
 #import "Updater/RevenantASBridge/RevenantASBridge.h"
 #import "RevenantASConstruction.h"
+#import "Updater/RevenantASBridge/RevenantASBridge.h"
 
-@implementation RevenantASRequestBase
 
-- (instancetype)init
+@implementation ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest (RevenantASBridge)
+
++ (nonnull instancetype)revenant_requestWithProvider:(id<ASAuthorizationProvider>)provider challenge:(NSData *)challenge name:(NSString *)name userID:(NSData *)userID
 {
-    return [self initWithProvider:nil];
-}
-
-- (instancetype)initWithProvider:(id<ASAuthorizationProvider>)provider
-{
-    return [super revenant_initWithProvider:provider];
+    return [[self alloc] revenant_initWithProvider:provider challenge:challenge name:name userID:userID];
 }
 
 @end
 
-@implementation ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest (RevenantASBridge)
+@implementation ASAuthorizationPlatformPublicKeyCredentialAssertionRequest (RevenantASBridge)
 
-+ (instancetype)revenant_requestWithProvider:(id<ASAuthorizationProvider>)provider challenge:(NSData *)challenge name:(NSString *)name userID:(NSData *)userID
++ (nonnull instancetype)revenant_requestWithProvider:(id<ASAuthorizationProvider>)provider challenge:(NSData *)challenge
 {
-    return [[self alloc] revenant_initWithProvider:provider challenge:challenge name:name userID:userID];
+    return [[self alloc] revenant_initWithProvider:provider challenge:challenge];
+}
+
+@end
+
+@implementation ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest (RevenantASBridge)
+
++ (nonnull instancetype)revenant_requestWithProvider:(id<ASAuthorizationProvider>)provider relyingPartyIdentifier:(NSString *)relyingPartyIdentifier challenge:(NSData *)challenge name:(NSString *)name userID:(NSData *)userID displayName:(NSString *)displayName
+{
+    return [[self alloc] revenant_initWithProvider:provider relyingPartyIdentifier:relyingPartyIdentifier challenge:challenge name:name userID:userID displayName:displayName];
+}
+
+@end
+
+@implementation ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest (RevenantASBridge)
+
++ (nonnull instancetype)revenant_requestWithProvider:(id<ASAuthorizationProvider>)provider relyingPartyIdentifier:(NSString *)relyingPartyIdentifier challenge:(NSData *)challenge
+{
+    return [[self alloc] revenant_initWithProvider:provider relyingPartyIdentifier:relyingPartyIdentifier challenge:challenge];
 }
 
 @end
