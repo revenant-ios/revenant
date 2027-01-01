@@ -21,6 +21,21 @@ NSLock *RevenantPlayerLayersLock(void)
     return lock;
 }
 
+static NSError *RevenantPlaybackFormatError(id compositor)
+{
+    if ([compositor respondsToSelector:@selector(sourcePixelBufferAttributes)]) {
+        NSNumber *format = [compositor sourcePixelBufferAttributes][(id)kCVPixelBufferPixelFormatTypeKey];
+        if (format && format.unsignedIntValue != kCVPixelFormatType_32BGRA)
+            return RevenantCompositionError([NSString stringWithFormat:@"the compositor asks for source pixel format %@; playback supplies 32BGRA", format]);
+    }
+    if ([compositor respondsToSelector:@selector(requiredPixelBufferAttributesForRenderContext)]) {
+        NSNumber *format = [compositor requiredPixelBufferAttributesForRenderContext][(id)kCVPixelBufferPixelFormatTypeKey];
+        if (format && format.unsignedIntValue != kCVPixelFormatType_32BGRA)
+            return RevenantCompositionError([NSString stringWithFormat:@"the compositor asks for render pixel format %@; playback supplies 32BGRA", format]);
+    }
+    return nil;
+}
+
 static CMTime RevenantFrameStep(AVVideoComposition *composition)
 {
     if (CMTIME_IS_VALID(composition.frameDuration) && CMTimeCompare(composition.frameDuration, kCMTimeZero) > 0)
@@ -82,7 +97,6 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
             return sublayer;
     CALayer *overlay = [CALayer layer];
     overlay.name = RevenantOverlayName;
-    overlay.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
     [layer addSublayer:overlay];
     return overlay;
 }
@@ -96,6 +110,8 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
 @end
 
 @implementation RevenantTimerTarget
+
+@synthesize engine = _engine;
 
 - (void)fire:(NSTimer *)timer
 {
@@ -192,6 +208,12 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
         [self failWith:RevenantCompositionError(@"the composition has no render size")];
         return;
     }
+    id candidate = [[compositorClass alloc] init];
+    NSError *formatError = RevenantPlaybackFormatError(candidate);
+    if (formatError) {
+        [self failWith:formatError];
+        return;
+    }
 
     [_lock lock];
     if (_compositor && [_compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
@@ -207,7 +229,7 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
         CVPixelBufferPoolCreate(kCFAllocatorDefault, NULL, (__bridge CFDictionaryRef)attributes, &_pool);
         _poolSize = size;
     }
-    _compositor = [[compositorClass alloc] init];
+    _compositor = candidate;
     _context = [[AVVideoCompositionRenderContext alloc] initWithRevenantComposition:composition size:size renderScale:1.0f pool:_pool];
     id compositor = _compositor;
     AVVideoCompositionRenderContext *context = _context;
@@ -319,6 +341,12 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
     AVPlayerItem *item = _item;
     if (!item || !self.composition)
         return;
+    NSArray *layers = [self layersShowingItem:item];
+    for (AVPlayerLayer *layer in layers) {
+        CALayer *overlay = RevenantOverlayOf(layer);
+        overlay.frame = layer.bounds;
+        overlay.contentsGravity = RevenantGravityFor(layer.videoGravity);
+    }
     CMTime now = item.currentTime;
     if (!CMTIME_IS_VALID(now))
         return;
@@ -327,18 +355,13 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
     [_lock unlock];
     if (!moved)
         return;
-    CVPixelBufferRef frame = [self copyComposedFrameForItemTime:now];
+    CVPixelBufferRef frame = [self copyComposedFrameForItemTime:now displayTime:NULL];
     if (!frame)
         return;
-    NSArray *layers = [self layersShowingItem:item];
     if (layers.count) {
         CGImageRef image = RevenantImageFromBuffer(frame);
-        for (AVPlayerLayer *layer in layers) {
-            CALayer *overlay = RevenantOverlayOf(layer);
-            overlay.frame = layer.bounds;
-            overlay.contentsGravity = RevenantGravityFor(layer.videoGravity);
-            overlay.contents = (__bridge id)image;
-        }
+        for (AVPlayerLayer *layer in layers)
+            RevenantOverlayOf(layer).contents = (__bridge id)image;
         CGImageRelease(image);
     }
     CVPixelBufferRelease(frame);
@@ -352,7 +375,7 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
     return covered || [_source hasNewPixelBufferForItemTime:time];
 }
 
-- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time
+- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time displayTime:(CMTime *)displayTime
 {
     [_lock lock];
     if (_error || !_composition) {
@@ -371,8 +394,11 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
         if (source)
             CVPixelBufferRelease(source);
         CVPixelBufferRef cached = NULL;
-        if (_lastFrame && RevenantCovers(_lastTime, time, step))
+        if (_lastFrame && RevenantCovers(_lastTime, time, step)) {
             cached = (CVPixelBufferRef)CFRetain(_lastFrame);
+            if (displayTime)
+                *displayTime = _lastTime;
+        }
         [_lock unlock];
         return cached;
     }
@@ -380,6 +406,8 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
     if (_lastFrame && CMTimeCompare(frameTime, _lastTime) == 0) {
         CVPixelBufferRelease(source);
         CVPixelBufferRef cached = (CVPixelBufferRef)CFRetain(_lastFrame);
+        if (displayTime)
+            *displayTime = _lastTime;
         [_lock unlock];
         return cached;
     }
@@ -414,6 +442,8 @@ static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
             CVPixelBufferRelease(_lastFrame);
         _lastFrame = (CVPixelBufferRef)CFRetain(composed);
         _lastTime = frameTime;
+        if (displayTime)
+            *displayTime = frameTime;
     }
     [_lock unlock];
     if (error) {

@@ -7,6 +7,7 @@ local PLAYBACK = {
     path.join(SOURCES, "RevenantPlaybackEngine.m"),
     path.join(SOURCES, "RevenantCompositing9.m"),
     path.join(SOURCES, "AVPlayerItem+PlaybackCompositor9.m"),
+    path.join(SOURCES, "RevenantVideoOutputItem.m"),
     path.join(SOURCES, "AVPlayerItemVideoOutput+PlaybackCompositor9.m"),
     path.join(SOURCES, "AVPlayerLayer+PlaybackCompositor9.m"),
     path.join(SOURCES, "AVPlayerItem+LegibleOutput7.m"),

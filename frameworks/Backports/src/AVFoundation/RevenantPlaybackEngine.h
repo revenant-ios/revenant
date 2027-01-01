@@ -11,7 +11,7 @@
 - (AVPlayerItemVideoOutput *)sourceOutput;
 - (NSError *)error;
 - (BOOL)hasComposedFrameForItemTime:(CMTime)time;
-- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time CF_RETURNS_RETAINED;
+- (CVPixelBufferRef)copyComposedFrameForItemTime:(CMTime)time displayTime:(CMTime *)displayTime CF_RETURNS_RETAINED;
 - (void)attachLayer:(AVPlayerLayer *)layer;
 - (void)detachLayer:(AVPlayerLayer *)layer;
 
@@ -23,6 +23,7 @@ NSHashTable *RevenantPlayerLayers(void);
 NSLock *RevenantPlayerLayersLock(void);
 void RevenantInstallPlaybackHooks(void);
 void RevenantRecordVideoOutput(AVPlayerItemOutput *output, AVPlayerItem *item);
+AVPlayerItem *RevenantVideoOutputItem(AVPlayerItemVideoOutput *output);
 
 @interface AVPlayerItem (RevenantPlaybackCompositor9)
 - (void)revenant_setVideoComposition:(AVVideoComposition *)composition;
