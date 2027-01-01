@@ -43,6 +43,7 @@ scheme and records each request. The content information request is absent on ev
 | 2 | the same | 206 with `Content-Range` | the same result |
 | 3 | the same | 8 shapes: 200 and 206, `Content-Length` of the resource or of the part, `Content-Range`, `Accept-Ranges`; delivery by `finishLoadingWithResponse:data:redirect:`, by `setResponse:` with `respondWithData:` and `finishLoading`, and by `respondWithData:` with `finishLoadingWithResponse:data:nil` | one request in each case, then `-11850`, and `-1` for the last delivery path |
 | 4 | a synthetic MP4 of 136 bytes: `ftyp`, and `moov` with an `mvhd` of duration 2 s (built by the test) | 5 shapes, as in run 3 | one request in each case, then `-11850`, and no duration |
+| 5 | the same 4096 bytes | `NSURLResponse` (not an HTTP response) with the resource length; a finish after a 0.2 s delay | one request in each case; `-11850` for the `NSURLResponse`, `-1` for the delayed finish |
 
 The macOS host loads the same 136-byte file with two requests and status 2. The iOS 6.1.3 loader therefore stops after the first
 response in every shape tried, while the macOS loader continues. No run showed a second request, so the failure lies in how the
