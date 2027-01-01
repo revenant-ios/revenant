@@ -425,6 +425,8 @@ else
         lowering = "lowering_test.lua",
         markdownparser = "markdown_parser_oracle_test.lua",
         missing_report = "missing_report_test.lua",
+        multipeer_api = "multipeerconnectivity_api_test.lua",
+        multipeer_session = "multipeerconnectivity_session_test.lua",
         multipeer_peer = "multipeerconnectivity_peer_test.lua",
         naturallanguage = "nl_test.lua",
         naturallanguageoverlay = "natural_language_overlay_test.lua",

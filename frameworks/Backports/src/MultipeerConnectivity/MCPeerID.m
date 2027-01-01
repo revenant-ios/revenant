@@ -1,9 +1,5 @@
-#if defined(REVENANT_HOST_BUILD)
-#define MCPeerID RevenantMCPeerID
-#endif
-
-#import <Foundation/Foundation.h>
-#import <MultipeerConnectivity/MultipeerConnectivity.h>
+#import "RevenantMCPrivate.h"
+#import <MultipeerConnectivity/MCPeerID.h>
 
 @implementation MCPeerID {
     NSString *_displayName;
@@ -30,6 +26,19 @@
         _identifier = [[[NSUUID UUID] UUIDString] copy];
     }
     return self;
+}
+
+- (instancetype)initWithRevenantDisplayName:(NSString *)displayName identifier:(NSString *)identifier
+{
+    if ((self = [self initWithDisplayName:displayName])) {
+        _identifier = [identifier copy];
+    }
+    return self;
+}
+
+- (NSString *)revenantIdentifier
+{
+    return _identifier;
 }
 
 - (NSString *)displayName

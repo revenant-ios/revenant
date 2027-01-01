@@ -93,7 +93,7 @@ local LIBRARIES = {
     {name = "NetworkExtensionBackports", folder = "NetworkExtension", frameworks = {"NetworkExtension", "Foundation", "SystemConfiguration"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "WatchConnectivityBackports", folder = "WatchConnectivity", frameworks = {"WatchConnectivity", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
     {name = "VideoSubscriberAccountBackports", folder = "VideoSubscriberAccount", frameworks = {"VideoSubscriberAccount", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
-    {name = "MultipeerConnectivityBackports", folder = "MultipeerConnectivity", frameworks = {"UIKit", "Foundation"}, libraries = {"FoundationBackports"}, archives = {}, system = {}},
+    {name = "MultipeerConnectivityBackports", folder = "MultipeerConnectivity", frameworks = {"UIKit", "Foundation", "Security", "CoreFoundation"}, libraries = {"FoundationBackports", "TLSBackports"}, archives = {}, system = {}},
 }
 
 function backports_libraries()

@@ -1,0 +1,14 @@
+#ifndef RevenantMCNames_h
+#define RevenantMCNames_h
+
+#if defined(REVENANT_HOST_BUILD)
+#define MCPeerID RevenantMCPeerID
+#define MCSession RevenantMCSession
+#define MCNearbyServiceAdvertiser RevenantMCNearbyServiceAdvertiser
+#define MCNearbyServiceBrowser RevenantMCNearbyServiceBrowser
+#define MCErrorDomain RevenantMCErrorDomain
+#define MCAdvertiserAssistant RevenantMCAdvertiserAssistant
+#define MCBrowserViewController RevenantMCBrowserViewController
+#endif
+
+#endif
