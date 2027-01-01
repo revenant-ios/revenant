@@ -98,16 +98,18 @@ static unsigned revenant_handle_count;
 static void *revenant_backports_handle(const char *image)
 {
     void *handle = NULL;
+    int known = 0;
     pthread_mutex_lock(&revenant_backports_lock);
     for (unsigned index = 0; index < revenant_handle_count; index++) {
         if (strcmp(revenant_handle_image[index], image) == 0) {
             handle = revenant_handle_value[index];
+            known = 1;
             break;
         }
     }
-    if (handle == NULL) {
+    if (!known) {
         handle = dlopen(image, RTLD_LAZY);
-        if (handle != NULL && revenant_handle_count < REVENANT_HANDLES) {
+        if (revenant_handle_count < REVENANT_HANDLES) {
             revenant_handle_image[revenant_handle_count] = image;
             revenant_handle_value[revenant_handle_count] = handle;
             revenant_handle_count++;
