@@ -49,6 +49,14 @@ let (same, before) = (ComparisonResult.orderedSame, ComparisonResult.orderedAsce
 print("compared:", try context.fetchCount(FetchDescriptor<Item>(predicate: #Predicate { $0.name.caseInsensitiveCompare("THIRD") == same })))
 let named = #Predicate<String> { $0.localizedCompare("m") == before }
 print("nested:", try #Predicate<String> { named.evaluate($0) && $0.count > 2 }.evaluate("first"))
+do { _ = try JSONEncoder().encode(named) } catch { print("refused:", error) }
+let inner = #Predicate<String> { $0.localizedStandardContains("IR") }
+let stored = #Predicate<String> { inner.evaluate($0) && $0.count > 2 || ["one", "two"].contains($0) }
+let archive = try JSONEncoder().encode(stored)
+let layout = try JSONSerialization.jsonObject(with: archive) as! [[String: Any]]
+print("archived:", String(decoding: try JSONSerialization.data(withJSONObject: layout[0]["structure"]!, options: .sortedKeys), as: UTF8.self))
+let restored = try JSONDecoder().decode(Predicate<String>.self, from: archive)
+print("restored:", try ["first", "ab", "two", "zebra"].map { try restored.evaluate($0) })
 var limited = FetchDescriptor<Item>(sortBy: [SortDescriptor(\.name, comparator: .lexical)])
 limited.fetchOffset = 1
 limited.fetchLimit = 2
