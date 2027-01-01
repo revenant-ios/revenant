@@ -1,6 +1,5 @@
 #import "../app/revenant_check.h"
 #import <UIKit/UIKit.h>
-#import <dlfcn.h>
 
 @interface RevenantTypingSubclassView : UITextView
 @end
@@ -12,23 +11,9 @@
 }
 @end
 
-static void revenant_prepare_text_view_host(void)
-{
-    (void)[UIApplication sharedApplication];
-    void *graphics = dlopen("/System/Library/PrivateFrameworks/GraphicsServices.framework/GraphicsServices", RTLD_NOW);
-    void (*initialize)(void) = graphics ? dlsym(graphics, "GSInitialize") : NULL;
-    if (initialize)
-        initialize();
-    void (*webkit)(void) = dlsym(RTLD_DEFAULT, "WebKitInitialize");
-    printf("typing host: GSInitialize %d, WebKitInitialize %d\n", initialize != NULL, webkit != NULL);
-    fflush(stdout);
-    if (webkit)
-        webkit();
-}
-
 REVENANT_CASE(uitextview_typing_attributes)
 {
-    revenant_prepare_text_view_host();
+    revenant_text_host();
     printf("typing step: creating a text view\n");
     fflush(stdout);
     UITextView *fresh = [[UITextView alloc] initWithFrame:CGRectMake(0, 0, 160, 44)];

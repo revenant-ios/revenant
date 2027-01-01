@@ -14,7 +14,7 @@ local IN_IOS_6 = {
     "System", "objc", "sqlite3", "IOKit", "Accelerate", "Accounts", "AddressBookUI", "AudioToolbox", "AVFoundation", "CFNetwork", "CoreBluetooth",
     "CoreData", "CoreFoundation", "CoreGraphics", "CoreImage", "CoreLocation", "CoreMedia", "CoreMIDI", "CoreMotion", "CoreTelephony", "CoreText",
     "CoreVideo", "Foundation", "GameKit", "ImageIO", "MapKit", "MediaPlayer", "MessageUI", "MobileCoreServices", "OpenGLES", "PassKit", "QuartzCore",
-    "Security", "StoreKit", "UIKit", "VideoToolbox",
+    "Security", "Social", "StoreKit", "UIKit", "VideoToolbox",
 }
 
 local MOVED_FROM = {
@@ -40,6 +40,7 @@ local PROVIDES = {
     AVFAudio = {"AVFAudio", "AVFoundation", "AudioToolbox", "PHASE"},
     MetalKit = {"MetalKit", "ModelIO"},
     Photos = {"Photos", "PhotosUI"},
+    HealthKit = {"HealthKit", "HealthKitUI"},
     MPS = {"MetalPerformanceShaders"},
     MPSGraph = {"MetalPerformanceShadersGraph"},
     FileProvider = {"FileProvider", "UIKit"},
