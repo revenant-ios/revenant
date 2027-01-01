@@ -31,7 +31,6 @@ extern char **environ;
 #define SPRINGBOARD_SERVICES "/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices"
 #define APPLICATION_UNINSTALLED "com.apple.mobile.application_uninstalled"
 #define APPLICATIONS_RECORD @"/private/var/revenant/install/applications"
-#define TERMINATE_WAIT_MICROSECONDS 250000
 #define TERMINATE_WAIT_ATTEMPTS 120
 #define GRACEFUL_WAIT_ATTEMPTS 40
 #define GRACEFUL_REASON 1
@@ -106,20 +105,6 @@ static struct kinfo_proc *process_list(size_t *count)
     }
     *count = size / sizeof(struct kinfo_proc);
     return list;
-}
-
-static BOOL application_running(NSString *executable)
-{
-    size_t count = 0;
-    struct kinfo_proc *list = process_list(&count);
-    if (!list)
-        return YES;
-    const char *name = [executable fileSystemRepresentation];
-    BOOL running = NO;
-    for (size_t index = 0; index < count && !running; index++)
-        running = strncmp(list[index].kp_proc.p_comm, name, sizeof(list[index].kp_proc.p_comm) - 1) == 0;
-    free(list);
-    return running;
 }
 
 static int restart_installd(NSMutableArray *problems)
@@ -226,6 +211,7 @@ typedef void (*TerminateFunction)(NSString *, int, BOOL, NSString *);
 typedef BOOL (*GracefulFunction)(int);
 typedef int (*UninstallFunction)(CFStringRef, CFDictionaryRef, int (*)(CFDictionaryRef, void *), void *);
 
+
 static NSSet *recorded_applications(void)
 {
     NSString *text = [NSString stringWithContentsOfFile:APPLICATIONS_RECORD encoding:NSUTF8StringEncoding error:NULL];
@@ -288,21 +274,51 @@ static NSDictionary *application_record(NSString *identifier, NSMutableArray *pr
     return record;
 }
 
-static void signal_application(NSString *executable, int signal_number)
+static NSString *executable_path(NSDictionary *record)
 {
+    NSString *path = [record objectForKey:@"Path"];
+    NSString *executable = [record objectForKey:@"CFBundleExecutable"];
+    return path && executable ? [path stringByAppendingPathComponent:executable] : nil;
+}
+
+typedef int (*ProcessPathFunction)(int, char *, uint32_t);
+
+static pid_t process_running(NSString *path, NSMutableArray *problems)
+{
+    if (!path)
+        return 0;
+    ProcessPathFunction pid_path = (ProcessPathFunction)dlsym(RTLD_DEFAULT, "proc_pidpath");
+    if (!pid_path) {
+        add_problem(problems, @"libSystem has no proc_pidpath");
+        return 0;
+    }
     size_t count = 0;
     struct kinfo_proc *list = process_list(&count);
     if (!list)
-        return;
-    const char *name = [executable fileSystemRepresentation];
-    for (size_t index = 0; index < count; index++) {
-        if (strncmp(list[index].kp_proc.p_comm, name, sizeof(list[index].kp_proc.p_comm) - 1) == 0)
-            kill(list[index].kp_proc.p_pid, signal_number);
+        return 0;
+    const char *wanted = [path fileSystemRepresentation];
+    char found_path[4096];
+    pid_t found = 0;
+    for (size_t index = 0; index < count && !found; index++) {
+        pid_t pid = list[index].kp_proc.p_pid;
+        if (pid > 0 && pid_path(pid, found_path, sizeof found_path) > 0 && strcmp(found_path, wanted) == 0)
+            found = pid;
     }
     free(list);
+    return found;
 }
 
-static void quit_application(NSString *identifier, NSString *executable, NSMutableArray *details, NSMutableArray *problems)
+static BOOL process_alive(pid_t pid)
+{
+    return pid > 0 && kill(pid, 0) == 0;
+}
+
+static void pump_run_loop(NSTimeInterval seconds)
+{
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false);
+}
+
+static void quit_application(NSString *identifier, NSString *path, NSMutableArray *details, NSMutableArray *problems)
 {
     void *backboard = dlopen(BACKBOARD_SERVICES, RTLD_LAZY);
     if (!backboard) {
@@ -315,11 +331,8 @@ static void quit_application(NSString *identifier, NSString *executable, NSMutab
         add_problem(problems, @"BackBoardServices cannot terminate an application");
         return;
     }
-    if (!executable) {
-        add_problem(problems, [NSString stringWithFormat:@"%@ has no CFBundleExecutable", identifier]);
-        return;
-    }
-    if (!application_running(executable)) {
+    pid_t pid = process_running(path, problems);
+    if (!process_alive(pid)) {
         [details addObject:[NSString stringWithFormat:@"%@ was not running", identifier]];
         return;
     }
@@ -329,26 +342,19 @@ static void quit_application(NSString *identifier, NSString *executable, NSMutab
         return;
     }
     terminate(identifier, reason, NO, @"quit by Revenant");
-    int attempts = 0;
-    while (application_running(executable) && attempts < GRACEFUL_WAIT_ATTEMPTS) {
-        usleep(TERMINATE_WAIT_MICROSECONDS);
-        attempts++;
+    for (int attempts = 0; attempts < GRACEFUL_WAIT_ATTEMPTS && process_alive(pid); attempts++)
+        pump_run_loop(0.25);
+    if (!process_alive(pid)) {
+        [details addObject:[NSString stringWithFormat:@"%@ quit with termination reason %d (process %d)", identifier, reason, pid]];
+        return;
     }
-    if (application_running(executable)) {
-        signal_application(executable, SIGKILL);
-        attempts = 0;
-        while (application_running(executable) && attempts < TERMINATE_WAIT_ATTEMPTS) {
-            usleep(TERMINATE_WAIT_MICROSECONDS);
-            attempts++;
-        }
-        reason = -1;
-    }
-    if (application_running(executable))
-        add_problem(problems, [NSString stringWithFormat:@"%@ is still running after SIGKILL", identifier]);
-    else if (reason < 0)
-        [details addObject:[NSString stringWithFormat:@"%@ quit with SIGKILL after its graceful request was not honoured", identifier]];
+    kill(pid, SIGKILL);
+    for (int attempts = 0; attempts < TERMINATE_WAIT_ATTEMPTS && process_alive(pid); attempts++)
+        pump_run_loop(0.25);
+    if (process_alive(pid))
+        add_problem(problems, [NSString stringWithFormat:@"%@ is still running after SIGKILL to process %d", identifier, pid]);
     else
-        [details addObject:[NSString stringWithFormat:@"%@ quit with termination reason %d", identifier, reason]];
+        [details addObject:[NSString stringWithFormat:@"%@ quit with SIGKILL to process %d after its graceful request was not honoured", identifier, pid]];
 }
 
 static void uninstall_application(NSString *identifier, NSString *path, NSMutableArray *details, NSMutableArray *problems)
@@ -410,7 +416,7 @@ static void delete_application(NSString *identifier, NSMutableArray *details, NS
             return;
         }
     }
-    quit_application(identifier, [record objectForKey:@"CFBundleExecutable"], details, problems);
+    quit_application(identifier, executable_path(record), details, problems);
     uninstall_application(identifier, [record objectForKey:@"Path"], details, problems);
 }
 
@@ -544,7 +550,7 @@ static void handle(NSString *name)
     } else if ([kind isEqualToString:@"quit"] && identifier) {
         NSDictionary *record = application_record(identifier, problems);
         if (record)
-            quit_application(identifier, [record objectForKey:@"CFBundleExecutable"], details, problems);
+            quit_application(identifier, executable_path(record), details, problems);
         ok = [problems count] == 0;
     } else if ([kind isEqualToString:@"delete"] && identifier) {
         delete_application(identifier, details, problems);

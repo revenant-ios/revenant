@@ -6,6 +6,7 @@
 
 #define REQUESTS @"/private/var/revenant/install/requests"
 #define TARGET @"org.revenant.emulaterequeststarget"
+#define TWIN @"org.revenant.emulaterequeststwin"
 #define TARGET_EXECUTABLE "EmulateRequestsTarget"
 #define TARGET_PATH @"/Applications/EmulateRequestsTarget.app"
 #define SYSTEM_APP @"com.apple.mobilesafari"
@@ -83,20 +84,22 @@ static NSString *front_of(NSString *text)
     return nil;
 }
 
-static BOOL running(const char *name)
+static int processes_named(const char *name)
 {
     int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0 };
     size_t size = 0;
     if (sysctl(mib, 4, NULL, &size, NULL, 0) != 0)
-        return YES;
+        return -1;
     struct kinfo_proc *list = malloc(size);
     if (!list || sysctl(mib, 4, list, &size, NULL, 0) != 0) {
         free(list);
-        return YES;
+        return -1;
     }
-    BOOL found = NO;
-    for (size_t index = 0; index < size / sizeof(struct kinfo_proc) && !found; index++)
-        found = strncmp(list[index].kp_proc.p_comm, name, sizeof(list[index].kp_proc.p_comm) - 1) == 0;
+    int found = 0;
+    for (size_t index = 0; index < size / sizeof(struct kinfo_proc); index++) {
+        if (strncmp(list[index].kp_proc.p_comm, name, sizeof(list[index].kp_proc.p_comm) - 1) == 0)
+            found++;
+    }
     free(list);
     return found;
 }
@@ -124,15 +127,28 @@ static void drive(void)
     }
     check(front, @"state reports the launched application as front");
 
+
+    NSString *twin_launched = run([NSString stringWithFormat:@"kind=launch\nidentifier=%@\n", TWIN]);
+    check(answered(twin_launched, @"status=ok"), @"launch starts the twin, which shares the target's executable name");
+    BOOL both = NO;
+    for (int tick = 0; tick < PATIENCE && !both; tick++) {
+        both = processes_named(TARGET_EXECUTABLE) == 2;
+        if (!both)
+            usleep(TENTHS_OF_A_SECOND);
+    }
+    check(both, @"two processes carry the shared executable name before the quit");
+
     NSString *quit = run([NSString stringWithFormat:@"kind=quit\nidentifier=%@\n", TARGET]);
     check(answered(quit, @"status=ok"), @"quit answers ok");
     BOOL gone = NO;
     for (int tick = 0; tick < PATIENCE && !gone; tick++) {
-        gone = !running(TARGET_EXECUTABLE);
+        gone = processes_named(TARGET_EXECUTABLE) == 1;
         if (!gone)
             usleep(TENTHS_OF_A_SECOND);
     }
-    check(gone, @"the quit application's process is gone");
+    check(gone, @"the quit killed only the target: one process with the shared name survives");
+    NSString *twin_quit = run([NSString stringWithFormat:@"kind=quit\nidentifier=%@\n", TWIN]);
+    check(answered(twin_quit, @"status=ok") && processes_named(TARGET_EXECUTABLE) == 0, @"quit of the twin leaves no process with the shared name");
     NSString *after = state();
     check(after && ![front_of(after) isEqualToString:TARGET], @"state no longer reports the quit application as front");
 

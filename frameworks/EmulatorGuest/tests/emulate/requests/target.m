@@ -11,8 +11,7 @@ static UIWindow *window;
 {
     window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
     window.backgroundColor = [UIColor blueColor];
-    [window makeKeyAndVisible];
-    return YES;
+    [window makeKeyAndVisible];    return YES;
 }
 
 @end
