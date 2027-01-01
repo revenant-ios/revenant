@@ -1,24 +1,8 @@
 local digester = import("api_digester", {rootdir = path.join(os.projectdir(), "tests", "toolchain"), anonymous = true})
-
-local function run(program, args)
-    local output, failure
-    try { function ()
-        output = os.iorunv(program, args)
-    end, catch { function (errors)
-        failure = tostring(errors)
-    end } }
-    if failure then
-        return false, failure
-    end
-    return true, output
-end
-
-local function xcrun(tool, args)
-    return run("xcrun", table.join({tool}, args))
-end
+local programs = import("host_programs", {rootdir = path.join(os.projectdir(), "tests", "toolchain"), anonymous = true})
 
 local function ios_swiftc(args)
-    return run("xcrun", table.join({"--sdk", "iphoneos", "swiftc"}, args))
+    return programs.attempt("xcrun", table.join({"--sdk", "iphoneos", "swiftc"}, args))
 end
 
 function failures(opt)
@@ -33,19 +17,19 @@ function failures(opt)
     local files = os.files(path.join(sources, "*.swift"))
     local module = path.join(scratch, "module")
     os.mkdir(module)
-    local built, errors = xcrun("swiftc", table.join({"-parse-as-library", "-enable-testing", "-module-name", "ActivityKit",
+    local built, errors = programs.swiftc(table.join({"-parse-as-library", "-enable-testing", "-module-name", "ActivityKit",
         "-emit-module", "-emit-module-path", path.join(module, "ActivityKit.swiftmodule"),
         "-emit-library", "-o", path.join(module, "libActivityKit.dylib")}, files))
     if not built then
         table.insert(found, "the ActivityKit sources do not compile for the host: " .. errors)
     else
         local answers = path.join(scratch, "answers")
-        local answers_built, answers_errors = xcrun("swiftc", {"-I", module, "-L", module, "-lActivityKit",
+        local answers_built, answers_errors = programs.swiftc({"-I", module, "-L", module, "-lActivityKit",
             "-Xlinker", "-rpath", "-Xlinker", module, "-o", answers, path.join(samples, "Answers", "main.swift")})
         if not answers_built then
             table.insert(found, "the answers do not compile with revenant's ActivityKit: " .. answers_errors)
         else
-            local ran, out = run(answers, {})
+            local ran, out = programs.attempt(answers, {})
             local expected = io.readfile(path.join(samples, "Answers", "expected.txt"))
             if not ran or out ~= expected then
                 table.insert(found, "the answers print a different result from expected.txt:\n" .. tostring(out))

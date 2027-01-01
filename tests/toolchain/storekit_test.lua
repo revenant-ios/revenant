@@ -1,21 +1,5 @@
 local digester = import("api_digester", {rootdir = path.join(os.projectdir(), "tests", "toolchain"), anonymous = true})
-
-local function run(program, args)
-    local output, failure
-    try { function ()
-        output = os.iorunv(program, args)
-    end, catch { function (errors)
-        failure = tostring(errors)
-    end } }
-    if failure then
-        return false, failure
-    end
-    return true, output
-end
-
-local function xcrun(tool, args)
-    return run("xcrun", table.join({tool}, args))
-end
+local programs = import("host_programs", {rootdir = path.join(os.projectdir(), "tests", "toolchain"), anonymous = true})
 
 local IOS_ONLY = {ScenePresentation = true}
 
@@ -36,7 +20,7 @@ function failures(opt)
             table.insert(files, file)
         end
     end
-    local built, errors = xcrun("swiftc", table.join({"-parse-as-library", "-enable-testing", "-module-name", "StoreKit",
+    local built, errors = programs.swiftc(table.join({"-parse-as-library", "-enable-testing", "-module-name", "StoreKit",
         "-emit-module", "-emit-module-path", path.join(module, "StoreKit.swiftmodule"),
         "-emit-library", "-o", path.join(module, "libStoreKit.dylib"),
         "-Xfrontend", "-import-underlying-module", "-framework", "StoreKit"}, files))
@@ -46,12 +30,12 @@ function failures(opt)
         return found
     end
     local ours = path.join(scratch, "client-ours")
-    built, errors = xcrun("swiftc", {"-I", module, "-L", module, "-lStoreKit", "-Xlinker", "-rpath", "-Xlinker", module, "-o", ours, client})
+    built, errors = programs.swiftc({"-I", module, "-L", module, "-lStoreKit", "-Xlinker", "-rpath", "-Xlinker", module, "-o", ours, client})
     if not built then
         table.insert(found, "the client does not compile with revenant's StoreKit: " .. errors)
     end
     local apple = path.join(scratch, "client-apple")
-    local apple_built, apple_errors = xcrun("swiftc", {"-o", apple, client})
+    local apple_built, apple_errors = programs.swiftc({"-o", apple, client})
     if not apple_built then
         table.insert(found, "the client does not compile with Apple's StoreKit: " .. apple_errors)
     end
@@ -60,8 +44,8 @@ function failures(opt)
         if not linked:find("libStoreKit.dylib", 1, true) then
             table.insert(found, "the client is not linked to revenant's StoreKit")
         end
-        local ran_ours, out_ours = run(ours, {})
-        local ran_apple, out_apple = run(apple, {})
+        local ran_ours, out_ours = programs.attempt(ours, {})
+        local ran_apple, out_apple = programs.attempt(apple, {})
         if not ran_ours or not ran_apple then
             table.insert(found, "the client does not run: revenant " .. tostring(out_ours) .. ", Apple " .. tostring(out_apple))
         elseif out_ours ~= out_apple then
