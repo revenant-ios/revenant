@@ -302,7 +302,7 @@ static void checkAssetDocuments(void)
                                      @"photo", @"image") isEqualToString:@"https://upload.example/1"],
            "the upload URL of a token is found by its record name and field");
     NSDictionary *single = @{@"wrappingKey": @"wk", @"fileChecksum": @"sig", @"receipt": @"rc", @"referenceChecksum": @"rf", @"size": @42};
-    NSDictionary *body = RevenantCKModifyRecordsDocumentWithAssets(@[photo], @[], CKRecordSaveAllKeys, YES, @{@"photo": @{@"image": single}}, NULL, &error);
+    NSDictionary *body = RevenantCKModifyRecordsDocumentWithAssets(@[photo], @[], CKRecordSaveAllKeys, YES, @{photo.recordID: @{@"image": single}}, NULL, &error);
     NSDictionary *fields = body[@"operations"][0][@"record"][@"fields"];
     expect([fields[@"image"][@"value"] isEqualToDictionary:single], "an uploaded asset is saved as its singleFile dictionary under value");
     expect(fields[@"image"][@"value"][@"singleFile"] == nil && [fields[@"title"][@"value"] isEqualToString:@"Sunrise"],
@@ -385,6 +385,17 @@ static void checkAssetUpload(const char *directory)
 
 static void checkSeveralZones(void)
 {
+    CKRecord *inNotes = recordNamed(@"same", @"Notes");
+    inNotes[@"image"] = [[CKAsset alloc] initWithFileURL:[NSURL fileURLWithPath:@"a.bin"]];
+    CKRecord *inOther = recordNamed(@"same", @"Other");
+    inOther[@"image"] = [[CKAsset alloc] initWithFileURL:[NSURL fileURLWithPath:@"b.bin"]];
+    NSDictionary *receiptNotes = @{@"receipt": @"notes", @"size": @1};
+    NSDictionary *receiptOther = @{@"receipt": @"other", @"size": @2};
+    NSArray *sameNamePlans = RevenantCKModifyRecordsPlans(@[inNotes, inOther], @[], CKRecordSaveAllKeys, YES,
+                                                          @{inNotes.recordID: @{@"image": receiptNotes}, inOther.recordID: @{@"image": receiptOther}}, NULL);
+    expect(sameNamePlans.count == 2 && [sameNamePlans[0][@"body"][@"operations"][0][@"record"][@"fields"][@"image"][@"value"][@"receipt"] isEqualToString:@"notes"]
+           && [sameNamePlans[1][@"body"][@"operations"][0][@"record"][@"fields"][@"image"][@"value"][@"receipt"] isEqualToString:@"other"],
+           "two records with one name in two zones keep the uploads of their own zones");
     CKRecord *first = recordNamed(@"first", @"Notes");
     first[@"title"] = @"One";
     CKRecord *second = recordNamed(@"second", @"Other");

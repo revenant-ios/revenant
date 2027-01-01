@@ -135,8 +135,9 @@ requests themselves are not sent to Apple's service.
 An asset is uploaded in the three steps of the reference's "Uploading Assets" page, and the backport runs them for each save
 of a record with a `CKAsset` field, before the `records/modify` of the save:
 
-1. `assets/upload` with `zoneID` and `tokens`, one token per asset field: `{recordName, recordType, fieldName}`. The answer
-   gives `tokens`, each with the `url` to upload to.
+1. `assets/upload` with `zoneID` and `tokens`, one token per asset field: `{recordName, recordType, fieldName}`. The records
+   of each zone get their own request, with that zone's `zoneID`. The answer gives `tokens`, each with the `url` to upload to.
+   Uploads are keyed by the record's `CKRecordID`, so two records of one name in two zones keep their own assets.
 2. The file is sent to that URL as a `POST` whose body is the file itself. The body is streamed from the file on disk with
    an input stream and a `Content-Length` of the file's size, so the file is not read into memory. The `Content-Type` is
    `application/x-www-form-urlencoded`, which the reference's `curl -d@file` example sends. The answer holds `singleFile`,
@@ -162,7 +163,10 @@ requests could not arrive. This is not proved on a device.
 
 ## Not compared or not done
 
-- `zones/lookup` and `users/*`, `shares/*`, `tokens/*` are not compared with the reference.
+- `zones/lookup` is not compared with the reference. `users/*`, `shares/*` and `tokens/*` are not compared either: their
+  operations (`CKDiscoverUserIdentitiesOperation`, `CKFetchShareMetadataOperation`, `CKAcceptSharesOperation`,
+  `CKShareRequestAccessOperation`, `CKFetchWebAuthTokenOperation`) are `CKOperation`s without a database, which the database
+  scope of the paths needs. They now fail with `CKErrorInvalidArguments` instead of sending a path without that scope.
 - `changes/database` and `changes/zone` are compared with their pages, and `changes/zone` is only for private and shared
   databases. A deletion in `changes/zone` is a record with `deleted`, and the reference gives no type for it; the backport
   passes the record's `recordType` when it has one, and an empty string otherwise.

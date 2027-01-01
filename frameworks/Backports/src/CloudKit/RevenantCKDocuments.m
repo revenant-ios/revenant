@@ -369,7 +369,7 @@ static NSDictionary *RevenantCKRecordFieldsDocument(CKRecord *record, NSDictiona
     }
     NSMutableDictionary *all = [RevenantCKFieldsToJSON(plain) mutableCopy];
     for (NSString *key in assetKeys) {
-        NSDictionary *singleFile = uploaded[record.recordID.recordName][key];
+        NSDictionary *singleFile = uploaded[record.recordID][key];
         if (!singleFile) {
             if (error) {
                 *error = RevenantCKError(CKErrorInvalidArguments,

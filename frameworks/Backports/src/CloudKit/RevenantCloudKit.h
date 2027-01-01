@@ -70,6 +70,7 @@ extern NSDictionary *_Nullable RevenantCKModifyRecordsDocumentWithAssets(NSArray
                                                                         NSDictionary *_Nullable *_Nullable refused, NSError **error);
 extern NSArray<NSString *> *_Nullable RevenantCKRecordAssetKeys(CKRecord *record, NSError **error);
 extern NSArray *_Nullable RevenantCKAssetTokens(NSArray<CKRecord *> *records, NSError **error);
+extern NSDictionary *RevenantCKAssetToken(CKRecord *record, NSString *fieldName);
 extern NSString *_Nullable RevenantCKAssetUploadURL(NSDictionary *answer, NSString *recordName, NSString *fieldName);
 extern void RevenantCKUploadAssetFile(NSURL *file, NSURL *destination, void (^completion)(NSDictionary *_Nullable singleFile, NSError *_Nullable error));
 extern void RevenantCKUploadAssets(CKContainer *_Nullable container, CKDatabase *_Nullable database, NSArray<CKRecord *> *records,
