@@ -250,6 +250,7 @@ static void RevenantCheckHidden(AVURLAsset *asset)
     refusedLayer.hidden = NO;
     visible.hidden = YES;
     refused.videoComposition = RevenantComposition(asset, [RevenantRefusingCompositor class]);
+    RevenantWait(^BOOL{ return refused.status == AVPlayerItemStatusFailed; }, 5);
     RevenantCheck("failure_keeps_app_hidden_values", refusedLayer.hidden == NO && visible.hidden == YES && refused.status == AVPlayerItemStatusFailed);
 }
 

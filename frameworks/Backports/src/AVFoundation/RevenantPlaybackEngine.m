@@ -90,15 +90,36 @@ static NSString *RevenantGravityFor(NSString *videoGravity)
     return kCAGravityResizeAspect;
 }
 
-static CALayer *RevenantOverlayOf(AVPlayerLayer *layer)
+@interface RevenantOverlayLayer : CALayer
+@property (nonatomic, weak) RevenantPlaybackEngine *engine;
+@end
+
+@implementation RevenantOverlayLayer
+
+@synthesize engine = _engine;
+
+@end
+
+static RevenantOverlayLayer *RevenantOverlayOf(AVPlayerLayer *layer)
 {
     for (CALayer *sublayer in layer.sublayers)
-        if ([sublayer.name isEqualToString:RevenantOverlayName])
-            return sublayer;
-    CALayer *overlay = [CALayer layer];
-    overlay.name = RevenantOverlayName;
-    [layer addSublayer:overlay];
-    return overlay;
+        if ([sublayer isKindOfClass:[RevenantOverlayLayer class]])
+            return (RevenantOverlayLayer *)sublayer;
+    return nil;
+}
+
+static NSDictionary *RevenantSilentActions(void)
+{
+    NSNull *none = [NSNull null];
+    return @{@"contents": none, @"bounds": none, @"position": none, @"contentsGravity": none, @"backgroundColor": none};
+}
+
+static CGColorRef RevenantBlackColor(void)
+{
+    static CGColorRef black;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ black = CGColorCreateGenericGray(0, 1); });
+    return black;
 }
 
 @interface RevenantPlaybackPlan : NSObject
@@ -185,6 +206,7 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
     NSError *_error;
     NSLock *_lock;
     NSTimer *_timer;
+    NSHashTable *_layers;
 }
 
 - (instancetype)initWithItem:(AVPlayerItem *)item
@@ -193,6 +215,7 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
         _item = item;
         _lock = [[NSLock alloc] init];
         _lastTime = kCMTimeInvalid;
+        _layers = [NSHashTable weakObjectsHashTable];
         _source = [[AVPlayerItemVideoOutput alloc] initWithPixelBufferAttributes:@{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA)}];
     }
     return self;
@@ -336,7 +359,12 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
     [item willChangeValueForKey:@"error"];
     [item didChangeValueForKey:@"error"];
     for (AVPlayerLayer *layer in [self layersShowingItem:item])
-        layer.hidden = YES;
+        [self attachLayer:layer];
+    for (AVPlayerLayer *layer in [_layers allObjects]) {
+        RevenantOverlayLayer *overlay = RevenantOverlayOf(layer);
+        overlay.contents = nil;
+        overlay.backgroundColor = RevenantBlackColor();
+    }
 }
 
 - (void)stop
@@ -344,10 +372,10 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
     [_timer invalidate];
     _timer = nil;
     [_lock lock];
-    _generation++;
-    _requested = nil;
     if (_compositor && [_compositor respondsToSelector:@selector(cancelAllPendingVideoCompositionRequests)])
         [_compositor cancelAllPendingVideoCompositionRequests];
+    _generation++;
+    _requested = nil;
     _compositor = nil;
     _composition = nil;
     _context = nil;
@@ -358,13 +386,8 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
     _lastTime = kCMTimeInvalid;
     _error = nil;
     [_lock unlock];
-    [RevenantPlayerLayersLock() lock];
-    NSArray *layers = [RevenantPlayerLayers() allObjects];
-    [RevenantPlayerLayersLock() unlock];
-    for (AVPlayerLayer *layer in layers) {
+    for (AVPlayerLayer *layer in [_layers allObjects])
         [self detachLayer:layer];
-        layer.hidden = NO;
-    }
     AVPlayerItem *item = _item;
     if (item && _sourceAttached) {
         [item removeOutput:_source];
@@ -374,9 +397,18 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
 
 - (void)attachLayer:(AVPlayerLayer *)layer
 {
-    CALayer *overlay = RevenantOverlayOf(layer);
+    RevenantOverlayLayer *overlay = RevenantOverlayOf(layer);
+    if (!overlay) {
+        overlay = [RevenantOverlayLayer layer];
+        overlay.name = RevenantOverlayName;
+        overlay.actions = RevenantSilentActions();
+        [layer addSublayer:overlay];
+    }
+    overlay.engine = self;
     overlay.frame = layer.bounds;
     overlay.contentsGravity = RevenantGravityFor(layer.videoGravity);
+    overlay.backgroundColor = [self error] ? RevenantBlackColor() : NULL;
+    [_layers addObject:layer];
     [self startTimer];
 }
 
@@ -391,8 +423,9 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
 
 - (void)detachLayer:(AVPlayerLayer *)layer
 {
+    [_layers removeObject:layer];
     for (CALayer *sublayer in [layer.sublayers copy])
-        if ([sublayer.name isEqualToString:RevenantOverlayName])
+        if ([sublayer isKindOfClass:[RevenantOverlayLayer class]] && [(RevenantOverlayLayer *)sublayer engine] == self)
             [sublayer removeFromSuperlayer];
 }
 
@@ -401,9 +434,15 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
     AVPlayerItem *item = _item;
     if (!item || !self.composition)
         return;
-    NSArray *layers = [self layersShowingItem:item];
+    for (AVPlayerLayer *layer in [_layers allObjects])
+        if (layer.player.currentItem != item)
+            [self detachLayer:layer];
+    for (AVPlayerLayer *layer in [self layersShowingItem:item])
+        if (![_layers containsObject:layer])
+            [self attachLayer:layer];
+    NSArray *layers = [_layers allObjects];
     for (AVPlayerLayer *layer in layers) {
-        CALayer *overlay = RevenantOverlayOf(layer);
+        RevenantOverlayLayer *overlay = RevenantOverlayOf(layer);
         overlay.frame = layer.bounds;
         overlay.contentsGravity = RevenantGravityFor(layer.videoGravity);
     }
@@ -514,6 +553,12 @@ static RevenantPlaybackPlan *RevenantPlanFor(AVVideoComposition *composition, AV
 }
 
 @end
+
+void RevenantDetachOverlay(AVPlayerLayer *layer)
+{
+    RevenantOverlayLayer *overlay = RevenantOverlayOf(layer);
+    [overlay.engine detachLayer:layer];
+}
 
 NSArray *RevenantVisibleOutputs(AVPlayerItem *item, NSArray *outputs)
 {

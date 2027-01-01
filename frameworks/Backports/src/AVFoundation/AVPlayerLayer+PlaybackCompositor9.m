@@ -7,9 +7,7 @@
 
 - (void)revenant_setPlayer:(AVPlayer *)player
 {
-    AVPlayer *previous = self.player;
-    RevenantPlaybackEngine *old = RevenantEngineOfItem(previous.currentItem);
-    [old detachLayer:self];
+    RevenantDetachOverlay(self);
     [self revenant_setPlayer:player];
     [RevenantPlayerLayersLock() lock];
     [RevenantPlayerLayers() addObject:self];

@@ -26,6 +26,7 @@ void RevenantInstallPlaybackHooks(void);
 void RevenantRecordVideoOutput(AVPlayerItemOutput *output, AVPlayerItem *item);
 AVPlayerItem *RevenantVideoOutputItem(AVPlayerItemVideoOutput *output);
 NSArray *RevenantVisibleOutputs(AVPlayerItem *item, NSArray *outputs);
+void RevenantDetachOverlay(AVPlayerLayer *layer);
 
 @interface AVPlayerItem (RevenantPlaybackCompositor9)
 - (void)revenant_setVideoComposition:(AVVideoComposition *)composition;
