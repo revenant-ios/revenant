@@ -30,6 +30,7 @@ static CGAffineTransform RevenantSKParentTransform(SKNode *node)
     BOOL _userInteractionEnabled;
     NSMutableDictionary *_userData;
     NSMutableArray *_children;
+    NSArray *_childrenSnapshot;
     __unsafe_unretained SKNode *_parent;
     NSArray<SKConstraint *> *_constraints;
 }
@@ -215,7 +216,10 @@ BOOL RevenantSKFindScene(__unsafe_unretained SKNode *node, __unsafe_unretained S
 
 - (NSArray *)children
 {
-    return [_children copy];
+    if (_childrenSnapshot == nil) {
+        _childrenSnapshot = [_children copy];
+    }
+    return _childrenSnapshot;
 }
 
 - (CGRect)frame
@@ -270,6 +274,7 @@ static void revenant_register_fields(SKNode *node)
         }
     }
     [_children insertObject:node atIndex:index];
+    _childrenSnapshot = nil;
     revenant_register_fields(node);
     node->_parent = self;
 }
@@ -293,6 +298,7 @@ static void revenant_register_fields(SKNode *node)
         if (node->_parent == self) {
             [node revenant_physicsLeaving];
             [_children removeObjectIdenticalTo:node];
+            _childrenSnapshot = nil;
             node->_parent = nil;
         }
     }
@@ -305,6 +311,7 @@ static void revenant_register_fields(SKNode *node)
         node->_parent = nil;
     }
     [_children removeAllObjects];
+    _childrenSnapshot = nil;
 }
 
 - (void)removeFromParent
