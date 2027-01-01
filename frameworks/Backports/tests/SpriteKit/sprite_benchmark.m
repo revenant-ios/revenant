@@ -131,12 +131,6 @@ static SKTexture *RevenantSpriteBenchTexture(void)
     NSString *line = [NSString stringWithFormat:@"SPRITE_BENCH %@: frames %lu, fps %.1f, cpu ms per frame %.2f, resident MB before %.1f after %.1f",
                       label, (unsigned long)frames, frames / wall, cpu * 1000 / frames, memoryBefore, RevenantSpriteBenchResidentMegabytes()];
     NSLog(@"%@", line);
-    NSString *path = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"results.txt"];
-    NSString *existing = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
-    NSError *error = nil;
-    if (![[(existing ?: @"") stringByAppendingFormat:@"%@\n", line] writeToFile:path atomically:NO encoding:NSUTF8StringEncoding error:&error]) {
-        NSLog(@"SPRITE_BENCH could not write %@: %@", path, error);
-    }
     [self.view presentScene:nil];
     self.index++;
     if (self.index < 2 * sizeof(RevenantSpriteBenchCounts) / sizeof(RevenantSpriteBenchCounts[0])) {
