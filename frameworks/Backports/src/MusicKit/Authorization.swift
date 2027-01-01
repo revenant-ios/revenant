@@ -112,10 +112,6 @@ public class DefaultMusicTokenProvider: MusicUserTokenProvider, MusicDeveloperTo
     }
 
     public func developerToken(options: MusicTokenRequestOptions) async throws -> String {
-        guard let token = Bundle.main.object(forInfoDictionaryKey: "MusicKitDeveloperToken") as? String,
-              !token.isEmpty else {
-            throw MusicTokenRequestError.developerTokenRequestFailed
-        }
-        return token
+        throw MusicTokenRequestError.developerTokenRequestFailed
     }
 }

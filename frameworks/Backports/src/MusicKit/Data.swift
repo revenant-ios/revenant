@@ -9,7 +9,7 @@ public struct MusicDataRequest: Equatable, Hashable, Sendable, CustomStringConve
     }
 
     public func response() async throws -> MusicDataResponse {
-        try await RevenantMusicTransport.send(urlRequest)
+        try await RevenantMusicTransport.send(urlRequest, account: urlRequest.url?.path.hasPrefix("/v1/me/") ?? false)
     }
 
     public static var currentCountryCode: String {

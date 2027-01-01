@@ -65,6 +65,20 @@ function failures(opt)
             table.insert(found, "the client did not decode the samples:\n" .. out_ours)
         end
     end
+    local requests = path.join(samples, "Requests", "main.swift")
+    local requests_bin = path.join(scratch, "client-requests")
+    local requests_built, requests_errors = xcrun("swiftc", {"-I", module, "-L", module, "-lMusicKit", "-Xlinker", "-rpath", "-Xlinker", module, "-o", requests_bin, requests})
+    if not requests_built then
+        table.insert(found, "the request client does not compile with revenant's MusicKit: " .. requests_errors)
+    else
+        local ran, out = run(requests_bin, samples)
+        local expected = io.readfile(path.join(samples, "Requests", "expected.txt"))
+        if not ran then
+            table.insert(found, "the request client does not run: " .. tostring(out))
+        elseif out ~= expected then
+            table.insert(found, "the request client prints a different result from expected.txt:\n" .. out)
+        end
+    end
     os.rm(scratch)
     return found
 end

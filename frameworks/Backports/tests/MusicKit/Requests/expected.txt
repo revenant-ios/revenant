@@ -1,0 +1,14 @@
+  request GET /v1/catalog/{storefront}/search?term=rock&types=songs,albums&limit=5&offset=2&with=topResults auth=Bearer dev-token user=none
+search: songs=1 albums=1 top=3
+  request GET /v1/catalog/{storefront}/songs?ids=1469 auth=Bearer dev-token user=none
+by id: ["Song One"]
+  request GET /v1/catalog/{storefront}/songs?filter%5Bisrc%5D=USABC1234567 auth=Bearer dev-token user=none
+by isrc: 1
+  request GET /v1/catalog/{storefront}/songs?ids=1,2 auth=Bearer dev-token user=none
+member of: 1
+  request GET /v1/catalog/{storefront}/songs?ids=missing auth=Bearer dev-token user=none
+missing: MusicDataRequest.Error status=404 code=404 title=Resource not found detail=The requested resource could not be found. id=RESOURCE_NOT_FOUND source=parameter ids
+  request GET /v1/catalog/{storefront}/search?offset=5&term=x&types=songs&limit=2 auth=Bearer dev-token user=none
+next batch: ["Third"]  hasNextBatch=false
+default provider: MusicTokenRequestError.developerTokenRequestFailed
+no user account: MusicTokenRequestError.userNotSignedIn

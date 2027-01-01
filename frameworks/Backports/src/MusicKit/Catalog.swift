@@ -4,6 +4,13 @@ public protocol MusicCatalogSearchable: MusicItem {}
 
 enum RevenantMusicError: Swift.Error {
     case unsupportedRequest
+    case notFound
+
+    static func filterText(_ value: Any) -> String {
+        if let text = value as? String { return text }
+        if let id = value as? MusicItemID { return id.rawValue }
+        return String(describing: value)
+    }
 }
 
 public struct MusicCatalogSearchRequest {
@@ -209,11 +216,11 @@ public struct MusicCatalogResourceRequest<MusicItemType>: Sendable where MusicIt
     }
 
     public init<Value>(matching keyPath: KeyPath<MusicItemType.FilterType, Value>, equalTo value: Value) where MusicItemType: FilterableMusicItem {
-        self.init(keyPath: keyPath as AnyKeyPath, values: [String(describing: value)])
+        self.init(keyPath: keyPath as AnyKeyPath, values: [RevenantMusicError.filterText(value)])
     }
 
     public init<Value>(matching keyPath: KeyPath<MusicItemType.FilterType, Value>, memberOf values: [Value]) where MusicItemType: FilterableMusicItem {
-        self.init(keyPath: keyPath as AnyKeyPath, values: values.map { String(describing: $0) })
+        self.init(keyPath: keyPath as AnyKeyPath, values: values.map { RevenantMusicError.filterText($0) })
     }
 
     private init(keyPath: AnyKeyPath, values: [String]) {

@@ -29,11 +29,15 @@ enum RevenantMusicTransport {
         "/v1/catalog/\(storefront)/\(resource)"
     }
 
-    static func authorized(_ request: URLRequest) async throws -> URLRequest {
+    static func authorized(_ request: URLRequest, account: Bool) async throws -> URLRequest {
         let token = try await MusicDataRequest.tokenProvider.developerToken(options: [])
         var authorized = request
         authorized.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         authorized.setValue("application/json", forHTTPHeaderField: "Accept")
+        if account {
+            let userToken = try await MusicDataRequest.tokenProvider.userToken(for: token, options: [])
+            authorized.setValue(userToken, forHTTPHeaderField: "Music-User-Token")
+        }
         return authorized
     }
 
@@ -54,8 +58,8 @@ enum RevenantMusicTransport {
         return MusicDataResponse(data: data, urlResponse: response)
     }
 
-    static func send(_ request: URLRequest) async throws -> MusicDataResponse {
-        let response = try await load(try await authorized(request))
+    static func send(_ request: URLRequest, account: Bool = false) async throws -> MusicDataResponse {
+        let response = try await load(try await authorized(request, account: account))
         let status = response.urlResponse.statusCode
         guard (200..<300).contains(status) else {
             throw MusicDataRequest.Error(response: response)
@@ -63,7 +67,7 @@ enum RevenantMusicTransport {
         return response
     }
 
-    static func fetch(path: String, query: [URLQueryItem] = []) async throws -> Data {
-        try await send(URLRequest(url: try url(path: path, query: query))).data
+    static func fetch(path: String, query: [URLQueryItem] = [], account: Bool = false) async throws -> Data {
+        try await send(URLRequest(url: try url(path: path, query: query)), account: account).data
     }
 }
