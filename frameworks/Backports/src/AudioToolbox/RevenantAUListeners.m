@@ -13,11 +13,14 @@ static const OSStatus revenant_paramErr = -50;
 @property (nonatomic, assign) CFRunLoopRef runLoop;
 @property (nonatomic, copy) NSString *runLoopMode;
 @property (nonatomic, strong) NSMutableArray<NSDictionary *> *registrations;
+@property (nonatomic, assign) Float32 interval;
+@property (nonatomic, strong) NSMutableArray<NSDictionary *> *pending;
+@property (nonatomic, assign) BOOL scheduled;
 @end
 
 @implementation RevenantAUListener
 @synthesize proc = _proc, userData = _userData, block = _block, queue = _queue, runLoop = _runLoop, runLoopMode = _runLoopMode,
-    registrations = _registrations;
+    registrations = _registrations, interval = _interval, pending = _pending, scheduled = _scheduled;
 @end
 
 static NSMutableArray<RevenantAUListener *> *revenant_au_listeners(void)
@@ -81,6 +84,65 @@ static void revenant_au_deliver(RevenantAUListener *listener, void *object, cons
     }
 }
 
+static void revenant_au_fire(RevenantAUListener *listener);
+
+static void revenant_au_schedule_fire(RevenantAUListener *listener)
+{
+    if (listener.runLoop) {
+        CFRunLoopTimerRef timer = CFRunLoopTimerCreateWithHandler(kCFAllocatorDefault,
+            CFAbsoluteTimeGetCurrent() + listener.interval, 0, 0, 0, ^(CFRunLoopTimerRef timer) {
+                revenant_au_fire(listener);
+            });
+        CFRunLoopAddTimer(listener.runLoop, timer, listener.runLoopMode ? (__bridge CFStringRef)listener.runLoopMode : kCFRunLoopCommonModes);
+        CFRelease(timer);
+        return;
+    }
+    dispatch_queue_t queue = listener.queue ?: dispatch_get_main_queue();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(listener.interval * NSEC_PER_SEC)), queue, ^{
+        revenant_au_fire(listener);
+    });
+}
+
+static void revenant_au_fire(RevenantAUListener *listener)
+{
+    NSArray<NSDictionary *> *deliveries;
+    @synchronized (revenant_au_lock()) {
+        deliveries = [listener.pending copy];
+        listener.pending = [NSMutableArray array];
+        listener.scheduled = NO;
+    }
+    for (NSDictionary *delivery in deliveries) {
+        AudioUnitParameter parameter;
+        [delivery[@"parameter"] getBytes:&parameter length:sizeof(parameter)];
+        revenant_au_deliver(listener, [delivery[@"object"] pointerValue], &parameter, [delivery[@"value"] floatValue]);
+    }
+}
+
+static void revenant_au_schedule(RevenantAUListener *listener, void *object, const AudioUnitParameter *parameter, AudioUnitParameterValue value)
+{
+    if (listener.interval <= 0) {
+        revenant_au_deliver(listener, object, parameter, value);
+        return;
+    }
+    @synchronized (revenant_au_lock()) {
+        NSMutableArray<NSDictionary *> *kept = [NSMutableArray array];
+        for (NSDictionary *delivery in listener.pending) {
+            if ([delivery[@"object"] pointerValue] != object || !revenant_au_same_parameter(delivery[@"parameter"], parameter)) {
+                [kept addObject:delivery];
+            }
+        }
+        [kept addObject:@{@"object": [NSValue valueWithPointer:object],
+            @"parameter": [NSData dataWithBytes:parameter length:sizeof(AudioUnitParameter)],
+            @"value": @(value)}];
+        listener.pending = kept;
+        if (listener.scheduled) {
+            return;
+        }
+        listener.scheduled = YES;
+    }
+    revenant_au_schedule_fire(listener);
+}
+
 static void revenant_au_notify(AUParameterListenerRef sender, void *sendingObject, const AudioUnitParameter *parameter)
 {
     AudioUnitParameterValue value = 0;
@@ -109,7 +171,7 @@ static void revenant_au_notify(AUParameterListenerRef sender, void *sendingObjec
     }
     for (NSUInteger index = 0; index < listeners.count; index++) {
         void *object = [deliveries[index][0] pointerValue];
-        revenant_au_deliver(listeners[index], object, parameter, value);
+        revenant_au_schedule(listeners[index], object, parameter, value);
     }
 }
 
@@ -124,6 +186,8 @@ OSStatus AUListenerCreate(AUParameterListenerProc inProc, void *inUserData, CFRu
     listener.userData = inUserData;
     listener.runLoop = inRunLoop;
     listener.runLoopMode = (__bridge NSString *)inRunLoopMode;
+    listener.interval = inNotificationInterval;
+    listener.pending = [NSMutableArray array];
     listener.registrations = [NSMutableArray array];
     @synchronized (revenant_au_lock()) {
         [revenant_au_listeners() addObject:listener];
@@ -141,6 +205,8 @@ OSStatus AUListenerCreateWithDispatchQueue(AUParameterListenerRef *outListener, 
     RevenantAUListener *listener = [[RevenantAUListener alloc] init];
     listener.block = inBlock;
     listener.queue = inDispatchQueue;
+    listener.interval = inNotificationInterval;
+    listener.pending = [NSMutableArray array];
     listener.registrations = [NSMutableArray array];
     @synchronized (revenant_au_lock()) {
         [revenant_au_listeners() addObject:listener];

@@ -402,6 +402,7 @@ else
         ast_names = "ast_names_test.lua",
         attachment = "attachment_bounds_test.lua",
         audiotoolbox_listeners = "audiotoolbox_listeners_test.lua",
+        audiotoolbox_listeners_interval = "audiotoolbox_listeners_interval_test.lua",
         audiotoolbox_listeners_race = "audiotoolbox_listeners_race_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",

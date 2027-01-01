@@ -34,7 +34,12 @@ runs the same calls on both.
 
 ## Not built
 
-- The notification interval (`inNotificationInterval`) does not throttle: every change is delivered. No interval was measured.
+- The notification interval (`inNotificationInterval`) is measured on macOS: interval 0 delivers every change; with interval 0.1
+  and ten changes made at once, the listener is called once, with the last value, after the interval. The backport keeps one
+  pending value per registration and one timer per listener, and delivers the latest value when the timer fires. Its timing
+  was compared for the all-at-once case only (`listeners_interval_main.m`, host test `audiotoolbox_listeners_interval_test.lua`;
+  the previous source gave 10 calls for 0.1). With changes spread over time, macOS delivered at irregular intervals, which a
+  timer cannot reproduce exactly; that timing is not checked.
 - Run-loop and dispatch-queue listeners are delivered synchronously on the main thread, as macOS does; on another thread the
   backport hands them to the run loop or the queue. Behaviour off the main thread was not measured on macOS.
 - Return codes other than `noErr` and `paramErr` (for NULL arguments) were not measured.
