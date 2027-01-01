@@ -487,6 +487,10 @@ local RUNTIME = path.absolute(path.join(os.scriptdir(), "tests", "runtime"))
 local RUNTIME_LIBS = get_config("backports_libs")
 local RUNTIME_DIRECT = {
     "AVFAudioBackports",
+    "AudioToolboxBackports",
+    "MediaAccessibilityBackports",
+    "MediaToolboxBackports",
+    "IntentsBackports",
     "AVFoundationBackports",
     "CloudKitBackports",
     "ContactsBackports",
@@ -655,6 +659,11 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("watch_connectivity")
         add_tests("imagecapture_constants")
         add_tests("cryptotokenkit_tlv_atr")
+        add_tests("audiotoolbox_listeners")
+        add_tests("mediaaccessibility_captions")
+        add_tests("mediatoolbox_names")
+        add_tests("addressbook_composite")
+        add_tests("intents_value_classes")
         add_tests("protocol_ck_key_value_setting")
         add_tests("secure_collections")
         add_tests("contacts_ui")

@@ -77,13 +77,20 @@ unavailable has an implementation. The generated classes are run on the host by 
 
 ## Not implemented
 
-`INDateComponentsRange`, `INMessage` and `INRideDriver` have only categories in `src/Intents`, so the generator used to count them
-as implemented: they got no class, no proxy, and their class symbols were never exported. They are now refused by the generator
-(`data-classes-refused.txt`: an instance method of `INDateComponentsRange` (`EKRecurrenceRule`), an initializer of `INMessage` that
-takes `referencedMessage`, which is no property, and `INRideDriver` whose superclass `INPerson` has no plain initializer), so each
-keeps a proxy, its class symbol is exported, and the categories attach to it. Their members that no category implements stop with
-`not implemented` when called, as an unimplemented initializer of `INSendMessageIntent` stops the same way. `INRecurrenceRule`,
-`INMessageReaction` and `INSticker` are data classes and are generated. A search intent cannot be built with a date range.
+`INDateComponentsRange` and `INRideDriver` are written by hand in `src/Intents/RevenantIntentsValues.m`: their initializers, properties,
+`NSCopying`, `NSSecureCoding` (the ivar walk of `coding/RevenantCoding.m`, or explicit keys for `INRideDriver`'s own two
+properties), equality and hash. They were measured on the iOS 27.2 simulator: an `INRideDriver` built with a nil display name
+answers the formatted phone number (`+1 (555) 010-0`) there, and this backport answers the phone number as it was given (it has no
+phone number formatter), so that one value differs. Its handle is of type phone number (2), the rating and name components are nil
+when not given, and the `INDateComponentsRange` answers nil for its empty start, end and rule. The deprecated `INRideDriver`
+initializers (the handle forms) moved into the class with them, since the category called an initializer of `INPerson` that the
+SDK does not declare. The designated `INRideDriver` initializer calls `INPerson`'s `initWithPersonHandle:...customIdentifier:`.
+
+`INMessage` is still refused by the generator (`data-classes-refused.txt`: its initializer takes `referencedMessage`, which is no
+property). Its categories in `src/Intents` chain to a base initializer that is not written, so its members stop with `not
+implemented` when called. Its base class is not built.
+
+`INRecurrenceRule`, `INMessageReaction` and `INSticker` are data classes and are generated. A search intent cannot be built with a date range.
 
 A class counts as implemented by the data-class pass only when a source file declares its `@implementation` without a category
 (`data_classes.lua`, `category_only`). The categories are read from `src/Intents`, so a system class that another folder only
