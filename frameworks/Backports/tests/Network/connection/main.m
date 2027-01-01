@@ -4,20 +4,49 @@
 #include <errno.h>
 #include <netinet/in.h>
 #include <signal.h>
+#include <stdarg.h>
+#include <stdatomic.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
-enum { SETTLE = 400000, LARGE = 6000000 };
+enum { STEP = 50000, QUIET_STEPS = 8, LATE = 75000, SETTLE_LIMIT = 60000000, LARGE = 6000000 };
 
 static dispatch_queue_t queue;
 static int server;
 static int serverPort;
 static dispatch_semaphore_t waiting;
 
+static atomic_uint events;
+
+static void event(const char *format, ...) __attribute__((format(printf, 1, 2)));
+
+static void event(const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    vprintf(format, arguments);
+    va_end(arguments);
+    atomic_fetch_add(&events, 1);
+}
+
+static uint64_t microseconds(void)
+{
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / NSEC_PER_USEC;
+}
+
 static void settle(void)
 {
-    usleep(SETTLE);
+    uint64_t begun = microseconds();
+    for (int quiet = 0; quiet < QUIET_STEPS && microseconds() - begun < SETTLE_LIMIT;) {
+        unsigned seen = atomic_load(&events);
+        uint64_t step = microseconds();
+        usleep(STEP);
+        dispatch_sync(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{});
+        dispatch_sync(queue, ^{});
+        quiet = atomic_load(&events) == seen && microseconds() - step < LATE ? quiet + 1 : 0;
+    }
 }
 
 static int code(nw_error_t error)
@@ -84,7 +113,7 @@ static nw_connection_t connectionTo(const char *host, int port, bool datagrams)
     nw_connection_set_queue(connection, queue);
     nw_connection_set_state_changed_handler(connection, ^(nw_connection_state_t state, nw_error_t error) {
         static const char *names[] = {"invalid", "waiting", "preparing", "ready", "failed", "cancelled"};
-        printf(" state %s domain %d error %d\n", names[state], error ? nw_error_get_error_domain(error) : 0, code(error));
+        event(" state %s domain %d error %d\n", names[state], error ? nw_error_get_error_domain(error) : 0, code(error));
         if (state == nw_connection_state_waiting && waiting)
             dispatch_semaphore_signal(waiting);
     });
@@ -101,7 +130,7 @@ static nw_connection_t started(int port)
 static nw_connection_receive_completion_t received(const char *name)
 {
     return ^(dispatch_data_t content, nw_content_context_t context, bool complete, nw_error_t error) {
-        printf(" %s %zu bytes complete %d final %d error %d\n", name, content ? dispatch_data_get_size(content) : 0, complete,
+        event(" %s %zu bytes complete %d final %d error %d\n", name, content ? dispatch_data_get_size(content) : 0, complete,
                context ? nw_content_context_get_is_final(context) : -1, code(error));
     };
 }
@@ -114,7 +143,7 @@ static void receive(nw_connection_t connection, uint32_t minimum, uint32_t maxim
 static void sendBytes(nw_connection_t connection, const void *bytes, size_t length, nw_content_context_t context)
 {
     nw_connection_send(connection, dispatch_data_create(bytes, length, nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT), context, true, ^(nw_error_t error) {
-        printf(" sent error %d\n", code(error));
+        event(" sent error %d\n", code(error));
     });
 }
 
@@ -350,10 +379,10 @@ static void pathAndViability(int port, int listener)
 {
     nw_connection_t connection = connectionTo("127.0.0.1", port, false);
     nw_connection_set_path_changed_handler(connection, ^(nw_path_t path) {
-        printf(" path %d\n", nw_path_get_status(path));
+        event(" path %d\n", nw_path_get_status(path));
     });
     nw_connection_set_viability_changed_handler(connection, ^(bool viable) {
-        printf(" viable %d\n", viable);
+        event(" viable %d\n", viable);
     });
     nw_connection_start(connection);
     int peer = listener >= 0 ? acceptedBy(listener) : -1;

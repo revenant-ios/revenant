@@ -50,11 +50,16 @@ static BOOL asset_catalog_compile(NSString *source, NSString *output, NSString *
     task.arguments = @[@"actool", [source stringByAppendingPathComponent:@"Fixture.xcassets"], @"--compile", output,
                        @"--platform", @"iphoneos", @"--minimum-deployment-target", target, @"--target-device", @"iphone",
                        @"--target-device", @"ipad", @"--output-partial-info-plist", [output stringByAppendingPathComponent:@"partial.plist"]];
-    task.standardOutput = [NSFileHandle fileHandleWithNullDevice];
-    task.standardError = [NSFileHandle fileHandleWithNullDevice];
+    NSPipe *pipe = [NSPipe pipe];
+    task.standardOutput = pipe;
+    task.standardError = pipe;
     [task launch];
+    NSData *said = [pipe.fileHandleForReading readDataToEndOfFile];
     [task waitUntilExit];
-    return task.terminationStatus == 0 && [[NSFileManager defaultManager] fileExistsAtPath:[output stringByAppendingPathComponent:@"Assets.car"]];
+    BOOL compiled = task.terminationStatus == 0 && [[NSFileManager defaultManager] fileExistsAtPath:[output stringByAppendingPathComponent:@"Assets.car"]];
+    if (!compiled)
+        fprintf(stderr, "actool exited %d: %.*s\n", task.terminationStatus, (int)said.length, (const char *)said.bytes);
+    return compiled;
 }
 
 static CUICatalog *asset_catalog_coreui(NSString *car)
