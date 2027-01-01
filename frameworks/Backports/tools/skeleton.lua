@@ -108,7 +108,7 @@ static void *revenant_backports_handle(const char *image)
         }
     }
     if (!known) {
-        handle = dlopen(image, RTLD_LAZY);
+        handle = dlopen(image, RTLD_LAZY | RTLD_FIRST);
         if (revenant_handle_count < REVENANT_HANDLES) {
             revenant_handle_image[revenant_handle_count] = image;
             revenant_handle_value[revenant_handle_count] = handle;
