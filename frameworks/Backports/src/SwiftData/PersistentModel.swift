@@ -1,6 +1,6 @@
 import Foundation
 import CoreData
-import Observation
+@_exported import Observation
 
 public protocol PersistentModel: AnyObject, Observable, Hashable, Identifiable, SendableMetatype {
     init(backingData: any BackingData<Self>)

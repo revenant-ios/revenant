@@ -44,6 +44,11 @@ let least = 3
 let many = #Predicate<Item> { $0.count >= least && !$0.name.contains("zzz") }
 print("predicate:", try context.fetch(FetchDescriptor<Item>(predicate: many, sortBy: [SortDescriptor(\.count, order: .reverse), SortDescriptor(\.name)])).map(\.name))
 print("tagged:", try context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.tags.contains { $0.label == "red" } })).map(\.name))
+print("searched:", try context.fetch(FetchDescriptor<Item>(predicate: #Predicate { $0.name.localizedStandardContains("SECOND") })).map(\.name))
+let (same, before) = (ComparisonResult.orderedSame, ComparisonResult.orderedAscending)
+print("compared:", try context.fetchCount(FetchDescriptor<Item>(predicate: #Predicate { $0.name.caseInsensitiveCompare("THIRD") == same })))
+let named = #Predicate<String> { $0.localizedCompare("m") == before }
+print("nested:", try #Predicate<String> { named.evaluate($0) && $0.count > 2 }.evaluate("first"))
 var limited = FetchDescriptor<Item>(sortBy: [SortDescriptor(\.name, comparator: .lexical)])
 limited.fetchOffset = 1
 limited.fetchLimit = 2

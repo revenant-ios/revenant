@@ -41,6 +41,11 @@ func modelMembers(of model: ClassDeclSyntax) throws -> [ModelProperty] {
 }
 
 public struct PersistentModelMacro: MemberMacro, MemberAttributeMacro, ExtensionMacro {
+    private static let qualifiedConformances = [
+        "Observable": "Observation.Observable",
+        "PersistentModel": "SwiftData.PersistentModel",
+    ]
+
     public static func expansion(
         of node: AttributeSyntax,
         providingMembersOf declaration: some DeclGroupSyntax,
@@ -121,11 +126,13 @@ public struct PersistentModelMacro: MemberMacro, MemberAttributeMacro, Extension
         conformingTo protocols: [TypeSyntax],
         in context: some MacroExpansionContext
     ) throws -> [ExtensionDeclSyntax] {
-        guard !protocols.isEmpty else { return [] }
-        let conformances = protocols.map { $0.trimmedDescription }.joined(separator: ", ")
-        let extensionDeclaration: DeclSyntax = """
-            extension \(raw: type.trimmedDescription): \(raw: conformances) {}
-            """
-        return [extensionDeclaration.cast(ExtensionDeclSyntax.self)]
+        return protocols.map { conformance in
+            let name = conformance.trimmedDescription.split(separator: ".").last.map(String.init) ?? ""
+            let written = Self.qualifiedConformances[name].map { "nonisolated " + $0 } ?? conformance.trimmedDescription
+            let extensionDeclaration: DeclSyntax = """
+                extension \(raw: type.trimmedDescription): \(raw: written) {}
+                """
+            return extensionDeclaration.cast(ExtensionDeclSyntax.self)
+        }
     }
 }
