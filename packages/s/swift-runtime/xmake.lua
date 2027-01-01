@@ -15,8 +15,8 @@ package("swift-runtime")
                   "ce2fc6ce04517d06b7abb73d1672e3ab36850a92f6ae7f814b9584d375bb85b1")
     add_resources("6.4.0", "uikit", "https://github.com/revenant-ios/swift/archive/2747f783c253cafd3ceec914a4e91c809f093e36.tar.gz",
                   "fa740dc578ff9bbcec7b592b57f0e573fb3e07a051ca5155e649be9b2e7e2952")
-    add_resources("6.4.0", "foundation", "https://github.com/revenant-ios/swift-foundation/archive/b2b81852c4668c7cd228bc9d4312f1efe6fa8d1f.tar.gz",
-                  "9604692a5939dc271224b1cf9b15cc62f6ed5b574e940421f7a1bbfe22817d47")
+    add_resources("6.4.0", "foundation", "https://github.com/revenant-ios/swift-foundation/archive/c829d2350a9398f0b3848b037e6e9ba0ba38ed3f.tar.gz",
+                  "df4c8e64fcf997d9b15beff89b227f73117ff50e3839055dc3e4c8724a2562ca")
 
     add_deps("cmake", "ninja", {kind = "binary"})
     add_deps("toolchain@swift 6.4.0", {alias = "swift", host = true, private = true, system = false})
@@ -594,6 +594,8 @@ for position in [-margin, -1, 0, 1, 2, 3, 4, payload.count + margin - 1] {
             local sorting = path.join(swift_foundation, "Sources", "FoundationInternationalization", "String")
             table.join2(foundation_additions, os.files(path.join(essentials, "Predicate", "**.swift")),
                         path.join(essentials, "SortComparator.swift"), path.join(essentials, "CodableUtilities.swift"),
+                        path.join(essentials, "ComparisonResult.swift"), path.join(essentials, "CodableWithConfiguration.swift"),
+                        path.join(essentials, "_ThreadLocal.swift"),
                         path.join(path.directory(sorting), "Predicate", "LocalizedString.swift"),
                         path.join(sorting, "SortDescriptor.swift"), path.join(sorting, "KeyPathComparator.swift"),
                         path.join(sorting, "String+SortComparator.swift"))

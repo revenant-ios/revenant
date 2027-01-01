@@ -4,8 +4,8 @@ package("foundation-macros")
     set_license("Apache-2.0")
     set_policy("package.strict_compatibility", true)
 
-    add_urls("https://github.com/revenant-ios/swift-foundation/archive/b2b81852c4668c7cd228bc9d4312f1efe6fa8d1f.tar.gz")
-    add_versions("6.4.0", "9604692a5939dc271224b1cf9b15cc62f6ed5b574e940421f7a1bbfe22817d47")
+    add_urls("https://github.com/revenant-ios/swift-foundation/archive/c829d2350a9398f0b3848b037e6e9ba0ba38ed3f.tar.gz")
+    add_versions("6.4.0", "df4c8e64fcf997d9b15beff89b227f73117ff50e3839055dc3e4c8724a2562ca")
     add_deps("cmake", "ninja", {kind = "binary"})
 
     on_load(function (package)
