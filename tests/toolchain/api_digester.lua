@@ -1,11 +1,16 @@
 local DEFAULT_TARGET = "arm64-apple-ios16.0"
 
 local function run(program, args)
-    return try { function ()
-        return true, os.iorunv(program, args)
+    local output, failure
+    try { function ()
+        output = os.iorunv(program, args)
     end, catch { function (errors)
-        return false, tostring(errors)
+        failure = tostring(errors)
     end } }
+    if failure then
+        return false, failure
+    end
+    return true, output
 end
 
 local function xcrun(tool, args)

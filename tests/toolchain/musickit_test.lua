@@ -1,19 +1,20 @@
 local digester = import("api_digester", {rootdir = path.join(os.projectdir(), "tests", "toolchain"), anonymous = true})
 
-local function xcrun(tool, args)
-    return try { function ()
-        return true, os.iorunv("xcrun", table.join({tool}, args))
+local function run(program, args)
+    local output, failure
+    try { function ()
+        output = os.iorunv(program, args)
     end, catch { function (errors)
-        return false, tostring(errors)
+        failure = tostring(errors)
     end } }
+    if failure then
+        return false, failure
+    end
+    return true, output
 end
 
-local function run(program, samples)
-    return try { function ()
-        return true, os.iorunv(program, {samples})
-    end, catch { function (errors)
-        return false, tostring(errors)
-    end } }
+local function xcrun(tool, args)
+    return run("xcrun", table.join({tool}, args))
 end
 
 function failures(opt)
@@ -57,8 +58,8 @@ function failures(opt)
         if not linked:find("libMusicKit.dylib", 1, true) then
             table.insert(found, "the client is not linked to revenant's MusicKit")
         end
-        local ran_ours, out_ours = run(ours, samples)
-        local ran_apple, out_apple = run(apple, samples)
+        local ran_ours, out_ours = run(ours, {samples})
+        local ran_apple, out_apple = run(apple, {samples})
         if not ran_ours or not ran_apple then
             table.insert(found, "the client does not run: revenant " .. tostring(out_ours) .. ", Apple " .. tostring(out_apple))
         elseif out_ours ~= out_apple then
@@ -74,7 +75,7 @@ function failures(opt)
     if not requests_built then
         table.insert(found, "the request client does not compile with revenant's MusicKit: " .. requests_errors)
     else
-        local ran, out = run(requests_bin, samples)
+        local ran, out = run(requests_bin, {samples})
         local expected = io.readfile(path.join(samples, "Requests", "expected.txt"))
         if not ran then
             table.insert(found, "the request client does not run: " .. tostring(out))
@@ -88,13 +89,13 @@ function failures(opt)
     if not library_built then
         table.insert(found, "the library check does not compile against revenant's MusicKit: " .. library_errors)
     else
-        local ran, out = run(library_bin, samples)
+        local ran, out = run(library_bin, {samples})
         local expected = io.readfile(path.join(samples, "Library", "expected.txt"))
         if not ran or out ~= expected then
             table.insert(found, "the library check prints a different result from expected.txt:\n" .. tostring(out))
         end
     end
-    digester.check(found, scratch, "MusicKit", sources, path.join(samples, "api-gaps.txt"))
+    digester.check(found, scratch, "MusicKit", sources, path.join(samples, "api-gaps.txt"), {compile = {"-disable-availability-checking"}})
     os.rm(scratch)
     return found
 end
