@@ -77,7 +77,16 @@ unavailable has an implementation. The generated classes are run on the host by 
 
 ## Not implemented
 
-`INDateComponentsRange` and `INRideDriver` are implemented only where a source file of this tree names them (a category of each);
-their other initializers and members come from the generated skeleton and stop with `not implemented` when called, as an
-unimplemented initializer of `INSendMessageIntent` stops the same way. `INRecurrenceRule`, `INMessageReaction` and `INSticker` are
-data classes and are generated. A search intent cannot be built with a date range.
+`INDateComponentsRange`, `INMessage` and `INRideDriver` have only categories in `src/Intents`, so the generator used to count them
+as implemented: they got no class, no proxy, and their class symbols were never exported. They are now refused by the generator
+(`data-classes-refused.txt`: an instance method of `INDateComponentsRange` (`EKRecurrenceRule`), an initializer of `INMessage` that
+takes `referencedMessage`, which is no property, and `INRideDriver` whose superclass `INPerson` has no plain initializer), so each
+keeps a proxy, its class symbol is exported, and the categories attach to it. Their members that no category implements stop with
+`not implemented` when called, as an unimplemented initializer of `INSendMessageIntent` stops the same way. `INRecurrenceRule`,
+`INMessageReaction` and `INSticker` are data classes and are generated. A search intent cannot be built with a date range.
+
+A class counts as implemented by the data-class pass only when a source file declares its `@implementation` without a category
+(`data_classes.lua`, `category_only`). The categories are read from `src/Intents`, so a system class that another folder only
+extends with categories, such as `NSData`, is unchanged. The generated data classes did not change: 163 before and after; the
+refusals gained the three classes above and nothing else (`frameworks/Backports/tests/data_classes_test.lua` checks that a class
+with a category in scope is generated).
