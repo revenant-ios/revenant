@@ -441,6 +441,7 @@ else
         photos_adjustment = "photos_adjustment_test.lua",
         photos_content_editing_output = "photos_content_editing_output_test.lua",
         photos_picker_citations = "photos_picker_citations_test.lua",
+        realityfoundation = "realityfoundation_oracle_test.lua",
         sec_access_control = "security_access_control_test.lua",
         sec_shared_web = "security_shared_web_test.lua",
         secure_collections = "secure_collections_test.lua",
