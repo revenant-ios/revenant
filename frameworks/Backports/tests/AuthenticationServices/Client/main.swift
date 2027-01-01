@@ -146,3 +146,36 @@ decodes("field-base64-padded", #"{"fieldType":"string","id":"AQ==","value":"v"}"
 decodes("field-unknown-type", #"{"fieldType":"not-a-field","value":"v"}"#, ASImportableEditableField.self)
 refuses("exported-unknown-version", #"{"accounts":[],"exporterDisplayName":"e","exporterRpId":"r","version":{"major":9,"minor":0},"timestamp":0}"#, ASExportedCredentialData.self)
 decodes("totp-missing-optional", #"{"type":"totp","secret":"DY======","period":30,"digits":6,"algorithm":"sha1"}"#, ASImportableCredential.self)
+
+#if os(iOS)
+func passkeyRequests() {
+    let clientData = ASPublicKeyCredentialClientData(challenge: Data([1, 2]), origin: "https://example.com")
+    let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: "example.com")
+    let registration = provider.createCredentialRegistrationRequest(clientData: clientData, name: "user", userID: Data([3]))
+    registration.largeBlob = ASAuthorizationPublicKeyCredentialLargeBlobRegistrationInput.supportPreferred
+    registration.prf = ASAuthorizationPublicKeyCredentialPRFRegistrationInput.checkForSupport
+    let assertion = provider.createCredentialAssertionRequest(clientData: clientData)
+    assertion.largeBlob = ASAuthorizationPublicKeyCredentialLargeBlobAssertionInput.read
+    let identity = ASPasskeyCredentialIdentity(relyingPartyIdentifier: "example.com", userName: "user", credentialID: Data([4]), userHandle: Data([5]), recordIdentifier: nil)
+    let request = ASPasskeyCredentialRequest(credentialIdentity: identity, clientDataHash: Data([6]), userVerificationPreference: .preferred, supportedAlgorithms: [ASCOSEAlgorithmIdentifier.ES256], extensionInput: ASPasskeyAssertionCredentialExtensionInput(largeBlob: .read))
+    print(request.supportedAlgorithms.count, request.extensionInput)
+    _ = ASPasskeyRegistrationCredential(relyingParty: "example.com", clientDataHash: Data([7]), credentialID: Data([8]), attestationObject: Data([9]), extensionOutput: nil)
+    _ = ASPasskeyAssertionCredential(userHandle: Data([5]), relyingParty: "example.com", signature: Data([10]), clientDataHash: Data([6]), authenticatorData: Data([11]), credentialID: Data([4]), extensionOutput: nil)
+    let inputs = ASAuthorizationPublicKeyCredentialPRFAssertionInput.inputValues(.saltInput1(Data([12])))
+    print(inputs.inputValues?.saltInput1.count ?? 0)
+}
+
+func accountAndSecurityKeyRequests() async {
+    let accountCreation = ASAuthorizationAccountCreationProvider()
+    let accountRequest = accountCreation.createPlatformPublicKeyCredentialRegistrationRequest(acceptedContactIdentifiers: [.email], shouldRequestName: true, relyingPartyIdentifier: "example.com", challenge: Data([1]), userID: Data([2]))
+    print(accountRequest.shouldRequestName, accountRequest.relyingPartyIdentifier)
+    let securityKey = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(relyingPartyIdentifier: "example.com")
+    let clientData = ASPublicKeyCredentialClientData(challenge: Data([3]), origin: "https://example.com")
+    _ = securityKey.createCredentialRegistrationRequest(clientData: clientData, displayName: "D", name: "N", userID: Data([4]))
+    _ = securityKey.createCredentialAssertionRequest(clientData: clientData)
+    let manager = ASAuthorizationWebBrowserPublicKeyCredentialManager()
+    print(await manager.platformCredentials(forRelyingParty: "example.com").count)
+    let store = ASCredentialIdentityStore.shared
+    print(await store.credentialIdentities(forService: nil).count)
+}
+#endif
