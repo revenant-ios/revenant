@@ -102,26 +102,20 @@ with the members of the macOS framework and its host suite. `AVAssetResourceLoad
 
 See the section below for the design of the export path and its status.
 
-## Video compositing: design of the export path
+## Video compositing: the export path
 
-The system on iOS 6 cannot call a custom compositor: there is no `AVVideoCompositing` protocol and no request class, and
-`AVAssetExportSession` ignores a composition's compositor class. The pieces that do exist are `AVAssetReaderTrackOutput`
-(decoded BGRA frames, measured above), `AVAssetWriter` with a pixel-buffer adaptor (measured above), and `AVAssetExportSession`
-itself.
+The export path is implemented as designed above: `AVAssetExportSession` runs the custom compositor through the backport's reader,
+compositor and writer when the composition names a compositor class, and the system export otherwise. The API, its limits and the
+measurements are in [the reference page](../../reference/backports/AVFoundation/AVAssetExportSessionCustomCompositor.md).
 
-Design: when the composition names a custom compositor class, the backport's `exportAsynchronouslyWithCompletionHandler:` on
-`AVAssetExportSession` (installed by exchanging implementations, the repository's usual pattern) runs this pipeline instead of the
-system export:
+Two facts found while building it belong here:
 
-1. One `AVAssetReaderTrackOutput` per source track that an instruction names, in BGRA, and one passthrough output for audio.
-2. For each instruction in order, an `AVAsynchronousVideoCompositionRequest` holding the source frames by track ID, the composition
-   time and the render context, and an instance of the compositor class. The compositor's `startVideoCompositionRequest:` is called,
-   and the export waits for `finishWithComposedVideoFrame:` (or the error form).
-3. The composed buffer is appended to an `AVAssetWriterInputPixelBufferAdaptor` whose pool the render context exposes, so no buffer is
-   allocated per frame.
-4. Audio is passed through from the reader to the writer.
+- `AVAssetExportSession` copies the composition it is given, and an associated object does not survive a copy. The backport
+  exchanges the composition's `copyWithZone:` so the compositor class follows the copy.
+- Writing frames by polling `readyForMoreMediaData` from one loop deadlocked with audio: the writer waits for audio to reach the
+  video time while the loop waits for audio to become ready. The export uses `requestMediaDataWhenReadyOnQueue:usingBlock:` on one
+  serial queue for both inputs, so each input appends what it can and returns.
 
-The weakest assumption is step 1 to 3 on the phone: decoding and encoding 30 frames a second, which the measurements above support.
-The playback path is a second step: `AVPlayerItemVideoOutput` delivers the source frames to a layer of ours that draws the composed
-frames, and it is not yet measured.
-
+Playback through `AVPlayerItem.videoComposition` is the second step and is not implemented. The open question is whether
+`AVPlayerItemVideoOutput` on iOS 6 delivers frames of the source tracks in time for a layer of ours to draw the composed frames, which
+has not been measured.

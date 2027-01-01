@@ -377,6 +377,16 @@ if is_plat("iphoneos") and not SELECTED then
         set_values("app.plist-file", "tests/SpriteKit/physics-benchmark-Info.plist")
     target_end()
 
+    target("AVFoundationCompositingBenchmark")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("AVFoundationBackports")
+        add_files("tests/AVFoundation/compositing_benchmark.m")
+        add_frameworks("Foundation", "AVFoundation", "CoreMedia", "CoreVideo", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/AVFoundation/compositing-benchmark-Info.plist")
+    target_end()
+
     target("SpriteKitConstraintsDisplayLink")
         add_rules("revenant::app")
         set_default(false)
@@ -402,6 +412,7 @@ else
         ast_names = "ast_names_test.lua",
         attachment ="attachment_bounds_test.lua",
         avfoundation_content_information = "avfoundation_content_information_test.lua",
+        avfoundation_compositing_export = "avfoundation_compositing_export_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
         compression = "compression_roundtrip_test.lua",
