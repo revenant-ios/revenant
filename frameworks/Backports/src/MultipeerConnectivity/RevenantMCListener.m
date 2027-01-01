@@ -9,15 +9,17 @@ static const uint16_t kRevenantListenFirstPort = 49152;
 static const uint32_t kRevenantListenPortCount = 16384;
 static const int kRevenantListenAttempts = 64;
 static const int kRevenantAcceptTickMilliseconds = 200;
+static const NSUInteger kRevenantAdmissionLimit = 32;
 
 @implementation RevenantMCListener {
-    void (^_handler)(int descriptor);
+    RevenantMCAdmissionHandler _handler;
     int _descriptor;
     uint16_t _port;
     BOOL _stopped;
+    NSUInteger _pending;
 }
 
-- (instancetype)initWithHandler:(void (^)(int descriptor))handler
+- (instancetype)initWithHandler:(RevenantMCAdmissionHandler)handler
 {
     if ((self = [super init])) {
         _handler = [handler copy];
@@ -114,9 +116,14 @@ static int revenant_listen(int family, uint16_t *port)
             }
             break;
         }
-        void (^handler)(int) = _handler;
+        if (![self admit]) {
+            close(accepted);
+            continue;
+        }
+        RevenantMCAdmissionHandler handler = _handler;
+        void (^finished)(void) = [self admission];
         [NSThread detachNewThreadWithBlock:^{
-            handler(accepted);
+            handler(accepted, finished);
         }];
     }
     close(descriptor);
@@ -127,6 +134,32 @@ static int revenant_listen(int family, uint16_t *port)
     @synchronized (self) {
         return _stopped;
     }
+}
+
+- (BOOL)admit
+{
+    @synchronized (self) {
+        if (_pending >= kRevenantAdmissionLimit) {
+            return NO;
+        }
+        _pending++;
+        return YES;
+    }
+}
+
+- (void (^)(void))admission
+{
+    RevenantMCListener *listener = self;
+    __block BOOL released = NO;
+    return [^{
+        @synchronized (listener) {
+            if (released) {
+                return;
+            }
+            released = YES;
+            listener->_pending--;
+        }
+    } copy];
 }
 
 - (void)stop

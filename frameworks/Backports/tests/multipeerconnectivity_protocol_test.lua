@@ -28,6 +28,8 @@ local MODES = {
     "lifetime",
     "descriptors",
     "disconnect",
+    "frames",
+    "admission",
 }
 
 local function clang()

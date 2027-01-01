@@ -110,6 +110,7 @@ NSString *RevenantMCRemoteHost(int descriptor)
     NSUInteger _queued;
     RevenantMCFrameHandler _frames;
     RevenantMCCloseHandler _closedHandler;
+    NSUInteger _payloadLimit;
 }
 
 - (instancetype)initWithSocket:(int)descriptor
@@ -122,8 +123,16 @@ NSString *RevenantMCRemoteHost(int descriptor)
         _engine = [[NSLock alloc] init];
         _state = [[NSCondition alloc] init];
         _writes = dispatch_queue_create("org.revenant.multipeer.connection.writes", DISPATCH_QUEUE_SERIAL);
+        _payloadLimit = REVENANT_MC_MAX_FRAME_PAYLOAD;
     }
     return self;
+}
+
+- (void)setPayloadLimit:(NSUInteger)limit
+{
+    @synchronized (self) {
+        _payloadLimit = limit;
+    }
 }
 
 - (void)dealloc
@@ -255,7 +264,11 @@ NSString *RevenantMCRemoteHost(int descriptor)
         return NO;
     }
     uint32_t length = ((uint32_t)header[0] << 24) | ((uint32_t)header[1] << 16) | ((uint32_t)header[2] << 8) | (uint32_t)header[3];
-    if (length < 1 || length > REVENANT_MC_MAX_FRAME_PAYLOAD + 1) {
+    NSUInteger limit;
+    @synchronized (self) {
+        limit = _payloadLimit;
+    }
+    if (length < 1 || length > limit + 1) {
         return NO;
     }
     NSMutableData *body = [NSMutableData dataWithLength:length];

@@ -10,6 +10,8 @@
 @property (nonatomic, strong) NSData *context;
 @property (nonatomic, assign) MCEncryptionPreference remotePreference;
 @property (nonatomic, assign) uint16_t remotePort;
+@property (nonatomic, copy) void (^finished)(void);
+@property (nonatomic, assign) BOOL claimed;
 @end
 
 @implementation RevenantMCInvitation
@@ -18,6 +20,19 @@
 @synthesize context = _context;
 @synthesize remotePreference = _remotePreference;
 @synthesize remotePort = _remotePort;
+@synthesize finished = _finished;
+@synthesize claimed = _claimed;
+
+- (BOOL)claim
+{
+    @synchronized (self) {
+        if (_claimed) {
+            return NO;
+        }
+        _claimed = YES;
+        return YES;
+    }
+}
 @end
 
 @interface MCNearbyServiceAdvertiser () <NSNetServiceDelegate>
@@ -99,12 +114,13 @@
         return;
     }
     __weak MCNearbyServiceAdvertiser *weakSelf = self;
-    RevenantMCListener *listener = [[RevenantMCListener alloc] initWithHandler:^(int descriptor) {
+    RevenantMCListener *listener = [[RevenantMCListener alloc] initWithHandler:^(int descriptor, void (^finished)(void)) {
         MCNearbyServiceAdvertiser *advertiser = weakSelf;
         if (advertiser) {
-            [advertiser receiveInvitationOn:descriptor];
+            [advertiser receiveInvitationOn:descriptor finished:finished];
         } else {
             close(descriptor);
+            finished();
         }
     }];
     if (![listener start]) {
@@ -132,35 +148,56 @@
     [self reportStartFailure];
 }
 
-- (void)receiveInvitationOn:(int)descriptor
+- (void)receiveInvitationOn:(int)descriptor finished:(void (^)(void))finished
 {
     RevenantMCConnection *connection = [[RevenantMCConnection alloc] initWithSocket:descriptor];
+    [connection setPayloadLimit:REVENANT_MC_PREAUTH_PAYLOAD];
+    [connection setDeadline:[NSDate dateWithTimeIntervalSinceNow:REVENANT_MC_PREAUTH_SECONDS]];
     uint8_t type = 0;
     NSData *payload = nil;
     if (![connection readFrameType:&type payload:&payload] || type != RevenantMCFrameHello) {
         [connection close];
+        finished();
         return;
     }
-    NSDictionary *hello = RevenantMCDecodePropertyList(payload);
-    NSString *name = hello[@"peer"];
-    NSString *identifier = hello[@"id"];
-    if (![hello[@"v"] isEqual:@(REVENANT_MC_PROTOCOL_VERSION)] || name.length == 0 || identifier.length == 0 || [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 63) {
+    NSDictionary *hello = RevenantMCParseHello(payload);
+    if (hello == nil) {
         [connection close];
+        finished();
         return;
     }
     if (![connection readFrameType:&type payload:&payload] || type != RevenantMCFrameInvite) {
         [connection close];
+        finished();
         return;
     }
-    NSDictionary *invite = RevenantMCDecodePropertyList(payload);
+    NSDictionary *invite = RevenantMCParseInvite(payload);
+    if (invite == nil || [invite[@"mesh"] integerValue] != 0) {
+        [connection close];
+        finished();
+        return;
+    }
+    [connection clearDeadline];
     RevenantMCInvitation *invitation = [[RevenantMCInvitation alloc] init];
     invitation.connection = connection;
-    invitation.peer = [[MCPeerID alloc] initWithRevenantDisplayName:name identifier:identifier];
+    invitation.finished = finished;
+    invitation.peer = [[MCPeerID alloc] initWithRevenantDisplayName:hello[@"peer"] identifier:hello[@"id"]];
     invitation.context = invite[@"context"];
     invitation.remotePreference = (MCEncryptionPreference)[hello[@"enc"] integerValue];
     invitation.remotePort = (uint16_t)[hello[@"port"] unsignedIntegerValue];
+    __weak RevenantMCInvitation *weakInvitation = invitation;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(REVENANT_MC_INVITATION_SECONDS * NSEC_PER_SEC)), dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        RevenantMCInvitation *pending = weakInvitation;
+        if (pending && [pending claim]) {
+            [pending.connection close];
+        }
+        finished();
+    });
     dispatch_async(dispatch_get_main_queue(), ^{
         [self.delegate advertiser:self didReceiveInvitationFromPeer:invitation.peer withContext:invitation.context invitationHandler:^(BOOL accept, MCSession *session) {
+            if (![invitation claim]) {
+                return;
+            }
             [NSThread detachNewThreadWithBlock:^{
                 [self answer:invitation accept:accept session:session];
             }];
@@ -174,26 +211,33 @@
     if (!accept || session == nil) {
         [connection writeFrameType:RevenantMCFrameDecline payload:[NSData data]];
         [connection close];
+        invitation.finished();
         return;
     }
     RevenantMCSecurity decision = RevenantMCDecideSecurity(session.encryptionPreference, invitation.remotePreference);
     if (decision == RevenantMCSecurityRefuse) {
         [connection writeFrameType:RevenantMCFrameDecline payload:[NSData data]];
         [connection close];
+        invitation.finished();
         return;
     }
     BOOL secure = decision == RevenantMCSecuritySecure;
     uint16_t port = [session revenantMeshPort];
     NSData *reply = RevenantMCEncodePropertyList(@{@"secure": @(secure), @"enc": @(session.encryptionPreference), @"port": @(port)});
+    [connection setDeadline:[NSDate dateWithTimeIntervalSinceNow:REVENANT_MC_PREAUTH_SECONDS]];
     if (![connection writeFrameType:RevenantMCFrameAccept payload:reply]) {
         [connection close];
+        invitation.finished();
         return;
     }
     if (secure && ![connection secureAsServer:YES identity:RevenantMCIdentityOf(session.securityIdentity)]) {
         [connection close];
+        invitation.finished();
         return;
     }
+    [connection clearDeadline];
     [session revenantAttachConnection:connection peer:invitation.peer secure:secure host:[connection remoteHost] port:invitation.remotePort initiated:NO];
+    invitation.finished();
 }
 
 - (void)stopAdvertisingPeer

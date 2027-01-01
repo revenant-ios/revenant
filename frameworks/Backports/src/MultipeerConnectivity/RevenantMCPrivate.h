@@ -15,6 +15,17 @@
 #define REVENANT_MC_DATA_CHUNK 65536
 #define REVENANT_MC_TXT_ENTRY_LIMIT 254
 #define REVENANT_MC_SERVICE_TYPE_LIMIT 15
+#define REVENANT_MC_IDENTIFIER_LIMIT 64
+#define REVENANT_MC_CONTEXT_LIMIT (64u * 1024u)
+#define REVENANT_MC_SECRET_LIMIT 128
+#define REVENANT_MC_NAME_LIMIT 255
+#define REVENANT_MC_HOST_LIMIT 64
+#define REVENANT_MC_MEMBER_LIMIT 8
+#define REVENANT_MC_RESOURCE_SIZE_LIMIT (1LL << 40)
+#define REVENANT_MC_PREAUTH_PAYLOAD (64u * 1024u)
+#define REVENANT_MC_PREAUTH_SECONDS 10
+#define REVENANT_MC_INVITATION_SECONDS 60
+#define REVENANT_MC_CERTIFICATION_SECONDS 60
 #define REVENANT_MC_TXT_KEY_DISPLAY_NAME @"_d"
 #define REVENANT_MC_TXT_KEY_IDENTIFIER @"_rvid"
 #define REVENANT_MC_TXT_KEY_VERSION @"_rvv"
@@ -49,6 +60,15 @@ BOOL RevenantMCValidServiceType(NSString *serviceType);
 BOOL RevenantMCValidDiscoveryInfo(NSDictionary *info);
 NSData *RevenantMCEncodePropertyList(id object);
 id RevenantMCDecodePropertyList(NSData *data);
+NSDictionary *RevenantMCParseHello(NSData *payload);
+NSDictionary *RevenantMCParseInvite(NSData *payload);
+NSDictionary *RevenantMCParseAccept(NSData *payload);
+NSDictionary *RevenantMCParseStreamOpen(NSData *payload);
+NSDictionary *RevenantMCParseResourceBegin(NSData *payload);
+NSDictionary *RevenantMCParseResourceEnd(NSData *payload);
+NSDictionary *RevenantMCParseIdentifier(NSData *payload);
+NSArray *RevenantMCParseIntroduction(NSData *payload);
+BOOL RevenantMCSplitIdentified(NSData *payload, uint32_t *identifier, NSData **body);
 NSString *RevenantMCRandomInstanceName(void);
 RevenantMCSecurity RevenantMCDecideSecurity(MCEncryptionPreference local, MCEncryptionPreference remote);
 SecIdentityRef RevenantMCIdentityOf(NSArray *identity);
@@ -72,6 +92,7 @@ typedef void (^RevenantMCCloseHandler)(void);
 - (BOOL)writeFrameType:(uint8_t)type payload:(NSData *)payload;
 - (void)queueFrameType:(uint8_t)type payload:(NSData *)payload;
 - (void)setDeadline:(NSDate *)deadline;
+- (void)setPayloadLimit:(NSUInteger)limit;
 - (void)clearDeadline;
 - (BOOL)secureAsServer:(BOOL)server identity:(SecIdentityRef)identity;
 - (BOOL)completeHandshake;
@@ -83,8 +104,10 @@ typedef void (^RevenantMCCloseHandler)(void);
 - (void)close;
 @end
 
+typedef void (^RevenantMCAdmissionHandler)(int descriptor, void (^finished)(void));
+
 @interface RevenantMCListener : NSObject
-- (instancetype)initWithHandler:(void (^)(int descriptor))handler;
+- (instancetype)initWithHandler:(RevenantMCAdmissionHandler)handler;
 - (BOOL)start;
 - (uint16_t)port;
 - (void)stop;

@@ -534,6 +534,9 @@ static void mode_frames(void)
         @[@(RevenantMCFrameIntroduce), plist(@{@"members": @[@"x"]}), @"introduction whose member is text"],
         @[@(RevenantMCFrameIntroduce), plist(@{@"members": @[@{@"id": @"i", @"name": @"n", @"host": @"127.0.0.1", @"port": @"x", @"secret": @"s"}]}), @"introduction with a text port"],
         @[@(RevenantMCFrameIntroduce), rawBytes((const uint8_t *)"garbage", 7), @"introduction that is not a property list"],
+        @[@(RevenantMCFrameAccept), plist(@{@"secure": @NO, @"enc": @2, @"port": @1}), @"an accept that answers nothing"],
+        @[@(RevenantMCFrameDecline), [NSData data], @"a decline that answers nothing"],
+        @[@(RevenantMCFrameHello), plist(hello(@"again", @"again-id", 1)), @"a second hello"],
         @[@(99), [NSData data], @"an unknown frame type"],
     ];
     for (NSArray *item in postAuth) {
@@ -734,7 +737,7 @@ static void mode_resources(int part)
     if (part == 2) {
     RevenantMCListener *receiverListener = nil;
     __block RevenantMCConnection *held = nil;
-    receiverListener = [[RevenantMCListener alloc] initWithHandler:^(int descriptor) {
+    receiverListener = [[RevenantMCListener alloc] initWithHandler:^(int descriptor, void (^finished)(void)) {
         RevenantMCConnection *connection = [[RevenantMCConnection alloc] initWithSocket:descriptor];
         uint8_t type = 0;
         NSData *payload = nil;
@@ -742,6 +745,7 @@ static void mode_resources(int part)
             [connection writeFrameType:RevenantMCFrameAccept payload:plist(@{@"secure": @NO, @"enc": @2, @"port": @0})];
             held = connection;
         }
+        finished();
     }];
     [receiverListener start];
     MCPeerID *guestPeer = [[MCPeerID alloc] initWithDisplayName:@"res-guest"];

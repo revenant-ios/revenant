@@ -123,7 +123,7 @@
     NSString *version = [[NSString alloc] initWithData:entries[REVENANT_MC_TXT_KEY_VERSION] encoding:NSUTF8StringEncoding];
     NSString *identifier = [[NSString alloc] initWithData:entries[REVENANT_MC_TXT_KEY_IDENTIFIER] encoding:NSUTF8StringEncoding];
     NSString *name = [[NSString alloc] initWithData:entries[REVENANT_MC_TXT_KEY_DISPLAY_NAME] encoding:NSUTF8StringEncoding];
-    if (![version isEqualToString:[@(REVENANT_MC_PROTOCOL_VERSION) stringValue]] || identifier.length == 0 || name.length == 0 || [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 63) {
+    if (![version isEqualToString:[@(REVENANT_MC_PROTOCOL_VERSION) stringValue]] || identifier.length == 0 || identifier.length > REVENANT_MC_IDENTIFIER_LIMIT || name.length == 0 || [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 63) {
         return;
     }
     if ([identifier isEqualToString:_myPeerID.revenantIdentifier]) {
@@ -132,7 +132,10 @@
     NSMutableDictionary *info = [NSMutableDictionary dictionary];
     for (NSString *key in entries) {
         if (![key hasPrefix:@"_"]) {
-            info[key] = [[NSString alloc] initWithData:entries[key] encoding:NSUTF8StringEncoding];
+            NSString *value = [[NSString alloc] initWithData:entries[key] encoding:NSUTF8StringEncoding];
+            if (value) {
+                info[key] = value;
+            }
         }
     }
     RevenantMCFoundPeer *found = [[RevenantMCFoundPeer alloc] init];
@@ -177,6 +180,7 @@ void RevenantMCSendInvitation(NSArray *addresses, MCPeerID *peerID, MCSession *s
         return;
     }
     RevenantMCConnection *connection = [[RevenantMCConnection alloc] initWithSocket:descriptor];
+    [connection setPayloadLimit:REVENANT_MC_PREAUTH_PAYLOAD];
     [connection setDeadline:deadline];
     NSData *hello = RevenantMCEncodePropertyList(@{
         @"v": @(REVENANT_MC_PROTOCOL_VERSION),
@@ -200,8 +204,15 @@ void RevenantMCSendInvitation(NSArray *addresses, MCPeerID *peerID, MCSession *s
         }
         return;
     }
-    NSDictionary *fields = RevenantMCDecodePropertyList(reply);
-    BOOL secure = [fields[@"secure"] boolValue];
+    NSDictionary *fields = RevenantMCParseAccept(reply);
+    if (fields == nil) {
+        [connection close];
+        if (!mesh) {
+            [session revenantInvitationFailedForPeer:peerID];
+        }
+        return;
+    }
+    BOOL secure = [fields[@"secure"] integerValue] != 0;
     MCEncryptionPreference serverPreference = (MCEncryptionPreference)[fields[@"enc"] integerValue];
     uint16_t remotePort = (uint16_t)[fields[@"port"] unsignedIntegerValue];
     MCEncryptionPreference local = session.encryptionPreference;
