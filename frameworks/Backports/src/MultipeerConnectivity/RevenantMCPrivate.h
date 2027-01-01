@@ -33,18 +33,9 @@ typedef NS_ENUM(uint8_t, RevenantMCFrameType) {
     RevenantMCFrameResourceData = 11,
     RevenantMCFrameResourceEnd = 12,
     RevenantMCFrameGoodbye = 13,
+    RevenantMCFrameIntroduce = 14,
+    RevenantMCFrameResourceAck = 15,
 };
-
-BOOL RevenantMCValidServiceType(NSString *serviceType);
-BOOL RevenantMCValidDiscoveryInfo(NSDictionary *info);
-NSData *RevenantMCEncodePropertyList(id object);
-id RevenantMCDecodePropertyList(NSData *data);
-NSString *RevenantMCRandomInstanceName(void);
-
-@interface MCPeerID (RevenantIdentity)
-- (instancetype)initWithRevenantDisplayName:(NSString *)displayName identifier:(NSString *)identifier;
-- (NSString *)revenantIdentifier;
-@end
 
 typedef NS_ENUM(NSInteger, RevenantMCSecurity) {
     RevenantMCSecurityPlain,
@@ -52,40 +43,64 @@ typedef NS_ENUM(NSInteger, RevenantMCSecurity) {
     RevenantMCSecurityRefuse,
 };
 
-RevenantMCSecurity RevenantMCDecideSecurity(MCEncryptionPreference local, MCEncryptionPreference remote, BOOL serverHasIdentity);
+extern NSString *const RevenantMCSessionStateChanged;
+
+BOOL RevenantMCValidServiceType(NSString *serviceType);
+BOOL RevenantMCValidDiscoveryInfo(NSDictionary *info);
+NSData *RevenantMCEncodePropertyList(id object);
+id RevenantMCDecodePropertyList(NSData *data);
+NSString *RevenantMCRandomInstanceName(void);
+RevenantMCSecurity RevenantMCDecideSecurity(MCEncryptionPreference local, MCEncryptionPreference remote);
 SecIdentityRef RevenantMCIdentityOf(NSArray *identity);
+NSArray *RevenantMCAddresses(NSString *host, uint16_t port);
+NSString *RevenantMCRemoteHost(int descriptor);
+int RevenantMCConnectAny(NSArray *addresses, NSDate *deadline);
+
+@interface MCPeerID (RevenantIdentity)
+- (instancetype)initWithRevenantDisplayName:(NSString *)displayName identifier:(NSString *)identifier;
+- (NSString *)revenantIdentifier;
+@end
 
 typedef void (^RevenantMCFrameHandler)(uint8_t type, NSData *payload);
 typedef void (^RevenantMCCloseHandler)(void);
 
 @class RevenantMCConnection;
 
-extern NSString *const RevenantMCSessionStateChanged;
+@interface RevenantMCConnection : NSObject
+- (instancetype)initWithSocket:(int)descriptor;
+- (BOOL)readFrameType:(uint8_t *)type payload:(NSData **)payload;
+- (BOOL)writeFrameType:(uint8_t)type payload:(NSData *)payload;
+- (void)queueFrameType:(uint8_t)type payload:(NSData *)payload;
+- (void)setDeadline:(NSDate *)deadline;
+- (void)clearDeadline;
+- (BOOL)secureAsServer:(BOOL)server identity:(SecIdentityRef)identity;
+- (BOOL)completeHandshake;
+- (NSArray *)peerCertificates;
+- (BOOL)isSecure;
+- (NSString *)remoteHost;
+- (void)startReadingWithFrames:(RevenantMCFrameHandler)frames closed:(RevenantMCCloseHandler)closed;
+- (void)close;
+@end
+
+@interface RevenantMCListener : NSObject
+- (instancetype)initWithHandler:(void (^)(int descriptor))handler;
+- (BOOL)start;
+- (uint16_t)port;
+- (void)stop;
+@end
 
 @interface MCSession (RevenantInternal)
 - (dispatch_queue_t)revenantQueue;
-- (void)revenantDidChangePeer:(MCPeerID *)peer state:(MCSessionState)state;
-- (void)revenantAttachConnection:(RevenantMCConnection *)connection peer:(MCPeerID *)peer secure:(BOOL)secure;
+- (uint16_t)revenantMeshPort;
+- (void)revenantAttachConnection:(RevenantMCConnection *)connection peer:(MCPeerID *)peer secure:(BOOL)secure host:(NSString *)host port:(uint16_t)port initiated:(BOOL)initiated;
 - (void)revenantInvitationFailedForPeer:(MCPeerID *)peer;
+- (void)revenantDidChangePeer:(MCPeerID *)peer state:(MCSessionState)state;
 @end
 
 @interface MCNearbyServiceAdvertiser (RevenantInternal)
 - (uint16_t)revenantListeningPort;
 @end
 
-void RevenantMCSendInvitation(NSData *address, MCPeerID *peerID, MCSession *session, NSData *context, NSTimeInterval timeout, MCPeerID *myPeerID);
-
-@interface RevenantMCConnection : NSObject
-- (instancetype)initWithSocket:(int)descriptor;
-- (BOOL)readFrameType:(uint8_t *)type payload:(NSData **)payload;
-- (BOOL)writeFrameType:(uint8_t)type payload:(NSData *)payload;
-- (void)queueFrameType:(uint8_t)type payload:(NSData *)payload;
-- (BOOL)secureAsServer:(BOOL)server identity:(SecIdentityRef)identity;
-- (BOOL)completeHandshake;
-- (NSArray *)peerCertificates;
-- (BOOL)isSecure;
-- (void)startReadingWithFrames:(RevenantMCFrameHandler)frames closed:(RevenantMCCloseHandler)closed;
-- (void)close;
-@end
+void RevenantMCSendInvitation(NSArray *addresses, MCPeerID *peerID, MCSession *session, NSData *context, NSTimeInterval timeout, MCPeerID *myPeerID, BOOL mesh);
 
 #endif

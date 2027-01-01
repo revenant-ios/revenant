@@ -9,6 +9,7 @@
 @property (nonatomic, strong) MCPeerID *peer;
 @property (nonatomic, strong) NSData *context;
 @property (nonatomic, assign) MCEncryptionPreference remotePreference;
+@property (nonatomic, assign) uint16_t remotePort;
 @end
 
 @implementation RevenantMCInvitation
@@ -16,6 +17,7 @@
 @synthesize peer = _peer;
 @synthesize context = _context;
 @synthesize remotePreference = _remotePreference;
+@synthesize remotePort = _remotePort;
 @end
 
 @interface MCNearbyServiceAdvertiser () <NSNetServiceDelegate>
@@ -26,8 +28,7 @@
     NSDictionary *_discoveryInfo;
     NSString *_serviceType;
     __weak id<MCNearbyServiceAdvertiserDelegate> _delegate;
-    int _listener;
-    uint16_t _listenPort;
+    RevenantMCListener *_listener;
     NSNetService *_service;
 }
 
@@ -46,7 +47,6 @@
         _myPeerID = myPeerID;
         _discoveryInfo = [info copy];
         _serviceType = [serviceType copy];
-        _listener = -1;
     }
     return self;
 }
@@ -76,6 +76,11 @@
     _delegate = delegate;
 }
 
+- (uint16_t)revenantListeningPort
+{
+    return _listener.port;
+}
+
 - (NSData *)textRecord
 {
     NSMutableDictionary *entries = [NSMutableDictionary dictionary];
@@ -90,33 +95,22 @@
 
 - (void)startAdvertisingPeer
 {
-    if (_listener >= 0) {
+    if (_listener != nil) {
         return;
     }
-    int descriptor = socket(AF_INET, SOCK_STREAM, 0);
-    int one = 1;
-    setsockopt(descriptor, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-    struct sockaddr_in address = {0};
-    address.sin_len = sizeof address;
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_ANY);
-    if (bind(descriptor, (struct sockaddr *)&address, sizeof address) != 0 || listen(descriptor, 16) != 0) {
-        close(descriptor);
+    RevenantMCListener *listener = [[RevenantMCListener alloc] initWithHandler:^(int descriptor) {
+        [self receiveInvitationOn:descriptor];
+    }];
+    if (![listener start]) {
         [self reportStartFailure];
         return;
     }
-    socklen_t length = sizeof address;
-    getsockname(descriptor, (struct sockaddr *)&address, &length);
-    _listener = descriptor;
-    _listenPort = ntohs(address.sin_port);
-    NSNetService *service = [[NSNetService alloc] initWithDomain:@"local." type:[NSString stringWithFormat:@"_%@._tcp.", _serviceType] name:RevenantMCRandomInstanceName() port:ntohs(address.sin_port)];
+    _listener = listener;
+    NSNetService *service = [[NSNetService alloc] initWithDomain:@"local." type:[NSString stringWithFormat:@"_%@._tcp.", _serviceType] name:RevenantMCRandomInstanceName() port:listener.port];
     service.delegate = self;
     [service setTXTRecordData:[self textRecord]];
     _service = service;
     [service publish];
-    [NSThread detachNewThreadWithBlock:^{
-        [self acceptLoop:descriptor];
-    }];
 }
 
 - (void)reportStartFailure
@@ -132,19 +126,6 @@
     [self reportStartFailure];
 }
 
-- (void)acceptLoop:(int)listener
-{
-    while (YES) {
-        int accepted = accept(listener, NULL, NULL);
-        if (accepted < 0) {
-            break;
-        }
-        [NSThread detachNewThreadWithBlock:^{
-            [self receiveInvitationOn:accepted];
-        }];
-    }
-}
-
 - (void)receiveInvitationOn:(int)descriptor
 {
     RevenantMCConnection *connection = [[RevenantMCConnection alloc] initWithSocket:descriptor];
@@ -157,7 +138,7 @@
     NSDictionary *hello = RevenantMCDecodePropertyList(payload);
     NSString *name = hello[@"peer"];
     NSString *identifier = hello[@"id"];
-    if (![hello[@"v"] isEqual:@(REVENANT_MC_PROTOCOL_VERSION)] || name.length == 0 || identifier.length == 0 || name.length > 63 || [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 63) {
+    if (![hello[@"v"] isEqual:@(REVENANT_MC_PROTOCOL_VERSION)] || name.length == 0 || identifier.length == 0 || [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 63) {
         [connection close];
         return;
     }
@@ -171,6 +152,7 @@
     invitation.peer = [[MCPeerID alloc] initWithRevenantDisplayName:name identifier:identifier];
     invitation.context = invite[@"context"];
     invitation.remotePreference = (MCEncryptionPreference)[hello[@"enc"] integerValue];
+    invitation.remotePort = (uint16_t)[hello[@"port"] unsignedIntegerValue];
     dispatch_async(dispatch_get_main_queue(), ^{
         [self.delegate advertiser:self didReceiveInvitationFromPeer:invitation.peer withContext:invitation.context invitationHandler:^(BOOL accept, MCSession *session) {
             [NSThread detachNewThreadWithBlock:^{
@@ -188,40 +170,32 @@
         [connection close];
         return;
     }
-    SecIdentityRef identity = RevenantMCIdentityOf(session.securityIdentity);
-    RevenantMCSecurity decision = RevenantMCDecideSecurity(session.encryptionPreference, invitation.remotePreference, identity != NULL);
+    RevenantMCSecurity decision = RevenantMCDecideSecurity(session.encryptionPreference, invitation.remotePreference);
     if (decision == RevenantMCSecurityRefuse) {
         [connection writeFrameType:RevenantMCFrameDecline payload:[NSData data]];
         [connection close];
         return;
     }
     BOOL secure = decision == RevenantMCSecuritySecure;
-    NSData *reply = RevenantMCEncodePropertyList(@{@"secure": @(secure), @"enc": @(session.encryptionPreference)});
+    uint16_t port = [session revenantMeshPort];
+    NSData *reply = RevenantMCEncodePropertyList(@{@"secure": @(secure), @"enc": @(session.encryptionPreference), @"port": @(port)});
     if (![connection writeFrameType:RevenantMCFrameAccept payload:reply]) {
         [connection close];
         return;
     }
-    if (secure && ![connection secureAsServer:YES identity:identity]) {
+    if (secure && ![connection secureAsServer:YES identity:RevenantMCIdentityOf(session.securityIdentity)]) {
         [connection close];
         return;
     }
-    [session revenantAttachConnection:connection peer:invitation.peer secure:secure];
-}
-
-- (uint16_t)revenantListeningPort
-{
-    return _listenPort;
+    [session revenantAttachConnection:connection peer:invitation.peer secure:secure host:[connection remoteHost] port:invitation.remotePort initiated:NO];
 }
 
 - (void)stopAdvertisingPeer
 {
     [_service stop];
     _service = nil;
-    if (_listener >= 0) {
-        shutdown(_listener, SHUT_RDWR);
-        close(_listener);
-        _listener = -1;
-    }
+    [_listener stop];
+    _listener = nil;
 }
 
 @end

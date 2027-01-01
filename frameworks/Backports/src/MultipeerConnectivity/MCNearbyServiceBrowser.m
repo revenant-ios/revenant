@@ -156,72 +156,64 @@
     if (found == nil || session == nil) {
         return;
     }
-    NSData *address = nil;
-    for (NSData *candidate in found.service.addresses) {
-        if (((const struct sockaddr *)candidate.bytes)->sa_family == AF_INET) {
-            address = candidate;
-            break;
-        }
-    }
-    if (address == nil) {
-        [session revenantInvitationFailedForPeer:peerID];
-        return;
-    }
-    NSData *invitation = [context copy];
+    NSArray *addresses = found.service.addresses ?: @[];
+    NSData *body = [context copy];
+    MCPeerID *me = _myPeerID;
     [NSThread detachNewThreadWithBlock:^{
-        RevenantMCSendInvitation(address, peerID, session, invitation, timeout, _myPeerID);
+        RevenantMCSendInvitation(addresses, peerID, session, body, timeout, me, NO);
     }];
 }
 
 @end
 
-void RevenantMCSendInvitation(NSData *address, MCPeerID *peerID, MCSession *session, NSData *context, NSTimeInterval timeout, MCPeerID *myPeerID)
+void RevenantMCSendInvitation(NSArray *addresses, MCPeerID *peerID, MCSession *session, NSData *context, NSTimeInterval timeout, MCPeerID *myPeerID, BOOL mesh)
 {
-    int descriptor = socket(AF_INET, SOCK_STREAM, 0);
-    if (connect(descriptor, address.bytes, (socklen_t)address.length) != 0) {
-        close(descriptor);
-        [session revenantInvitationFailedForPeer:peerID];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
+    int descriptor = RevenantMCConnectAny(addresses, deadline);
+    if (descriptor < 0) {
+        if (!mesh) {
+            [session revenantInvitationFailedForPeer:peerID];
+        }
         return;
     }
     RevenantMCConnection *connection = [[RevenantMCConnection alloc] initWithSocket:descriptor];
+    [connection setDeadline:deadline];
     NSData *hello = RevenantMCEncodePropertyList(@{
         @"v": @(REVENANT_MC_PROTOCOL_VERSION),
         @"peer": myPeerID.displayName,
         @"id": myPeerID.revenantIdentifier,
         @"enc": @(session.encryptionPreference),
         @"identity": @(session.securityIdentity.count > 0),
+        @"port": @([session revenantMeshPort]),
     });
-    NSData *invite = RevenantMCEncodePropertyList(@{@"context": context ?: [NSData data]});
-    __block BOOL answered = NO;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout * NSEC_PER_SEC)), dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        if (!answered) {
-            [connection close];
-        }
-    });
-    if (![connection writeFrameType:RevenantMCFrameHello payload:hello] || ![connection writeFrameType:RevenantMCFrameInvite payload:invite]) {
-        [connection close];
-        [session revenantInvitationFailedForPeer:peerID];
-        return;
-    }
+    NSData *invite = RevenantMCEncodePropertyList(@{@"context": context ?: [NSData data], @"mesh": @(mesh)});
     uint8_t type = 0;
     NSData *reply = nil;
-    BOOL received = [connection readFrameType:&type payload:&reply];
-    answered = YES;
-    if (!received || type != RevenantMCFrameAccept) {
+    BOOL accepted = [connection writeFrameType:RevenantMCFrameHello payload:hello]
+        && [connection writeFrameType:RevenantMCFrameInvite payload:invite]
+        && [connection readFrameType:&type payload:&reply]
+        && type == RevenantMCFrameAccept;
+    if (!accepted) {
         [connection close];
-        [session revenantInvitationFailedForPeer:peerID];
+        if (!mesh) {
+            [session revenantInvitationFailedForPeer:peerID];
+        }
         return;
     }
     NSDictionary *fields = RevenantMCDecodePropertyList(reply);
     BOOL secure = [fields[@"secure"] boolValue];
     MCEncryptionPreference serverPreference = (MCEncryptionPreference)[fields[@"enc"] integerValue];
+    uint16_t remotePort = (uint16_t)[fields[@"port"] unsignedIntegerValue];
     MCEncryptionPreference local = session.encryptionPreference;
     BOOL allowed = secure ? (local != MCEncryptionNone && serverPreference != MCEncryptionNone)
                           : (local != MCEncryptionRequired && serverPreference != MCEncryptionRequired);
-    if (!allowed || (secure && ![connection secureAsServer:NO identity:NULL])) {
+    if (!allowed || (secure && ![connection secureAsServer:NO identity:RevenantMCIdentityOf(session.securityIdentity)])) {
         [connection close];
-        [session revenantInvitationFailedForPeer:peerID];
+        if (!mesh) {
+            [session revenantInvitationFailedForPeer:peerID];
+        }
         return;
     }
-    [session revenantAttachConnection:connection peer:peerID secure:secure];
+    [connection clearDeadline];
+    [session revenantAttachConnection:connection peer:peerID secure:secure host:[connection remoteHost] port:remotePort initiated:YES];
 }

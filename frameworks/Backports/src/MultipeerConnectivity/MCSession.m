@@ -4,19 +4,16 @@
 #import <unistd.h>
 
 NSString *const MCErrorDomain = @"MCSession";
-NSString *const RevenantMCSessionStateChanged = @"org.revenant.multipeer.sessionStateChanged";
 NSUInteger const kMCSessionMinimumNumberOfPeers = 2;
 NSUInteger const kMCSessionMaximumNumberOfPeers = 8;
+NSString *const RevenantMCSessionStateChanged = @"org.revenant.multipeer.sessionStateChanged";
 
-RevenantMCSecurity RevenantMCDecideSecurity(MCEncryptionPreference local, MCEncryptionPreference remote, BOOL serverHasIdentity)
+RevenantMCSecurity RevenantMCDecideSecurity(MCEncryptionPreference local, MCEncryptionPreference remote)
 {
     if (local == MCEncryptionNone || remote == MCEncryptionNone) {
         return (local == MCEncryptionRequired || remote == MCEncryptionRequired) ? RevenantMCSecurityRefuse : RevenantMCSecurityPlain;
     }
-    if (local == MCEncryptionRequired || remote == MCEncryptionRequired) {
-        return serverHasIdentity ? RevenantMCSecuritySecure : RevenantMCSecurityRefuse;
-    }
-    return serverHasIdentity ? RevenantMCSecuritySecure : RevenantMCSecurityPlain;
+    return RevenantMCSecuritySecure;
 }
 
 SecIdentityRef RevenantMCIdentityOf(NSArray *identity)
@@ -57,13 +54,38 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
     return identifier;
 }
 
+static MCPeerID *revenant_peer_from(NSDictionary *fields)
+{
+    NSString *name = fields[@"peer"] ?: fields[@"name"];
+    NSString *identifier = fields[@"id"];
+    if (name.length == 0 || identifier.length == 0 || [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 63) {
+        return nil;
+    }
+    return [[MCPeerID alloc] initWithRevenantDisplayName:name identifier:identifier];
+}
+
+@interface RevenantMCOutboundResource : NSObject
+@property (nonatomic, copy) void (^completion)(NSError *error);
+@property (nonatomic, strong) NSProgress *progress;
+@end
+
+@implementation RevenantMCOutboundResource
+@synthesize completion = _completion;
+@synthesize progress = _progress;
+@end
+
 @interface RevenantMCLink : NSObject
 @property (nonatomic, strong) MCPeerID *peer;
 @property (nonatomic, strong) RevenantMCConnection *connection;
 @property (nonatomic, assign) MCSessionState state;
 @property (nonatomic, assign) BOOL secure;
+@property (nonatomic, assign) BOOL initiated;
+@property (nonatomic, assign) BOOL closed;
+@property (nonatomic, strong) NSString *host;
+@property (nonatomic, assign) uint16_t port;
 @property (nonatomic, strong) NSMutableDictionary *inboundStreams;
 @property (nonatomic, strong) NSMutableDictionary *inboundResources;
+@property (nonatomic, strong) NSMutableDictionary *outboundResources;
 @end
 
 @implementation RevenantMCLink
@@ -71,13 +93,19 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
 @synthesize connection = _connection;
 @synthesize state = _state;
 @synthesize secure = _secure;
+@synthesize initiated = _initiated;
+@synthesize closed = _closed;
+@synthesize host = _host;
+@synthesize port = _port;
 @synthesize inboundStreams = _inboundStreams;
 @synthesize inboundResources = _inboundResources;
+@synthesize outboundResources = _outboundResources;
 - (instancetype)init
 {
     if ((self = [super init])) {
         _inboundStreams = [NSMutableDictionary dictionary];
         _inboundResources = [NSMutableDictionary dictionary];
+        _outboundResources = [NSMutableDictionary dictionary];
     }
     return self;
 }
@@ -141,6 +169,7 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
     dispatch_queue_t _queue;
     NSMutableArray *_links;
     uint32_t _identifiers;
+    RevenantMCListener *_mesh;
     __weak id<MCSessionDelegate> _delegate;
 }
 
@@ -282,7 +311,7 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
     dispatch_async(_queue, ^{
         for (RevenantMCLink *link in links) {
             [link.connection queueFrameType:RevenantMCFrameGoodbye payload:[NSData data]];
-            [link.connection close];
+            [self closeLink:link];
             if (link.state == MCSessionStateConnected) {
                 [self revenantDidChangePeer:link.peer state:MCSessionStateNotConnected];
             }
@@ -290,23 +319,87 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
     });
 }
 
-- (void)revenantAttachConnection:(RevenantMCConnection *)connection peer:(MCPeerID *)peer secure:(BOOL)secure
+- (uint16_t)revenantMeshPort
+{
+    @synchronized (self) {
+        if (_mesh == nil) {
+            __weak MCSession *weakSelf = self;
+            RevenantMCListener *listener = [[RevenantMCListener alloc] initWithHandler:^(int descriptor) {
+                [weakSelf acceptMeshOn:descriptor];
+            }];
+            if (![listener start]) {
+                return 0;
+            }
+            _mesh = listener;
+        }
+        return _mesh.port;
+    }
+}
+
+- (void)acceptMeshOn:(int)descriptor
+{
+    RevenantMCConnection *connection = [[RevenantMCConnection alloc] initWithSocket:descriptor];
+    uint8_t type = 0;
+    NSData *payload = nil;
+    if (![connection readFrameType:&type payload:&payload] || type != RevenantMCFrameHello) {
+        [connection close];
+        return;
+    }
+    NSDictionary *hello = RevenantMCDecodePropertyList(payload);
+    MCPeerID *peer = [hello[@"v"] isEqual:@(REVENANT_MC_PROTOCOL_VERSION)] ? revenant_peer_from(hello) : nil;
+    if (peer == nil || ![connection readFrameType:&type payload:&payload] || type != RevenantMCFrameInvite) {
+        [connection close];
+        return;
+    }
+    NSDictionary *invite = RevenantMCDecodePropertyList(payload);
+    if (![invite[@"mesh"] boolValue]) {
+        [connection close];
+        return;
+    }
+    RevenantMCSecurity decision = RevenantMCDecideSecurity(_encryptionPreference, (MCEncryptionPreference)[hello[@"enc"] integerValue]);
+    if (decision == RevenantMCSecurityRefuse) {
+        [connection writeFrameType:RevenantMCFrameDecline payload:[NSData data]];
+        [connection close];
+        return;
+    }
+    BOOL secure = decision == RevenantMCSecuritySecure;
+    NSData *reply = RevenantMCEncodePropertyList(@{@"secure": @(secure), @"enc": @(_encryptionPreference), @"port": @([self revenantMeshPort])});
+    if (![connection writeFrameType:RevenantMCFrameAccept payload:reply] || (secure && ![connection secureAsServer:YES identity:RevenantMCIdentityOf(_securityIdentity)])) {
+        [connection close];
+        return;
+    }
+    [self revenantAttachConnection:connection peer:peer secure:secure host:[connection remoteHost] port:(uint16_t)[hello[@"port"] unsignedIntegerValue] initiated:NO];
+}
+
+- (void)revenantAttachConnection:(RevenantMCConnection *)connection peer:(MCPeerID *)peer secure:(BOOL)secure host:(NSString *)host port:(uint16_t)port initiated:(BOOL)initiated
 {
     dispatch_async(_queue, ^{
+        RevenantMCLink *existing;
+        @synchronized (_links) {
+            existing = [self linkForPeer:peer];
+        }
+        if (existing) {
+            BOOL iAmSmaller = [_myPeerID.revenantIdentifier compare:peer.revenantIdentifier] == NSOrderedAscending;
+            if (initiated != iAmSmaller) {
+                [connection close];
+                return;
+            }
+            @synchronized (_links) {
+                [_links removeObject:existing];
+            }
+            [self closeLink:existing];
+        }
         RevenantMCLink *link = [[RevenantMCLink alloc] init];
         link.peer = peer;
         link.connection = connection;
         link.secure = secure;
+        link.initiated = initiated;
+        link.host = host;
+        link.port = port;
         link.state = MCSessionStateConnecting;
-        RevenantMCLink *previous;
         @synchronized (_links) {
-            previous = [self linkForPeer:peer];
-            if (previous) {
-                [_links removeObject:previous];
-            }
             [_links addObject:link];
         }
-        [previous.connection close];
         [self revenantDidChangePeer:peer state:MCSessionStateConnecting];
         [self certifyLink:link];
     });
@@ -333,7 +426,7 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
         @synchronized (_links) {
             [_links removeObject:link];
         }
-        [link.connection close];
+        [self closeLink:link];
         [self revenantDidChangePeer:link.peer state:MCSessionStateNotConnected];
         return;
     }
@@ -351,6 +444,72 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
     }];
     link.state = MCSessionStateConnected;
     [self revenantDidChangePeer:link.peer state:MCSessionStateConnected];
+    [self introduce:link];
+}
+
+- (NSDictionary *)memberOf:(RevenantMCLink *)link
+{
+    return @{@"id": link.peer.revenantIdentifier, @"name": link.peer.displayName, @"host": link.host ?: @"", @"port": @(link.port)};
+}
+
+- (void)introduce:(RevenantMCLink *)link
+{
+    NSMutableArray *others = [NSMutableArray array];
+    @synchronized (_links) {
+        for (RevenantMCLink *other in _links) {
+            if (other != link && other.state == MCSessionStateConnected && other.host.length > 0 && other.port > 0) {
+                [others addObject:other];
+            }
+        }
+    }
+    if (others.count == 0) {
+        return;
+    }
+    NSMutableArray *members = [NSMutableArray array];
+    for (RevenantMCLink *other in others) {
+        [members addObject:[self memberOf:other]];
+        NSData *about = RevenantMCEncodePropertyList(@{@"members": @[[self memberOf:link]]});
+        [other.connection queueFrameType:RevenantMCFrameIntroduce payload:about];
+    }
+    [link.connection queueFrameType:RevenantMCFrameIntroduce payload:RevenantMCEncodePropertyList(@{@"members": members})];
+}
+
+- (void)introducedMembers:(NSArray *)members
+{
+    for (NSDictionary *member in members) {
+        MCPeerID *peer = revenant_peer_from(member);
+        if (peer == nil || [peer.revenantIdentifier isEqualToString:_myPeerID.revenantIdentifier]) {
+            continue;
+        }
+        BOOL known;
+        @synchronized (_links) {
+            known = [self linkForPeer:peer] != nil;
+        }
+        if (known) {
+            continue;
+        }
+        NSArray *addresses = RevenantMCAddresses(member[@"host"], (uint16_t)[member[@"port"] unsignedIntegerValue]);
+        [NSThread detachNewThreadWithBlock:^{
+            RevenantMCSendInvitation(addresses, peer, self, nil, 20, self->_myPeerID, YES);
+        }];
+    }
+}
+
+- (void)closeLink:(RevenantMCLink *)link
+{
+    NSDictionary *pending;
+    @synchronized (link) {
+        link.closed = YES;
+        pending = [link.outboundResources copy];
+        [link.outboundResources removeAllObjects];
+    }
+    [link.connection close];
+    for (NSOutputStream *stream in link.inboundStreams.allValues) {
+        [stream close];
+    }
+    for (RevenantMCOutboundResource *resource in pending.allValues) {
+        resource.completion(revenant_error(MCErrorNotConnected, revenant_not_connected(link.peer)));
+    }
 }
 
 - (void)linkClosed:(RevenantMCLink *)link
@@ -360,9 +519,7 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
         wasListed = [_links containsObject:link];
         [_links removeObject:link];
     }
-    for (NSOutputStream *stream in link.inboundStreams.allValues) {
-        [stream close];
-    }
+    [self closeLink:link];
     if (wasListed) {
         [self revenantDidChangePeer:link.peer state:MCSessionStateNotConnected];
     }
@@ -407,6 +564,14 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
         case RevenantMCFrameResourceEnd:
             [self endInboundResource:payload fromLink:link];
             break;
+        case RevenantMCFrameResourceAck:
+            [self acknowledgeOutboundResource:payload fromLink:link];
+            break;
+        case RevenantMCFrameIntroduce: {
+            NSDictionary *fields = RevenantMCDecodePropertyList(payload);
+            [self introducedMembers:fields[@"members"]];
+            break;
+        }
         case RevenantMCFrameGoodbye:
             [link.connection close];
             break;
@@ -516,6 +681,22 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
     }
     NSProgress *progress = [NSProgress progressWithTotalUnitCount:(int64_t)[attributes fileSize]];
     uint32_t identifier = [self nextIdentifier];
+    RevenantMCOutboundResource *outbound = [[RevenantMCOutboundResource alloc] init];
+    outbound.completion = completionHandler;
+    outbound.progress = progress;
+    BOOL closed;
+    @synchronized (link) {
+        closed = link.closed;
+        if (!closed) {
+            link.outboundResources[@(identifier)] = outbound;
+        }
+    }
+    if (closed) {
+        dispatch_async(_queue, ^{
+            completionHandler(revenant_error(MCErrorNotConnected, revenant_not_connected(peerID)));
+        });
+        return progress;
+    }
     RevenantMCConnection *connection = link.connection;
     [connection queueFrameType:RevenantMCFrameResourceBegin payload:RevenantMCEncodePropertyList(@{@"id": @(identifier), @"name": resourceName ?: @"", @"size": @([attributes fileSize])})];
     dispatch_queue_t reader = dispatch_queue_create("org.revenant.multipeer.resource", DISPATCH_QUEUE_SERIAL);
@@ -531,11 +712,24 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
             [file closeFile];
         }
         [connection queueFrameType:RevenantMCFrameResourceEnd payload:RevenantMCEncodePropertyList(@{@"id": @(identifier)})];
-        dispatch_async(self->_queue, ^{
-            completionHandler(readError);
-        });
+        if (file == nil) {
+            [connection close];
+        }
     });
     return progress;
+}
+
+- (void)acknowledgeOutboundResource:(NSData *)payload fromLink:(RevenantMCLink *)link
+{
+    NSDictionary *fields = RevenantMCDecodePropertyList(payload);
+    RevenantMCOutboundResource *outbound;
+    @synchronized (link) {
+        outbound = link.outboundResources[fields[@"id"]];
+        [link.outboundResources removeObjectForKey:fields[@"id"]];
+    }
+    if (outbound) {
+        outbound.completion(nil);
+    }
 }
 
 - (void)beginInboundResource:(NSData *)payload fromLink:(RevenantMCLink *)link
@@ -572,6 +766,7 @@ static uint32_t revenant_identifier_of(NSData *payload, NSData **rest)
     [resource.file closeFile];
     [link.inboundResources removeObjectForKey:fields[@"id"]];
     [self.delegate session:self didFinishReceivingResourceWithName:resource.name fromPeer:link.peer atURL:resource.url withError:nil];
+    [link.connection queueFrameType:RevenantMCFrameResourceAck payload:RevenantMCEncodePropertyList(@{@"id": fields[@"id"]})];
 }
 
 @end

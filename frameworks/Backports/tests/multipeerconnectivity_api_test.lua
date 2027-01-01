@@ -9,6 +9,7 @@ local SOURCES = {
     path.join(MC, "MCPeerID.m"),
     path.join(MC, "RevenantMCWire.m"),
     path.join(MC, "RevenantMCConnection.m"),
+    path.join(MC, "RevenantMCListener.m"),
     path.join(MC, "MCSession.m"),
     path.join(MC, "MCNearbyServiceAdvertiser.m"),
     path.join(MC, "MCNearbyServiceBrowser.m"),

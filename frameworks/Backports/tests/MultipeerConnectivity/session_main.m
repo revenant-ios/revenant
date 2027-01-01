@@ -8,11 +8,18 @@
 #import <MultipeerConnectivity/MCSession.h>
 #import <MultipeerConnectivity/MCNearbyServiceAdvertiser.h>
 #import <MultipeerConnectivity/MCNearbyServiceBrowser.h>
+#import <arpa/inet.h>
 #import <netinet/in.h>
+#import <pthread.h>
+#import <stdio.h>
+#import <sys/socket.h>
 #import <unistd.h>
 
 static NSString *const kServiceType = @"rvnt-sess";
 static NSString *scratchDirectory;
+static NSString *mode;
+static uint16_t relayPort;
+static FILE *wireLog;
 
 static NSData *bytes_of(NSString *text)
 {
@@ -56,6 +63,75 @@ static NSArray *identity_from(NSString *path)
     return identity ? @[(__bridge id)identity] : nil;
 }
 
+static void pump(int from, int to)
+{
+    uint8_t buffer[4096];
+    ssize_t count;
+    while ((count = recv(from, buffer, sizeof buffer, 0)) > 0) {
+        if (wireLog) {
+            fwrite(buffer, 1, (size_t)count, wireLog);
+            fflush(wireLog);
+        }
+        ssize_t offset = 0;
+        while (offset < count) {
+            ssize_t sent = send(to, buffer + offset, (size_t)(count - offset), 0);
+            if (sent <= 0) {
+                return;
+            }
+            offset += sent;
+        }
+    }
+    shutdown(to, SHUT_WR);
+}
+
+static void *relay_both(void *argument)
+{
+    int *sockets = argument;
+    pump(sockets[0], sockets[1]);
+    return NULL;
+}
+
+static void *relay_main(void *argument)
+{
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in address = {0};
+    address.sin_len = sizeof address;
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(listener, (struct sockaddr *)&address, sizeof address);
+    listen(listener, 4);
+    socklen_t length = sizeof address;
+    getsockname(listener, (struct sockaddr *)&address, &length);
+    relayPort = ntohs(address.sin_port);
+    int browser = accept(listener, NULL, NULL);
+    NSString *port = [NSString stringWithContentsOfFile:[scratchDirectory stringByAppendingPathComponent:@"port.txt"] encoding:NSUTF8StringEncoding error:NULL];
+    struct sockaddr_in target = {0};
+    target.sin_len = sizeof target;
+    target.sin_family = AF_INET;
+    target.sin_port = htons((uint16_t)port.intValue);
+    target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int advertiser = socket(AF_INET, SOCK_STREAM, 0);
+    if (connect(advertiser, (struct sockaddr *)&target, sizeof target) != 0) {
+        return NULL;
+    }
+    int backward[2] = {advertiser, browser};
+    pthread_t thread;
+    pthread_create(&thread, NULL, relay_both, backward);
+    pump(browser, advertiser);
+    pthread_join(thread, NULL);
+    return NULL;
+}
+
+static void start_relay(void)
+{
+    wireLog = fopen([scratchDirectory stringByAppendingPathComponent:@"wire.bin"].UTF8String, "wb");
+    pthread_t thread;
+    pthread_create(&thread, NULL, relay_main, NULL);
+    for (int attempt = 0; attempt < 400 && relayPort == 0; attempt++) {
+        usleep(10000);
+    }
+}
+
 @interface Side : NSObject <MCSessionDelegate, MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDelegate>
 @property (nonatomic, strong) MCPeerID *me;
 @property (nonatomic, strong) MCSession *session;
@@ -63,7 +139,6 @@ static NSArray *identity_from(NSString *path)
 @property (nonatomic, strong) MCNearbyServiceBrowser *browser;
 @property (nonatomic, strong) MCPeerID *remote;
 @property (nonatomic, assign) BOOL advertising;
-@property (nonatomic, copy) NSString *mode;
 @property (nonatomic, strong) NSMutableArray *held;
 @end
 
@@ -72,15 +147,20 @@ static NSArray *identity_from(NSString *path)
 - (void)session:(MCSession *)session peer:(MCPeerID *)peerID didChangeState:(MCSessionState)state
 {
     say([NSString stringWithFormat:@"state %@ %@", peerID.displayName, state_name(state)]);
-    if (!self.advertising && state == MCSessionStateConnected) {
+    if (!self.advertising && state == MCSessionStateConnected && [peerID isEqual:self.remote]) {
         [self scriptAfterConnect];
+    }
+    if (state == MCSessionStateConnected && [mode isEqualToString:@"mesh"] && !self.advertising && ![peerID isEqual:self.remote]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0), dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            [self.session sendData:bytes_of([NSString stringWithFormat:@"hello from %@", self.me.displayName]) toPeers:@[peerID] withMode:MCSessionSendDataReliable error:NULL];
+        });
     }
 }
 
 - (void)session:(MCSession *)session didReceiveCertificate:(NSArray *)certificate fromPeer:(MCPeerID *)peerID certificateHandler:(void (^)(BOOL))certificateHandler
 {
     say(certificate ? [NSString stringWithFormat:@"certificate %lu", (unsigned long)certificate.count] : @"certificate nil");
-    certificateHandler(!(!self.advertising && [self.mode isEqualToString:@"rejected"]));
+    certificateHandler(!(!self.advertising && [mode isEqualToString:@"rejected"]));
 }
 
 - (void)session:(MCSession *)session didReceiveData:(NSData *)data fromPeer:(MCPeerID *)peerID
@@ -138,7 +218,7 @@ static NSArray *identity_from(NSString *path)
 - (void)browser:(MCNearbyServiceBrowser *)browser foundPeer:(MCPeerID *)peerID withDiscoveryInfo:(NSDictionary *)info
 {
     say([NSString stringWithFormat:@"found %@ %@", peerID.displayName, info[@"role"]]);
-    if (self.remote == nil) {
+    if (self.remote == nil && [peerID.displayName isEqualToString:@"sess-host"]) {
         self.remote = peerID;
         [self inviteWithContext:@"accept" timeout:20];
     }
@@ -153,7 +233,10 @@ static NSArray *identity_from(NSString *path)
 {
     MCSession *session = self.session;
     MCPeerID *remote = self.remote;
-    if (![self.mode isEqualToString:@"plain"]) {
+    if ([mode isEqualToString:@"mesh"]) {
+        return;
+    }
+    if (![mode isEqualToString:@"plain"]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0), dispatch_get_main_queue(), ^{
             [session sendData:bytes_of(@"ping") toPeers:@[remote] withMode:MCSessionSendDataReliable error:NULL];
         });
@@ -192,6 +275,16 @@ static NSArray *identity_from(NSString *path)
     });
 }
 
+- (NSArray *)loopbackAddressesOnPort:(uint16_t)port
+{
+    struct sockaddr_in address = {0};
+    address.sin_len = sizeof address;
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    return @[[NSData dataWithBytes:&address length:sizeof address]];
+}
+
 - (void)inviteWithContext:(NSString *)context timeout:(NSTimeInterval)timeout
 {
     NSString *portFile = [scratchDirectory stringByAppendingPathComponent:@"port.txt"];
@@ -202,18 +295,29 @@ static NSArray *identity_from(NSString *path)
             usleep(25000);
         }
     }
-    struct sockaddr_in address = {0};
-    address.sin_len = sizeof address;
-    address.sin_family = AF_INET;
-    address.sin_port = htons((uint16_t)port.intValue);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    NSData *loopback = [NSData dataWithBytes:&address length:sizeof address];
+    NSArray *addresses = [self loopbackAddressesOnPort:(uint16_t)port.intValue];
+    if ([mode isEqualToString:@"default"] && [context isEqualToString:@"accept"]) {
+        addresses = [self loopbackAddressesOnPort:relayPort];
+    }
+    if ([mode isEqualToString:@"ipv6"]) {
+        struct sockaddr_in6 address = {0};
+        address.sin6_len = sizeof address;
+        address.sin6_family = AF_INET6;
+        address.sin6_port = htons((uint16_t)port.intValue);
+        address.sin6_addr = in6addr_loopback;
+        struct sockaddr_in closed = {0};
+        closed.sin_len = sizeof closed;
+        closed.sin_family = AF_INET;
+        closed.sin_port = htons(1);
+        closed.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addresses = @[[NSData dataWithBytes:&closed length:sizeof closed], [NSData dataWithBytes:&address length:sizeof address]];
+    }
     MCPeerID *remote = self.remote;
     MCSession *session = self.session;
     MCPeerID *me = self.me;
     NSData *body = bytes_of(context);
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        RevenantMCSendInvitation(loopback, remote, session, body, timeout, me);
+        RevenantMCSendInvitation(addresses, remote, session, body, timeout, me, NO);
     });
 }
 
@@ -228,7 +332,7 @@ static void run_advertiser(Side *side)
     NSString *port = [NSString stringWithFormat:@"%u", (unsigned)[side.advertiser revenantListeningPort]];
     [port writeToFile:[scratchDirectory stringByAppendingPathComponent:@"port.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     say(@"ready advertiser");
-    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:30]];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:40]];
     say(@"end advertiser");
 }
 
@@ -236,8 +340,11 @@ static void run_browser(Side *side)
 {
     side.browser = [[MCNearbyServiceBrowser alloc] initWithPeer:side.me serviceType:kServiceType];
     side.browser.delegate = side;
+    if ([mode isEqualToString:@"default"]) {
+        start_relay();
+    }
     [side.browser startBrowsingForPeers];
-    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:20]];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:30]];
     say(@"end browser");
 }
 
@@ -247,15 +354,26 @@ int main(int argc, const char **argv)
         setlinebuf(stdout);
         BOOL advertise = argc > 1 && strcmp(argv[1], "advertise") == 0;
         scratchDirectory = argc > 2 ? [NSString stringWithUTF8String:argv[2]] : NSTemporaryDirectory();
-        NSString *mode = argc > 3 ? [NSString stringWithUTF8String:argv[3]] : @"plain";
-        NSArray *identity = argc > 4 ? identity_from([NSString stringWithUTF8String:argv[4]]) : nil;
+        mode = argc > 3 ? [NSString stringWithUTF8String:argv[3]] : @"plain";
+        NSString *guest = argc > 4 ? [NSString stringWithUTF8String:argv[4]] : @"sess-guest";
+        NSArray *identity = argc > 5 ? identity_from([NSString stringWithUTF8String:argv[5]]) : nil;
         Side *side = [[Side alloc] init];
-        side.mode = mode;
         side.held = [NSMutableArray array];
-        side.me = [[MCPeerID alloc] initWithDisplayName:advertise ? @"sess-host" : @"sess-guest"];
-        MCEncryptionPreference preference = [mode isEqualToString:@"plain"] ? MCEncryptionNone : MCEncryptionRequired;
-        NSArray *own = advertise && ![mode isEqualToString:@"refused"] && ![mode isEqualToString:@"plain"] ? identity : nil;
-        side.session = [[MCSession alloc] initWithPeer:side.me securityIdentity:own encryptionPreference:preference];
+        side.me = [[MCPeerID alloc] initWithDisplayName:advertise ? @"sess-host" : guest];
+        MCEncryptionPreference preference = MCEncryptionRequired;
+        NSArray *own = nil;
+        if ([mode isEqualToString:@"plain"]) {
+            preference = MCEncryptionNone;
+        } else if ([mode isEqualToString:@"refused"]) {
+            preference = advertise ? MCEncryptionNone : MCEncryptionRequired;
+        } else if ([mode isEqualToString:@"secure"] || [mode isEqualToString:@"rejected"]) {
+            own = identity;
+        }
+        if ([mode isEqualToString:@"default"] || [mode isEqualToString:@"mesh"] || [mode isEqualToString:@"ipv6"]) {
+            side.session = [[MCSession alloc] initWithPeer:side.me];
+        } else {
+            side.session = [[MCSession alloc] initWithPeer:side.me securityIdentity:own encryptionPreference:preference];
+        }
         side.session.delegate = side;
         if (advertise) {
             run_advertiser(side);
