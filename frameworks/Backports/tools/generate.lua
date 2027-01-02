@@ -862,8 +862,8 @@ function main(...)
                 skipped = skipped + count
             end
         end
-        print(string.format("skeleton: %d ObjC methods, %d classes, %d protocols, %d globals (%d not copied, %d bound to the device image), %d C functions, %d trampolines, %d implemented in src (%d of them absent from the facts), %d Swift symbols, %d unavailable on iOS (not stubbed) under %s",
-            totals.objc, totals.classes, totals.protocols, totals.globals, totals.globals_uncopied, totals.device_bound, totals.c, totals.trampolines, totals.c_in_src, totals.src_only, totals.swift, skipped,
+        print(string.format("skeleton: %d classes, %d protocols, %d globals (%d not copied, %d bound to the device image), %d C functions, %d trampolines, %d implemented in src (%d of them absent from the facts), %d Swift symbols, %d unavailable on iOS (not stubbed) under %s",
+            totals.classes, totals.protocols, totals.globals, totals.globals_uncopied, totals.device_bound, totals.c, totals.trampolines, totals.c_in_src, totals.src_only, totals.swift, skipped,
             path.join(sdkfiles.build_root(), "skeleton")))
         print(string.format("constant values: %d of %d globals carry a recorded value, used where the system lacks the name (%s)", totals.globals_valued,
             totals.globals, constant_values_file()))

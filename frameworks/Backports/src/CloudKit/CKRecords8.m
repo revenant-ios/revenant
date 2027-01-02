@@ -403,6 +403,7 @@ static void RevenantCKCheckRecordValue(id value, NSString *store)
 @implementation CKAsset {
     NSURL *_fileURL;
     NSString *_uuid;
+    NSDictionary *_serverDocument;
 }
 @synthesize fileURL = _fileURL;
 
@@ -424,6 +425,21 @@ static void RevenantCKCheckRecordValue(id value, NSString *store)
         _uuid = [[NSUUID UUID] UUIDString];
     }
     return self;
+}
+
+- (instancetype)initRevenantWithServerDocument:(NSDictionary *)document
+{
+    self = [super init];
+    if (self) {
+        _serverDocument = [document copy];
+        _uuid = [[NSUUID UUID] UUIDString];
+    }
+    return self;
+}
+
+NSDictionary *RevenantCKAssetServerDocument(id value)
+{
+    return [value isKindOfClass:[CKAsset class]] ? ((CKAsset *)value)->_serverDocument : nil;
 }
 
 + (BOOL)supportsSecureCoding { return YES; }
@@ -638,7 +654,7 @@ static NSString *RevenantZoneText(CKRecordZoneID *zone)
 
 @end
 
-@interface CKRecord (RevenantKeyValueSetting) <CKRecordKeyValueSetting>
+@interface CKRecord () <CKRecordKeyValueSetting>
 @end
 
 @implementation CKRecord

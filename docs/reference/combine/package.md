@@ -11,8 +11,8 @@ beside the runtime and libcxx, and writes `import Combine`.
 | --- | --- |
 | Upstream | [OpenCombine](https://github.com/OpenCombine/OpenCombine), MIT — the reimplementation of Apple's Combine |
 | Base commit | `1c6f02c7ed8140c0ba7a783aaddb6e0685a0037b`, the upstream commit the series is built on |
-| Pinned archive | `revenant-ios/OpenCombine` at `ffe10596a700cc2c65bf8de083fc425473d5dbf8`, the head of its `patched/2026.10.19` branch, twelve commits above the base; version `2026.10.19` |
-| Our patches | the twelve commits of that branch, in order (below): the three modules made one named `Combine`, the iOS 6 adaptations, what OpenCombine lacks and Apple declares, and the helper archive named in the C module's map |
+| Pinned archive | `revenant-ios/OpenCombine` at `bb0e5c2d98ebfb8f7afe2f7ec83a72d8f4074ab9`, the head of its `patched/2026.10.19` branch, sixteen commits above the base; version `2026.10.19`; sha256 `b18c3f6c07085ca4cfc6fb97be66115bb62bf292a82be639f67b8e2ad21fe182` |
+| Our patches | the sixteen commits of that branch, in order (below): the three modules made one named `Combine`, the iOS 6 adaptations, what OpenCombine lacks and Apple declares, the helper archive named in the C module's map, and the URLSession data task publisher's error, resumption, reflection and name as Apple's behave |
 | The licence | the upstream's `LICENSE`, installed with the package under `licenses/LICENSE`: MIT License, Copyright (c) 2019 Sergej Jaskiewicz |
 | Our terms | the patches claim no new licence over Sergej Jaskiewicz's work, and the upstream's copyright and permission notice travel with the code unchanged |
 
@@ -72,6 +72,10 @@ The series is the commits of `patched/2026.10.19` in the fork, in order. Each ro
 | `bdba7dd906` | dispatch strides counted in 64-bit nanoseconds, so delays above 2.1 s work where `Int` is 32-bit, and distances in nanoseconds instead of Mach ticks |
 | `d6446317eb` | `==` of `Empty` and of `Publishers.Contains` compares all they hold, as Apple's does |
 | `ffe10596a7` | the reflection test of `map(_:)` expects the key path itself, whatever text Swift prints for it |
+| `2d51aaaec6` | an error outside `NSURLErrorDomain` completes the data task publisher with `URLError(.unknown)`: `URLError(_nsError:)` traps on any other domain, on the Mac as on the device; the subscription describes itself as `DataTaskPublisher`, as Apple's does |
+| `83c8a485cd` | each request with a positive demand resumes the task, as on macOS; a completion with neither data, response nor error is `URLError(.unknown)`, not `badServerResponse` |
+| `a8a7552ed5` | the subscription's mirror has its `task`, `downstream`, `parent` and `demand`, and completion or cancellation clears them, the demand going back to `max(0)` |
+| `bb0e5c2d98` | the subscription's playground description is `DataTaskPublisher` |
 
 ## Equality
 

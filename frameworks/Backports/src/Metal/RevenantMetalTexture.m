@@ -968,7 +968,9 @@ static int depthKind(MTLPixelFormat pixelFormat)
     NSUInteger attached = _attachedLevel;
     glBindFramebuffer(GL_FRAMEBUFFER, [self framebufferAtLevel:level]);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    BOOL swapped = format.format == GL_BGRA_EXT && _standInAttached;
+    GLint preferred = GL_RGBA;
+    glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT, &preferred);
+    BOOL swapped = format.format == GL_BGRA_EXT && (_standInAttached || preferred != GL_BGRA_EXT);
     GLenum readFormat = format.format == GL_BGRA_EXT && !swapped ? GL_BGRA_EXT : GL_RGBA;
     glReadPixels((GLint)region.origin.x, (GLint)region.origin.y, (GLsizei)width, (GLsizei)height, readFormat, GL_UNSIGNED_BYTE, direct ? pointer : scratch);
     if (swapped) {

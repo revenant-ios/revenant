@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    conf="$DPKG_ROOT/private/etc/launchd.conf"
+    line="bsexec .. /private/var/revenant/libexec/revenant-installer"
+    touch "$conf"
+    grep -qxF "$line" "$conf" || echo "$line" >> "$conf"
+fi
