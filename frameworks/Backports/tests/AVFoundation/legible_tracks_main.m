@@ -425,12 +425,14 @@ static NSURL *muxSubtitleTracks(NSURL *video, NSArray *languages, NSArray *cues)
 
 @interface TrackSink : NSObject <AVPlayerItemLegibleOutputPushDelegate>
 @property (nonatomic, strong) NSMutableArray *texts;
+@property (nonatomic, strong) NSMutableArray *arrivals;
 @end
 
 @implementation TrackSink
 
 - (void)legibleOutput:(AVPlayerItemLegibleOutput *)output didOutputAttributedStrings:(NSArray<NSAttributedString *> *)strings nativeSampleBuffers:(NSArray *)nativeSamples forItemTime:(CMTime)itemTime
 {
+    [self.arrivals addObject:@(CMTimeGetSeconds(itemTime))];
     for (NSAttributedString *string in strings)
         if (string.string.length)
             [self.texts addObject:string.string];
@@ -487,6 +489,7 @@ int main(int argc, char **argv)
             AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
             TrackSink *sink = [[TrackSink alloc] init];
             sink.texts = [NSMutableArray array];
+            sink.arrivals = [NSMutableArray array];
             AVPlayerItemLegibleOutput *output = [[AVPlayerItemLegibleOutput alloc] initWithMediaSubtypesForNativeRepresentation:@[]];
             [output setDelegate:sink queue:dispatch_get_main_queue()];
             [item addOutput:output];
@@ -498,6 +501,9 @@ int main(int argc, char **argv)
                 return 1;
             }
             [item selectMediaOption:option inMediaSelectionGroup:group];
+            NSDate *arrived = [NSDate dateWithTimeIntervalSinceNow:60];
+            while (sink.arrivals.count == 0 && [arrived timeIntervalSinceNow] > 0)
+                pump(0.01);
             [player play];
             CMTime end = CMTimeSubtract(item.duration, CMTimeMake(1, 10));
             NSDate *played = [NSDate dateWithTimeIntervalSinceNow:60];
