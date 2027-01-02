@@ -219,7 +219,7 @@ static void OperationsFetch(NSOperationQueue *queue, OperationsFixture *fixture,
                      fetched.creatorUserRecordID.recordName, negative);
     OperationsExpect(@"a fetch reports progress 1.0 for each record", progressed, @"no progress", negative);
     OperationsExpect(@"a request carries the bearer token of the container",
-                     [fixture.authorization hasPrefix:@"Bearer "] && [[fixture.authorization componentsSeparatedByString:@"."] count] == 4,
+                     [fixture.authorization hasPrefix:@"Bearer "] && [[fixture.authorization componentsSeparatedByString:@"."] count] == 3,
                      fixture.authorization, negative);
     OperationsExpect(@"a request names its container", [fixture.containerHeader isEqual:OperationsContainer],
                      fixture.containerHeader, negative);
