@@ -14,7 +14,7 @@ static BOOL revenant_near(int value, int expected)
     return abs(value - expected) <= 1;
 }
 
-static const CGColorBufferFormat revenant_rgba8 = {0, kCGImageAlphaLast, 8, 32, 4};
+static const CGColorBufferFormat revenant_rgba8 = {0, (CGBitmapInfo)kCGImageAlphaLast, 8, 32, 4};
 
 static BOOL revenant_convert_pixel(CGColorConversionInfoRef info, const uint8_t in[4], uint8_t out[4])
 {
@@ -89,7 +89,8 @@ REVENANT_CASE(colour_conversion)
     free(frame);
     free(out);
 
-    revenant_check(@"a conversion with no info converts nothing", !CGColorConversionInfoConvertData(NULL, 1, 1, converted, revenant_rgba8, red, revenant_rgba8, NULL),
+    CGColorConversionInfoRef none = NULL;
+    revenant_check(@"a conversion with no info converts nothing", !CGColorConversionInfoConvertData(none, 1, 1, converted, revenant_rgba8, red, revenant_rgba8, NULL),
                    negative, @"converted");
 
     CGColorRelease(red8);
