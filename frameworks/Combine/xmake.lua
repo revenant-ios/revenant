@@ -45,7 +45,7 @@ if is_plat("iphoneos") then
         on_load(function (target)
             local tests = sources(target, "Tests", "OpenCombineTests")
             local discover = import("discover", {rootdir = path.join(os.scriptdir(), "tools"), anonymous = true})
-            local text = discover.main(tests, path.join(os.scriptdir(), "tests", "data", "skip.txt"))
+            local text = discover.main(tests)
             local main = path.join(target:autogendir(), "main.swift")
             if not os.isfile(main) or io.readfile(main) ~= text then
                 io.writefile(main, text)
