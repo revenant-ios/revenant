@@ -570,11 +570,22 @@ in binary as well, and `SpriteKitTextureAtlas7.m` is the class. Frames are textu
   the sheet: its unrotated image is the rectangle's height by its width, and the sheet point `(sx, sy)` (from the
   rectangle's top-left) holds image point `(ix, iy) = (sy, imageHeight - 1 - sx)`. The draw path maps the quad's corners
   to those sheet points; plain frames take the ordinary path.
-- `textureNamed:` finds a frame by its name, or by the name with `.png` added, and returns the same object each time.
-  An unknown name returns the backport's placeholder texture, 128 by 128, which is what SpriteKit returns; the placeholder's
-  pixels are not SpriteKit's.
-- `textureNames` lists the frames in the list's order. `preloadWithCompletionHandler:` and
-  `preloadTextureAtlasesNamed:withCompletionHandler:` load the sheets and call back on the main queue.
+- `textureNamed:` tries the exact name first, then, on a screen of scale 2 or more, `name@2x.png` and `name@2x~iphone.png`,
+  then `name.png`. A name that ends in `.png` is looked up as it is. The 2x frame is the one used on a Retina screen, and
+  its size is the list's `spriteSourceSize`, as SpriteKit reports it, not the pixel size of the sheet rectangle. On a 1x
+  screen the 1x frame is used. Trim offset and source size follow the frame that is chosen. Measured on the Mac, at
+  scale 2, with a `foo@2x.png` frame of 32 by 32 pixels and `spriteSourceSize` 16 by 16: `foo` gives that frame with size
+  16 by 16, and `foo.png` gives the 1x frame. The 1x rule itself is not measured on a 1x device.
+- `textureNames` lists the frames in the list's order, then the aliases of each frame, as SpriteKit lists them: a frame
+  with an alias is found by both names and both are listed. A `@2x` frame is listed under its own name.
+- A frame whose sheet cannot be read gives the placeholder, as an unknown name does. A subimage without a name, or with
+  a size that cannot be read, is skipped and does not raise.
+- Atlases of the same folder are shared while any atlas or texture of them is in use, so a second `atlasNamed:` returns
+  the same atlas and the same textures. The sheets are released when nothing uses them.
+- `preloadWithCompletionHandler:` and `preloadTextureAtlasesNamed:withCompletionHandler:` decode the sheets on a background
+  queue, and the handler is called off the main thread. Measured on the Mac, SpriteKit's handler is also called off the
+  main thread; the queue itself is not identified. While a preload runs, `textureNamed:` on the main thread reads the
+  sheet store under a lock.
 - `atlasNamed:` reads `name.atlasc` from the main bundle. An uncompiled `name.atlas` folder gives an atlas with no names,
   as on the Mac.
 - `atlasWithDictionary:` takes `NSURL`, `NSString` and `UIImage` values, one texture each. Any other class raises
@@ -587,8 +598,16 @@ at its sprite position agrees with SpriteKit's drawing of the same atlas to 2 le
 The iOS run is the draw check; the host compares the metadata only, because on the Mac the sprite's draw is
 SpriteKit's own.
 
+The names that `textureNames` lists for a folder with `foo.png`, `foo@2x.png` and an alias `b.png` agree with SpriteKit's
+(`spritekit_atlas_scale`). The iOS 6.1.3 emulator case `spritekit_atlas_more` checks the scale choice, the alias, the
+placeholder for an unreadable sheet, the sharing of atlases and the off-main-thread preload, and its negative control
+fails. On the previous commit the same case fails: the loader raises on a subimage without a name.
+
 Not matched:
 
+- `.spriteatlas` folders in an asset catalog (`Assets.car`) are not read. The catalog reader looks up one rendition by
+  its name and cannot list the members of a group, so a sprite atlas in a catalog is not read by this backport.
+- The queue that SpriteKit's preload handler runs on is not identified; this backport uses a background queue.
 - `atlasWithDictionary:` does not pack the images into a sheet. SpriteKit packs them, so its `textureRect` of each
   texture is a packed rectangle of a sheet, while this backport gives each texture the whole image. The drawn pixels
   are the same.
