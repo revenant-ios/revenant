@@ -15,11 +15,11 @@ static const uint32_t kRevenantDitherSeed = 0x2545F491u;
 
 typedef struct {
     __unsafe_unretained AVAudioConverterInputBlock block;
-    BOOL reachedEnd;
+    BOOL *ended;
     BOOL dither;
     double ditherStep;
     uint32_t *ditherState;
-    AVAudioBuffer *held;
+    AVAudioBuffer *__strong *held;
 } RevenantConverterInputContext;
 
 static double RevenantConverterUniform(uint32_t *state)
@@ -37,15 +37,28 @@ static AVAudioPCMBuffer *RevenantConverterDithered(AVAudioPCMBuffer *source, uin
     AVAudioFormat *format = source.format;
     AVAudioPCMBuffer *copy = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:source.frameLength];
     copy.frameLength = source.frameLength;
-    UInt32 pointers = format.isInterleaved ? 1 : format.channelCount;
-    size_t count = format.isInterleaved ? (size_t)source.frameLength * format.channelCount : source.frameLength;
-    for (UInt32 p = 0; p < pointers; p++) {
-        const float *from = source.floatChannelData[p];
-        float *to = copy.floatChannelData[p];
-        for (size_t i = 0; i < count; i++) {
-            double first = RevenantConverterUniform(state);
-            double second = RevenantConverterUniform(state);
-            to[i] = from[i] + (float)((first - second) * step);
+    const AudioBufferList *from = source.audioBufferList;
+    AudioBufferList *to = copy.mutableAudioBufferList;
+    BOOL doubles = format.commonFormat == AVAudioPCMFormatFloat64;
+    for (UInt32 b = 0; b < to->mNumberBuffers; b++) {
+        if (doubles) {
+            size_t count = from->mBuffers[b].mDataByteSize / sizeof(double);
+            const double *input = from->mBuffers[b].mData;
+            double *output = to->mBuffers[b].mData;
+            for (size_t i = 0; i < count; i++) {
+                double first = RevenantConverterUniform(state);
+                double second = RevenantConverterUniform(state);
+                output[i] = input[i] + (first - second) * step;
+            }
+        } else {
+            size_t count = from->mBuffers[b].mDataByteSize / sizeof(float);
+            const float *input = from->mBuffers[b].mData;
+            float *output = to->mBuffers[b].mData;
+            for (size_t i = 0; i < count; i++) {
+                double first = RevenantConverterUniform(state);
+                double second = RevenantConverterUniform(state);
+                output[i] = input[i] + (float)((first - second) * step);
+            }
         }
     }
     return copy;
@@ -55,17 +68,16 @@ static OSStatus RevenantConverterInputProc(AudioConverterRef inConverter, UInt32
                                           AudioStreamPacketDescription **outDataPacketDescription, void *inUserData)
 {
     RevenantConverterInputContext *ctx = (RevenantConverterInputContext *)inUserData;
-    if (ctx->reachedEnd) {
+    if (*ctx->ended) {
         *ioNumberDataPackets = 0;
         return noErr;
     }
     AVAudioConverterInputStatus status = AVAudioConverterInputStatus_NoDataNow;
     AVAudioBuffer *buffer = ctx->block(*ioNumberDataPackets, &status);
     if (status == AVAudioConverterInputStatus_HaveData && buffer != nil) {
-        if (ctx->dither && [buffer isKindOfClass:[AVAudioPCMBuffer class]]) {
-            ctx->held = RevenantConverterDithered((AVAudioPCMBuffer *)buffer, ctx->ditherState, ctx->ditherStep);
-            buffer = ctx->held;
-        }
+        if (ctx->dither && [buffer isKindOfClass:[AVAudioPCMBuffer class]])
+            buffer = RevenantConverterDithered((AVAudioPCMBuffer *)buffer, ctx->ditherState, ctx->ditherStep);
+        *ctx->held = buffer;
         AudioBufferList *source = buffer.mutableAudioBufferList;
         memcpy(ioData, source, sizeof(AudioBufferList) + (source->mNumberBuffers - 1) * sizeof(AudioBuffer));
         if ([buffer isKindOfClass:[AVAudioCompressedBuffer class]]) {
@@ -82,7 +94,7 @@ static OSStatus RevenantConverterInputProc(AudioConverterRef inConverter, UInt32
     }
     *ioNumberDataPackets = 0;
     if (status == AVAudioConverterInputStatus_EndOfStream) {
-        ctx->reachedEnd = YES;
+        *ctx->ended = YES;
         return noErr;
     }
     return kRevenantConverterNoDataNow;
@@ -151,6 +163,8 @@ static BOOL RevenantStrategyMode(NSString *name, UInt32 *mode)
     AVAudioFormat *_revenant_outputFormat;
     NSArray<NSNumber *> *_revenant_channelMap;
     NSData *_revenant_magicCookie;
+    AVAudioBuffer *_revenant_held;
+    BOOL _revenant_ended;
     BOOL _revenant_downmix;
     BOOL _revenant_dither;
     uint32_t _revenant_ditherState;
@@ -187,6 +201,8 @@ static BOOL RevenantStrategyMode(NSString *name, UInt32 *mode)
 - (void)reset
 {
     AudioConverterReset(_revenant_converter);
+    _revenant_held = nil;
+    _revenant_ended = NO;
 }
 
 - (AVAudioFormat *)inputFormat
@@ -316,6 +332,7 @@ static BOOL RevenantStrategyMode(NSString *name, UInt32 *mode)
     AVAudioPCMBuffer *source = (AVAudioPCMBuffer *)inputBuffer;
     if ([self revenant_ditherApplies])
         source = RevenantConverterDithered(source, &_revenant_ditherState, [self revenant_ditherStep]);
+    _revenant_held = source;
     [outputBuffer setFrameLength:[source frameLength]];
     OSStatus status = AudioConverterConvertComplexBuffer(_revenant_converter, [source frameLength],
                                                           [source audioBufferList], [outputBuffer mutableAudioBufferList]);
@@ -329,8 +346,8 @@ static BOOL RevenantStrategyMode(NSString *name, UInt32 *mode)
 
 - (AVAudioConverterOutputStatus)convertToBuffer:(AVAudioBuffer *)outputBuffer error:(NSError **)outError withInputFromBlock:(NS_NOESCAPE AVAudioConverterInputBlock)inputBlock
 {
-    RevenantConverterInputContext ctx = {.block = inputBlock, .reachedEnd = NO, .dither = [self revenant_ditherApplies],
-                                         .ditherStep = [self revenant_ditherStep], .ditherState = &_revenant_ditherState, .held = nil};
+    RevenantConverterInputContext ctx = {.block = inputBlock, .ended = &_revenant_ended, .dither = [self revenant_ditherApplies],
+                                         .ditherStep = [self revenant_ditherStep], .ditherState = &_revenant_ditherState, .held = &_revenant_held};
     OSStatus status;
     UInt32 packetCount;
     if ([outputBuffer isKindOfClass:[AVAudioCompressedBuffer class]]) {
@@ -356,7 +373,7 @@ static BOOL RevenantStrategyMode(NSString *name, UInt32 *mode)
             *outError = [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil];
         return AVAudioConverterOutputStatus_Error;
     }
-    if (ctx.reachedEnd && packetCount == 0)
+    if (_revenant_ended && packetCount == 0)
         return AVAudioConverterOutputStatus_EndOfStream;
     if (status == kRevenantConverterNoDataNow)
         return AVAudioConverterOutputStatus_InputRanDry;
