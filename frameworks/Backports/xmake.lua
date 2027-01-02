@@ -478,6 +478,8 @@ else
         coretelephony = "coretelephony_test.lua",
         cloudkit_record = "cloudkit_record_oracle_test.lua",
         cloudkit_request_bodies = "cloudkit_request_bodies_test.lua",
+        cloudkit_credentials = "cloudkit_credentials_test.lua",
+        cloudkit_transport = "cloudkit_transport_test.lua",
         cryptotokenkit_tlv_atr = "cryptotokenkit_tlv_atr_test.lua",
         data_classes = "data_classes_test.lua",
         facts_folder = "facts_folder_test.lua",
@@ -616,7 +618,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         on_load(function (target)
             target:add("defines", 'REVENANT_BACKPORTS_LIB="' .. import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. '"')
         end)
-        add_files(path.join(RUNTIME, "app", "*.m"), path.join(RUNTIME, "cases", "*.m"))
+        add_files(path.join(RUNTIME, "app", "*.m"), path.join(RUNTIME, "cases", "*.m"), path.join(RUNTIME, "measure", "*.m"))
         add_includedirs(path.join(RUNTIME, "app"))
         add_deps("RevenantInterposeProbe")
         add_mflags("-fobjc-arc")
@@ -774,6 +776,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("cloudkit_record")
         add_tests("cloudkit_no_account")
         add_tests("cloudkit_token_archive")
+        add_tests("cloudkit_operations")
         add_tests("secure_collections")
         add_tests("coredata_model_cache")
         add_tests("contacts_ui")
@@ -781,6 +784,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("photos_live_photo_view")
         add_tests("healthkit_activity_ring")
         add_tests("coreaudiokit_screens")
+        add_tests("user_defaults_saving")
         add_tests("passkit_wallet")
         add_tests("user_notifications_delivered")
         add_tests("passkit_chain_hierarchy")
@@ -995,6 +999,8 @@ if not is_plat("iphoneos") then
         host_tests("Vision", {barcode = {"VNBarcodeDecoderCore.cpp", "VNBarcodeDecoder.mm", "VNGrayscale.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "CoreVideo"}, {extension = "mm", packages = {"zxing-cpp"}, cxxflags = {"-std=c++20", "-Wno-deprecated-declarations"}})
         host_tests("Vision", {text = {"VNTextRecognizerCore.cpp", "VNTextRecognizer.mm", "VNGrayscale.m"}}, nil, {"Foundation", "Vision", "CoreImage", "CoreGraphics", "CoreVideo", "ImageIO"}, {extension = "mm", packages = {"tesseract", "leptonica", "tessdata"}, cxxflags = {"-std=c++20", "-Wno-deprecated-declarations"}, arguments = function (target, tests) return {path.join(tests, "data", "text"), path.join(target:pkg("tessdata"):installdir(), "share", "tessdata")} end})
     end
+    host_tests("MapKit", {route_geometry = {"RevenantRouteGeometry.c"}}, nil, {"Foundation", "MapKit"})
+    host_tests("MapKit", {directions_request = {"MKDirections7.m", "RevenantRouteGeometry.c"}}, nil, {"Foundation", "MapKit", "CoreLocation"}, {file_defines = {["MKDirections7.m"] = {"MKRouteStep=RevenantUnderTestMKRouteStep", "MKRoute=RevenantUnderTestMKRoute", "MKETAResponse=RevenantUnderTestMKETAResponse", "MKDirectionsResponse=RevenantUnderTestMKDirectionsResponse", "MKDirections=RevenantUnderTestMKDirections"}}})
     host_tests("Vision", {rectangle = {"VNRectangleDetector.c", "VNRectangleImage.m", "VNConstants.m"}}, nil, {"Foundation", "Vision", "CoreImage", "CoreGraphics", "CoreVideo"}, {extension = "mm"})
     host_tests("Network", {privacy = {"nw_connection.m", "nw12-core.m", "nw12-parameters.m", "nw14-privacy.m", "RevenantNWObjects.m", "RevenantNWSupport.c", "nw-default-context.c",
                                       "../TLS/RevenantTLSEngine.m", "../TLS/SecProtocolOptions13_0.m", "../TLS/SecProtocolMetadata13_0.m", "../TLS/SecObjectWrappers12_0.m", "../TLS/SecObjectWrappersIdentity12_0.m"}},

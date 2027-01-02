@@ -1,4 +1,7 @@
-#import "../app/revenant_check.h"
+#import <Foundation/Foundation.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #import <CoreText/CoreText.h>
 #import <mach/mach.h>
 #import <mach/mach_time.h>
@@ -268,19 +271,15 @@ static NSString *output_path(const char *variant)
     return [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"fontprobe-%s.txt", variant]];
 }
 
-REVENANT_CASE(coretext_fallback_probe)
+void revenant_measure_coretext_fallback_probe(void)
 {
     const char *variant = getenv("FONTPROBE_VARIANT");
     if (variant) {
-        if (negative)
-            return;
         freopen([output_path(variant) UTF8String], "w", stdout);
         child(variant);
         fflush(stdout);
         return;
     }
-    if (negative)
-        return;
     char executable[1024];
     uint32_t size = sizeof executable;
     _NSGetExecutablePath(executable, &size);
@@ -295,7 +294,7 @@ REVENANT_CASE(coretext_fallback_probe)
         for (int i = 0; i < count; i++)
             env[i] = environ[i];
         env[count] = flag;
-        char *argv[] = {executable, (char *)"--cases", (char *)"coretext_fallback_probe", NULL};
+        char *argv[] = {executable, (char *)"--measure", (char *)"coretext_fallback_probe", NULL};
         pid_t pid = 0;
         int status = 0;
         int result = posix_spawn(&pid, executable, NULL, NULL, argv, env);
