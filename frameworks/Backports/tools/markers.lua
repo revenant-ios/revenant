@@ -389,11 +389,21 @@ function marked(text)
     return names
 end
 
+function extended(text)
+    local names = {}
+    for name in string.gmatch(text, "BACKPORT_EXTENDS%(%s*([%a_][%w_]*)%s*%)") do
+        names[name] = true
+    end
+    return names
+end
+
 function marker_arguments(text)
     local bad = {}
-    for argument in string.gmatch(text, "BACKPORT_IMPL%(([^%)]*)%)") do
-        if not string.find(argument, "^%s*[%a_][%w_]*%s*$") then
-            table.insert(bad, argument)
+    for _, macro in ipairs({"BACKPORT_IMPL", "BACKPORT_EXTENDS"}) do
+        for argument in string.gmatch(text, macro .. "%(([^%)]*)%)") do
+            if not string.find(argument, "^%s*[%a_][%w_]*%s*$") then
+                table.insert(bad, argument)
+            end
         end
     end
     return bad

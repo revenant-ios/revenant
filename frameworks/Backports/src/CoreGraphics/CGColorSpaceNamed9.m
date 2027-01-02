@@ -1,7 +1,5 @@
 #include "../revenant_impl.h"
 #import <CoreGraphics/CoreGraphics.h>
-#include <dispatch/dispatch.h>
-#include <dlfcn.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,16 +53,11 @@ static CGColorSpaceRef revenant_icc_space(const uint8_t *bytes, size_t length, i
 
 static CGColorSpaceRef revenant_system_named(CFStringRef name)
 {
-    static revenant_create_named function;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        void *handle = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY | RTLD_NOLOAD);
-        function = handle ? (revenant_create_named)dlsym(handle, "CGColorSpaceCreateWithName") : NULL;
-    });
+    revenant_create_named function = (revenant_create_named)BACKPORT_SYSTEM(CGColorSpaceCreateWithName);
     return function ? function(name) : NULL;
 }
 
-CGColorSpaceRef BACKPORT_IMPL(CGColorSpaceCreateWithName)(CFStringRef name)
+CGColorSpaceRef BACKPORT_EXTENDS(CGColorSpaceCreateWithName)(CFStringRef name)
 {
     CGColorSpaceRef system = revenant_system_named(name);
     int space = revenant_named_space(name);
@@ -84,10 +77,15 @@ CGColorSpaceRef BACKPORT_IMPL(CGColorSpaceCreateWithName)(CFStringRef name)
     return result;
 }
 
-CGColorSpaceRef BACKPORT_IMPL(CGColorSpaceCreateWithICCData)(CFTypeRef data)
+CGColorSpaceRef BACKPORT_EXTENDS(CGColorSpaceCreateWithICCData)(CFTypeRef data)
 {
     if (!data)
         return NULL;
+    typedef CGColorSpaceRef (*revenant_create_icc)(CFTypeRef data);
+    revenant_create_icc function = (revenant_create_icc)BACKPORT_SYSTEM(CGColorSpaceCreateWithICCData);
+    CGColorSpaceRef made = function ? function(data) : NULL;
+    if (made)
+        return made;
     CFDataRef bytes = NULL;
     BOOL owned = NO;
     if (CFGetTypeID(data) == CFDataGetTypeID()) {

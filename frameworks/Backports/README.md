@@ -86,10 +86,23 @@ umbrella header; there is no `<N>.c`.
     and no built library defines one of them.
 - C functions: a typed forwarder with the signature's parameter types, `RET revenant_c_N(params) __asm__("_X")`, weak when
   the stub is inert and strong when `frameworks/Backports/src/` implements `X`, so a consumer that links the SDK's framework and the backport
-  binds the backport's `X` in link order. Its first call resolves `X` with `revenant_backports_c_target`, in the image
-  that exports it: the install name of the `.tbd` that lists `X`, or the framework binary of its header when no `.tbd`
-  lists it. When the system has `X`, the forwarder tail-calls it with the same arguments. When the system does not, the
-  forwarder aborts naming the member, as a stub does. A variadic function, or a signature the generator cannot split
+  binds the backport's `X` in link order. What the forwarder does depends on how `src/` implements `X`:
+  - `BACKPORT_IMPL(X)`, the fallback: the forwarder resolves `X` with `revenant_backports_c_target`, in the image that
+    exports it (the install name of the `.tbd` that lists `X`, or the framework binary of its header when no `.tbd`
+    lists it). When the system has `X`, the forwarder tail-calls it with the same arguments, so the body is never run.
+    When the system does not, the forwarder calls the body `__revenant_fb_X`.
+  - `BACKPORT_EXTENDS(X)`, the extension: the forwarder always calls the body `__revenant_ext_X` with the same arguments.
+    The body reaches the system's `X` through `BACKPORT_SYSTEM(X)`, which is `revenant_backports_system_target("X")`: a
+    hidden helper in `registrar.m` that looks the name up in a table of the extended functions, with their device
+    images, and resolves it with `revenant_backports_c_target`. It opens the image that exports `X` and looks `X` up in
+    that image only, so it cannot find our own export and call itself. The body must check for NULL, because the helper
+    answers NULL when the image is not present. An extended function costs one direct call more than a system call: the
+    forwarder calls the body, and the body calls the system's function through the resolved pointer.
+  - Both macros for one name, or `BACKPORT_EXTENDS(X)` for a function that iOS 6.1.3 does not export, fail the build,
+    and the message names the function. `tools/device-exports.txt` records which symbols iOS 6.1.3 exports, and
+    `tools/device_exports.lua` writes it from the device's dyld cache. A `BACKPORT_IMPL(X)` body for a function the
+    device exports can never run; the build fails for it unless `tools/dead-bodies.txt` lists it with its reason.
+  When the system does not have `X`, the forwarder aborts naming the member, as a stub does. A variadic function, or a signature the generator cannot split
   into a return type and parameter types, gets no stub and no forwarder; the generator's log does not name it (the
   count `unavailable on iOS (not stubbed)` counts other members). The variadic functions are the `C function` rows of
   the facts whose signature has `...`. The SDK 26.2 has 13 (listed under [Variadic C functions](#variadic-c-functions)),
@@ -97,9 +110,10 @@ umbrella header; there is no `<N>.c`.
   strong definition, and a stub is weak.
 - Swift function stubs are weak definitions bound to the mangled symbol, so the strong definition in `frameworks/Backports/src/` wins at link
   time within a library. They have no forwarder (see Limits).
-- A C function or global that `frameworks/Backports/src/` implements is compiled from `frameworks/Backports/src/`: its strong definition wins at link time, so the
-  system's member is not used there (see Limits). A global the release exports is the exception: it is not compiled as
-  storage, and in-library references bind to the system's `X`.
+- A C function that `frameworks/Backports/src/` implements with `BACKPORT_IMPL` is used only where the system lacks it;
+  where the system has it, the system's function runs and the body does not (see the C functions rule above). A C function
+  implemented with `BACKPORT_EXTENDS` always runs its body. A global the release exports is not compiled as storage, and
+  in-library references bind to the system's `X`; a `BACKPORT_IMPL` definition of such a global is dead on that release.
 
 ## Implemented count
 
@@ -214,8 +228,9 @@ into their class, and from the objects with `nm`, which lists each method implem
   `frameworks/Backports/src/Foundation/NSURLSessionStreamTask9.m`). `frameworks/Backports/tests/QuartzCore/protocols_test.m` checks the
   metadata on the host.
 - Subframeworks and enum constants are excluded. ObjC type encodings are empty.
-- Shadowing: a C function or global that `frameworks/Backports/src/` implements is linked from `frameworks/Backports/src/`, so on iOS 7 and later the system's
-  member is not used there; moving `frameworks/Backports/src/`'s definition under another name needs an object-level rename, which is not
+- Shadowing: a C function or global that `frameworks/Backports/src/` implements is linked from `frameworks/Backports/src/`. For a
+  `BACKPORT_IMPL` function the system's member runs wherever the system has it, and `frameworks/Backports/src/`'s body only where it
+  lacks it; a `BACKPORT_EXTENDS` function always runs its body, which calls the system's member. Moving `frameworks/Backports/src/`'s definition under another name needs an object-level rename, which is not
   built. The generator does not stub such a member: `implemented_names` reads the function and constant definitions in
   `frameworks/Backports/src/` by text and skips the stub for each one it finds. The text scan misses definitions that a macro generates, that
   begin with `__attribute__`, or that declare a global without `const`; for those the stub stays, and the library links

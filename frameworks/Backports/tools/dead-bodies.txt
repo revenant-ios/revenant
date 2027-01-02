@@ -1,0 +1,14 @@
+# BACKPORT_IMPL functions that iOS 6.1.3 exports, so their bodies can never run. Each is a row of the name, then the reason it remains and what should happen to it.
+# Checked by skeleton.lua against tools/device-exports.txt: a new dead body fails the build, and a row whose body is no longer dead fails it too.
+CFRunLoopObserverCreateWithHandler	src/Foundation/CFRunLoopObserverHandler.m; iOS 6.1.3 exports it, so the body is dead. Recommended: delete, the system's handler is the behaviour apps get.
+CGColorSpaceCopyPropertyList	src/CoreGraphics/CGColorSpaceCopyPropertyList10.m; iOS 6.1.3 exports it. Not yet decided: make it BACKPORT_EXTENDS if the system answers NULL for our generated spaces, otherwise delete; test on the device.
+vDSP_biquad	src/Accelerate/vDSPBiquad*.m; iOS 6.1.3 exports it. Recommended: delete the body, the system's Accelerate function is the behaviour.
+vDSP_biquadD	src/Accelerate/vDSPBiquad*.m; iOS 6.1.3 exports it. Recommended: delete.
+vDSP_biquad_CreateSetup	src/Accelerate/vDSPBiquad*.m; iOS 6.1.3 exports it. Recommended: delete.
+vDSP_biquad_CreateSetupD	src/Accelerate/vDSPBiquad*.m; iOS 6.1.3 exports it. Recommended: delete.
+vDSP_biquad_DestroySetup	src/Accelerate/vDSPBiquad*.m; iOS 6.1.3 exports it. Recommended: delete.
+vDSP_biquad_DestroySetupD	src/Accelerate/vDSPBiquad*.m; iOS 6.1.3 exports it. Recommended: delete.
+vDSP_distancesq	src/Accelerate/vDSPDistance5.m; iOS 6.1.3 exports it. Recommended: delete.
+vDSP_sve_svesq	src/Accelerate/vDSPSve7.m; iOS 6.1.3 exports it. Recommended: delete.
+vDSP_sve_svesqD	src/Accelerate/vDSPSve7.m; iOS 6.1.3 exports it. Recommended: delete.
+vDSP_vsmsma	src/Accelerate/vDSPVectorOps6.m; iOS 6.1.3 exports it. Recommended: delete.

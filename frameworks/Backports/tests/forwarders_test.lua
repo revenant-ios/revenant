@@ -12,6 +12,16 @@ int FXExported = 3;
 int FXAdd(int a, int b) { return a * 100 + b; }
 void FXSetValue(int value) { FXValue = value; }
 int FXGetValue(void) { return FXValue; }
+int FXStored = 0;
+int FXExtendedSum(int a, int b, int c, int d, int e, int f) { return a + b + c + d + e + f; }
+void FXExtendedStore(int value) { FXStored = value; }
+int FXExtendedRead(void) { return FXStored; }
+struct FXPair { int first; int second; };
+struct FXPair FXExtendedPair(int a, int b, int c, int d, int e)
+{
+    struct FXPair pair = {a + e, b + d};
+    return pair;
+}
 ]]
 
 local LAZY = [[
@@ -35,8 +45,29 @@ int FXVariadic(const char *format, ...)
 
 local FALLBACK = [[
 #include "revenant_impl.h"
+struct FXPair { int first; int second; };
 int BACKPORT_IMPL(FXHidden)(int a) { return a + 500; }
 int BACKPORT_IMPL(FXGapValue) = 9;
+int BACKPORT_EXTENDS(FXExtendedSum)(int a, int b, int c, int d, int e, int f)
+{
+    int (*system)(int, int, int, int, int, int) = (int (*)(int, int, int, int, int, int))BACKPORT_SYSTEM(FXExtendedSum);
+    return system ? system(a, b, c, d, e, f) + 1000 : 7;
+}
+void BACKPORT_EXTENDS(FXExtendedStore)(int value)
+{
+    void (*system)(int) = (void (*)(int))BACKPORT_SYSTEM(FXExtendedStore);
+    if (system)
+        system(value * 2);
+}
+struct FXPair BACKPORT_EXTENDS(FXExtendedPair)(int a, int b, int c, int d, int e)
+{
+    struct FXPair (*system)(int, int, int, int, int) = (struct FXPair (*)(int, int, int, int, int))BACKPORT_SYSTEM(FXExtendedPair);
+    struct FXPair pair = {0, 0};
+    if (system)
+        pair = system(a, b, c, d, e);
+    pair.first += 100;
+    return pair;
+}
 ]]
 
 local DRIVER = [[
@@ -49,6 +80,11 @@ int FXGetValue(void);
 int FXMissing(int);
 int FXVariadic(const char *, ...);
 int FXHidden(int);
+struct FXPair { int first; int second; };
+int FXExtendedSum(int, int, int, int, int, int);
+void FXExtendedStore(int);
+int FXExtendedRead(void);
+struct FXPair FXExtendedPair(int, int, int, int, int);
 extern int FXValue;
 extern int FXGapValue;
 extern int *const FXQualified;
@@ -59,6 +95,14 @@ static void *hammer(void *slot)
     long *total = slot;
     for (int index = 0; index < 2000; index++)
         *total += FXHidden(1);
+    return NULL;
+}
+
+static void *hammer_extended(void *slot)
+{
+    long *total = slot;
+    for (int index = 0; index < 2000; index++)
+        *total += FXExtendedSum(1, 1, 1, 1, 1, 1);
     return NULL;
 }
 
@@ -74,6 +118,25 @@ int main(int argc, char **argv)
         printf("main\n");
         fflush(stdout);
         printf("%d %d\n", FXHidden(1), FXGapValue);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "extended") == 0) {
+        struct FXPair pair = FXExtendedPair(1, 2, 3, 4, 5);
+        FXExtendedStore(7);
+        printf("%d %d %d %d\n", FXExtendedSum(1, 2, 3, 4, 5, 6), FXExtendedRead(), pair.first, pair.second);
+        return 0;
+    }
+    if (argc > 1 && strcmp(argv[1], "extended_threads") == 0) {
+        pthread_t threads[8];
+        long totals[8] = {0};
+        for (int index = 0; index < 8; index++)
+            pthread_create(&threads[index], NULL, hammer_extended, &totals[index]);
+        long total = 0;
+        for (int index = 0; index < 8; index++) {
+            pthread_join(threads[index], NULL);
+            total += totals[index];
+        }
+        printf("%ld\n", total);
         return 0;
     }
     if (argc > 1 && strcmp(argv[1], "threads") == 0) {
@@ -107,6 +170,10 @@ local function rows()
         member("C function", "FXSetValue", "void (int)"),
         member("C function", "FXGetValue", "int (void)"),
         member("C function", "FXVariadic", "int (const char *, ...)"),
+        member("C function", "FXExtendedSum", "int (int, int, int, int, int, int)"),
+        member("C function", "FXExtendedStore", "void (int)"),
+        member("C function", "FXExtendedRead", "int (void)"),
+        member("C function", "FXExtendedPair", "struct FXPair (int, int, int, int, int)"),
         member("global variable", "FXValue", "int"),
         member("global variable", "FXTable", "const unsigned char[]"),
         member("global variable", "FXQualified", "FXConstKey"),
@@ -114,13 +181,27 @@ local function rows()
     }
 end
 
-local function generated(folder, system, lazy)
+local function generated(folder, system, lazy, options)
     local images = {FXAdd = system, FXMissing = system, FXSetValue = system, FXGetValue = system, FXValue = system,
-        FXTable = system, FXGapValue = system, FXQualified = system, FXExported = system, FXVariadic = lazy, FXHidden = lazy}
-    local framework = {name = "FXSkel", import = "typedef int *const FXConstKey;\n#define FX_EXTERN extern", rows = rows(), unavailable = {}}
+        FXTable = system, FXGapValue = system, FXQualified = system, FXExported = system, FXVariadic = lazy, FXHidden = lazy,
+        FXExtendedSum = system, FXExtendedStore = system, FXExtendedRead = system, FXExtendedPair = system}
+    local framework = {name = "FXSkel", import = "typedef int *const FXConstKey;\n#define FX_EXTERN extern\nstruct FXPair { int first; int second; };", rows = rows(), unavailable = {}}
     local markers = {FXHidden = "FXSkel", FXGapValue = "FXSkel"}
     local definitions = {FXHidden = {kind = "function"}, FXGapValue = {kind = "global", type = "int", array = false}}
-    return skeleton.write(folder, {framework}, {}, images, markers, definitions)
+    return skeleton.write(folder, {framework}, {}, images, markers, definitions, nil, nil, nil, nil, nil, options)
+end
+
+local function exported(system)
+    return {FXAdd = {install = system, kind = "function"}, FXSetValue = {install = system, kind = "function"},
+        FXGetValue = {install = system, kind = "function"}, FXValue = {install = system, kind = "global"},
+        FXTable = {install = system, kind = "global"}, FXQualified = {install = system, kind = "global"},
+        FXExported = {install = system, kind = "global"}, FXExtendedSum = {install = system, kind = "function"},
+        FXExtendedStore = {install = system, kind = "function"}, FXExtendedRead = {install = system, kind = "function"},
+        FXExtendedPair = {install = system, kind = "function"}}
+end
+
+local function extending(system)
+    return {options = {exports = exported(system), extensions = {FXExtendedSum = "FXSkel", FXExtendedStore = "FXSkel", FXExtendedPair = "FXSkel"}, accepted = {}}}
 end
 
 local function built(out, folder, library, fallback)
@@ -169,8 +250,8 @@ function main()
     local lazy = image(work, "fxlazy", LAZY)
 
     local present = path.join(work, "present")
-    local totals = generated(present, system, lazy)
-    assert(totals.c == 4, "expected 4 forwarders, got " .. totals.c)
+    local totals = generated(present, system, lazy, extending(system).options)
+    assert(totals.c == 8, "expected 8 forwarders (4 plain and 4 extended), got " .. totals.c)
     assert(totals.trampolines == 2, "expected the variadic FXVariadic and the src-only FXHidden as trampolines, got " .. totals.trampolines)
     assert(totals.src_only == 2, "expected 2 names implemented in src and absent from the facts, got " .. totals.src_only)
     assert(totals.globals == 5 and totals.globals_uncopied == 1, "expected 5 globals and 1 uncopied array, got " .. totals.globals .. " and " .. totals.globals_uncopied)
@@ -207,6 +288,46 @@ function main()
     local threads_run = run(present_program, "threads")
     assert(string.find(threads_run, "32000", 1, true), "concurrent first calls did not all reach the system: " .. threads_run)
 
+    local extended_text = io.readfile(path.join(present, "FXSkel.m"))
+    assert(string.find(extended_text, "__revenant_ext_FXExtendedSum(", 1, true), "the forwarder of an extended function does not call its body")
+    assert(not string.find(extended_text, 'revenant_backports_c_target(&revenant_slot_%d+, "[^"]*", "FXExtendedSum")'), "the forwarder of an extended function still looks up the system first")
+    local registrar = io.readfile(path.join(present, "registrar.m"))
+    assert(string.find(registrar, '{"FXExtendedSum", "' .. system .. '", NULL}', 1, true), "the registrar does not list FXExtendedSum with its system image")
+    local extended_run = run(present_program, "extended")
+    assert(string.find(extended_run, "1021 14 106 6", 1, true), "an extended function did not call the system and then its body, with void, struct and six arguments: " .. extended_run)
+    local extended_threads = run(present_program, "extended_threads")
+    assert(string.find(extended_threads, "16096000", 1, true), "concurrent first calls of an extended function did not all reach the system: " .. extended_threads)
+
+    local rejected = {}
+    local function rejects(name, options, expected)
+        try {
+            function ()
+                generated(path.join(work, name), system, lazy, options)
+                table.insert(rejected, name .. " was accepted")
+            end,
+            catch {
+                function (errors)
+                    if not string.find(tostring(errors), expected, 1, true) then
+                        table.insert(rejected, name .. " failed with: " .. tostring(errors))
+                    end
+                end
+            }
+        }
+    end
+    local no_export = extending(system).options
+    no_export.exports.FXExtendedSum = nil
+    rejects("not-exported", no_export, "BACKPORT_EXTENDS(FXExtendedSum) in src/FXSkel: iOS 6.1.3 does not export FXExtendedSum")
+    local both = extending(system).options
+    both.extensions.FXHidden = "FXSkel"
+    rejects("both", both, "FXHidden is declared with both BACKPORT_IMPL and BACKPORT_EXTENDS")
+    local dead = extending(system).options
+    dead.exports.FXHidden = {install = system, kind = "function"}
+    rejects("dead", dead, "can never run, because iOS 6.1.3 exports the function it implements: FXHidden (src/FXSkel)")
+    local stale = extending(system).options
+    stale.accepted.FXAdd = "accepted for a test"
+    rejects("stale", stale, "tools/dead-bodies.txt lists FXAdd, which is no longer a dead body")
+    assert(#rejected == 0, table.concat(rejected, "; "))
+
     local arm = object(present, "armv7", "iphoneos", {"-miphoneos-version-min=6.0", "-isysroot", sdkfiles.sdk_folder()})
     local arm_symbols = os.iorunv("nm", {arm})
     assert(string.find(arm_symbols, " _FXVariadic", 1, true) and string.find(arm_symbols, " _FXHidden", 1, true), "the armv7 object does not export the trampolines")
@@ -220,7 +341,7 @@ function main()
     assert(string.find(os.iorunv("nm", {x86}), " _FXVariadic", 1, true), "the x86_64 object does not export the trampoline")
 
     local absent = path.join(work, "absent")
-    generated(absent, path.join(work, "no-such-system.dylib"), path.join(work, "no-such-lazy.dylib"))
+    generated(absent, path.join(work, "no-such-system.dylib"), path.join(work, "no-such-lazy.dylib"), extending(path.join(work, "no-such-system.dylib")).options)
     local absent_library = path.join(work, "libfxours_absent.dylib")
     built(absent, absent, absent_library, fallback)
     local absent_program = driver(work, absent_library, "driver_absent")
@@ -237,6 +358,14 @@ function main()
     local absent_threads = run(absent_program, "threads")
     assert(string.find(absent_threads, "8016000", 1, true), "concurrent first calls did not all reach the fallback: " .. absent_threads)
 
+    local absent_extended = path.join(work, "absent-extended")
+    generated(absent_extended, path.join(work, "no-such-system.dylib"), path.join(work, "no-such-lazy.dylib"), extending(path.join(work, "no-such-system.dylib")).options)
+    local absent_extended_library = path.join(work, "libfxours_absent_extended.dylib")
+    built(absent_extended, absent_extended, absent_extended_library, fallback)
+    local absent_extended_program = driver(work, absent_extended_library, "driver_absent_extended")
+    local absent_extended_threads = run(absent_extended_program, "extended_threads")
+    assert(string.find(absent_extended_threads, "112000", 1, true), "an extended function without its system answered something other than its body's fallback: " .. absent_extended_threads)
+
     os.tryrm(work)
-    print("forwarders tests passed: 4 forwarders, 2 trampolines, 2 src-only names, lazy resolution, fallbacks, loud failure, concurrent first call, armv7 and x86_64 objects")
+    print("forwarders tests passed: 8 forwarders (4 plain, 4 extended: void, struct, six arguments), 2 trampolines, 2 src-only names, lazy resolution, fallbacks, loud failure, concurrent first calls, build-time rejections, armv7 and x86_64 objects")
 end
