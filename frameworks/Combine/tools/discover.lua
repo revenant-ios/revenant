@@ -67,18 +67,7 @@ local function condition_of(s)
     end
 end
 
-function main(folder, skipfile)
-    local skipped = {}
-    if skipfile then
-        for line in io.readfile(skipfile):gmatch("[^\n]+") do
-            local text = line:trim()
-            if text ~= "" and not text:startswith("#") then
-                local name, reason = text:match("^(%S+)%s+(.+)$")
-                assert(name and reason, "%s: skip entry %q needs a reason", skipfile, text)
-                skipped[name] = true
-            end
-        end
-    end
+function main(folder)
     local files = os.files(path.join(folder, "**Tests.swift"))
     table.sort(files)
     local out = {"import XCTest", "import Foundation", ""}
@@ -86,14 +75,7 @@ function main(folder, skipfile)
     for _, file in ipairs(files) do
         local class = path.basename(file)
         local text = io.readfile(file)
-        local tests = {}
-        if not skipped[class] then
-            for _, name in ipairs(tests_of(text)) do
-                if not skipped[class .. "." .. name] then
-                    table.insert(tests, name)
-                end
-            end
-        end
+        local tests = tests_of(text)
         if #tests > 0 then
             local condition = condition_of(text)
             if condition then
