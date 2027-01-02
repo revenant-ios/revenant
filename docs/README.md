@@ -179,6 +179,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [AuthenticationServices: answers](reference/backports/AuthenticationServices/Answers.md) | what each passkey, security key, account creation and web browser API answers on iOS 6, and why |
 | [CloudKit: CKError](reference/backports/CloudKit/CKError.md) | `CKError` |
 | [CloudKit: CKRecord](reference/backports/CloudKit/CKRecord.md) | the records of CloudKit in Swift and their behaviour compared with macOS: identifiers, references, assets, zones, values, encrypted values, archives, and the answers without an account |
+| [CloudKit: Web Services requests](reference/backports/CloudKit/WebServices.md) | the requests and answers of the CloudKit Web Services, compared with Apple's reference, and what is not proved |
 | [ContactsUI: the picker and the card](reference/backports/ContactsUI/README.md) | the contact picker and the contact card over iOS 6's own screens, and the differences from iOS 9 |
 | [ContactsUI: the Swift module](reference/backports/ContactsUI/SwiftModule.md) | `ContactAccessButton` and the access picker under the permission model of iOS 6 |
 | [Core Data on iOS 6](reference/backports/CoreData/README.md) | the model kept inside a store, so that a store written with an older model opens |

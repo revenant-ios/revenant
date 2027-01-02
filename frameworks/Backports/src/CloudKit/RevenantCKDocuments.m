@@ -5,52 +5,66 @@
 
 #import <objc/runtime.h>
 
-NSDictionary *RevenantCKSubscriptionDocument(CKSubscription *subscription)
+static BOOL RevenantCKRefuseDocument(NSError **error, NSString *message)
+{
+    if (error) {
+        *error = RevenantCKError(CKErrorInvalidArguments, message, nil);
+    }
+    return NO;
+}
+
+NSDictionary *RevenantCKSubscriptionDocument(CKSubscription *subscription, NSError **error)
 {
     NSMutableDictionary *document = [NSMutableDictionary dictionary];
     document[@"subscriptionID"] = subscription.subscriptionID;
-    NSString *type = nil;
     if ([subscription isKindOfClass:[CKQuerySubscription class]]) {
-        type = @"query";
         CKQuerySubscription *query = (CKQuerySubscription *)subscription;
-        document[@"recordType"] = query.recordType;
-        if (query.zoneID) {
-            document[@"zoneID"] = @{@"zoneName": query.zoneID.zoneName,
-                                    @"ownerName": query.zoneID.ownerName};
-        }
-        NSError *refused = nil;
-        NSDictionary *filter = RevenantCKQueryDocument([[CKQuery alloc] initWithRecordType:query.recordType
-                                                                     predicate:query.predicate ?: [NSPredicate predicateWithValue:YES]],
-                                                     query.zoneID.zoneName, nil, 0, &refused);
-        if (!filter) {
+        NSDictionary *full = RevenantCKQueryDocument([[CKQuery alloc] initWithRecordType:query.recordType
+                                                                               predicate:query.predicate ?: [NSPredicate predicateWithValue:YES]],
+                                                     nil, nil, 0, error);
+        if (!full) {
             return nil;
         }
-        document[@"predicate"] = filter;
+        document[@"subscriptionType"] = @"query";
+        document[@"query"] = full[@"query"];
+        document[@"zoneID"] = RevenantCKZoneIDDocument(query.zoneID);
+        NSMutableArray *firesOn = [NSMutableArray array];
         if (query.querySubscriptionOptions & CKQuerySubscriptionOptionsFiresOnRecordCreation) {
-            document[@"content-available"] = @1;
+            [firesOn addObject:@"create"];
+        }
+        if (query.querySubscriptionOptions & CKQuerySubscriptionOptionsFiresOnRecordUpdate) {
+            [firesOn addObject:@"update"];
+        }
+        if (query.querySubscriptionOptions & CKQuerySubscriptionOptionsFiresOnRecordDeletion) {
+            [firesOn addObject:@"delete"];
+        }
+        if (firesOn.count) {
+            document[@"firesOn"] = firesOn;
+        }
+        if (query.querySubscriptionOptions & CKQuerySubscriptionOptionsFiresOnce) {
+            document[@"firesOnce"] = @YES;
         }
     } else if ([subscription isKindOfClass:[CKRecordZoneSubscription class]]) {
-        type = @"zone";
-        CKRecordZoneSubscription *zone = (CKRecordZoneSubscription *)subscription;
-        document[@"zoneID"] = @{@"zoneName": zone.zoneID.zoneName, @"ownerName": zone.zoneID.ownerName};
+        document[@"subscriptionType"] = @"zone";
     } else {
-        type = @"database";
+        RevenantCKRefuseDocument(error, @"A database subscription has no form in the CloudKit Web Services Reference, which lists zone and query subscriptions");
+        return nil;
     }
-    document[@"subscriptionType"] = type;
     CKNotificationInfo *info = subscription.notificationInfo;
     if (info) {
+        if (info.title.length || info.subtitle.length || info.category.length || info.desiredKeys.count || info.shouldSendMutableContent) {
+            RevenantCKRefuseDocument(error, @"A notification title, subtitle, category, desired keys or mutable content has no form in the CloudKit Web Services Reference, so it is not sent");
+            return nil;
+        }
         NSMutableDictionary *notification = [NSMutableDictionary dictionary];
         if (info.shouldSendContentAvailable) {
-            notification[@"shouldSendContentAvailable"] = @1;
-        }
-        if (info.shouldSendMutableContent) {
-            notification[@"shouldSendMutableContent"] = @1;
+            notification[@"shouldSendContentAvailable"] = @YES;
         }
         if (info.shouldBadge) {
-            notification[@"shouldBadge"] = @1;
+            notification[@"shouldBadge"] = @YES;
         }
         if (info.soundName) {
-            notification[@"sound"] = info.soundName;
+            notification[@"soundName"] = info.soundName;
         }
         if (info.alertBody) {
             notification[@"alertBody"] = info.alertBody;
@@ -61,23 +75,64 @@ NSDictionary *RevenantCKSubscriptionDocument(CKSubscription *subscription)
         if (info.alertLocalizationArgs) {
             notification[@"alertLocalizationArgs"] = info.alertLocalizationArgs;
         }
-        if (info.title) {
-            notification[@"title"] = info.title;
+        if (info.alertActionLocalizationKey) {
+            notification[@"alertActionLocalizationKey"] = info.alertActionLocalizationKey;
         }
-        if (info.subtitle) {
-            notification[@"subtitle"] = info.subtitle;
-        }
-        if (info.category) {
-            notification[@"category"] = info.category;
-        }
-        if (info.desiredKeys) {
-            notification[@"desiredKeys"] = info.desiredKeys;
+        if (info.alertLaunchImage) {
+            notification[@"alertLaunchImage"] = info.alertLaunchImage;
         }
         if (notification.count) {
             document[@"notificationInfo"] = notification;
         }
     }
     return document;
+}
+
+static NSString *RevenantCKComparatorOperator(NSString *comparator, NSPredicateOperatorType *operatorType)
+{
+    static NSDictionary *operators;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        operators = @{@"EQUALS": @(NSEqualToPredicateOperatorType),
+                      @"NOT_EQUALS": @(NSNotEqualToPredicateOperatorType),
+                      @"LESS_THAN": @(NSLessThanPredicateOperatorType),
+                      @"LESS_THAN_OR_EQUALS": @(NSLessThanOrEqualToPredicateOperatorType),
+                      @"GREATER_THAN": @(NSGreaterThanPredicateOperatorType),
+                      @"GREATER_THAN_OR_EQUALS": @(NSGreaterThanOrEqualToPredicateOperatorType),
+                      @"BEGINS_WITH": @(NSBeginsWithPredicateOperatorType),
+                      @"IN": @(NSInPredicateOperatorType)};
+    });
+    NSNumber *number = operators[comparator];
+    if (!number) {
+        return nil;
+    }
+    *operatorType = (NSPredicateOperatorType)number.unsignedIntegerValue;
+    return comparator;
+}
+
+static NSPredicate *RevenantCKPredicateFromFilters(NSArray *filters)
+{
+    NSMutableArray *subpredicates = [NSMutableArray array];
+    for (NSDictionary *filter in filters) {
+        NSPredicateOperatorType operatorType;
+        if (![filter isKindOfClass:[NSDictionary class]] || ![filter[@"fieldName"] isKindOfClass:[NSString class]]
+            || !RevenantCKComparatorOperator(filter[@"comparator"], &operatorType)) {
+            continue;
+        }
+        id value = RevenantCKValueFromJSON(filter[@"fieldValue"][@"value"], NULL);
+        if (!value) {
+            continue;
+        }
+        [subpredicates addObject:[NSComparisonPredicate predicateWithLeftExpression:[NSExpression expressionForKeyPath:filter[@"fieldName"]]
+                                                                    rightExpression:[NSExpression expressionForConstantValue:value]
+                                                                           modifier:NSDirectPredicateModifier
+                                                                               type:operatorType
+                                                                            options:0]];
+    }
+    if (subpredicates.count == 1) {
+        return subpredicates[0];
+    }
+    return subpredicates.count ? [NSCompoundPredicate andPredicateWithSubpredicates:subpredicates] : [NSPredicate predicateWithValue:YES];
 }
 
 CKSubscription *RevenantCKSubscriptionWithDocument(NSDictionary *document)
@@ -90,43 +145,49 @@ CKSubscription *RevenantCKSubscriptionWithDocument(NSDictionary *document)
         return nil;
     }
     NSString *type = document[@"subscriptionType"];
-    NSDictionary *zone = [document[@"zoneID"] isKindOfClass:[NSDictionary class]] ? document[@"zoneID"] : nil;
+    CKRecordZoneID *zoneID = RevenantCKZoneIDFromDocument(document[@"zoneID"]);
     CKSubscription *subscription = nil;
     if ([type isEqualToString:@"query"]) {
-        CKRecordZoneID *zoneID = zone ? [[CKRecordZoneID alloc] initWithZoneName:zone[@"zoneName"]
-                                                                       ownerName:zone[@"ownerName"] ?: CKOwnerDefaultName] : nil;
-        NSPredicate *predicate = [NSPredicate predicateWithValue:YES];
-        CKQuerySubscription *query = [[CKQuerySubscription alloc] initWithRecordType:document[@"recordType"] ?: @"*"
-                                                                          predicate:predicate
-                                                                     subscriptionID:identifier
-                                                                           options:document[@"content-available"]
-                                                                               ? CKQuerySubscriptionOptionsFiresOnRecordCreation : 0];
-        if (zoneID) {
-            (void)zoneID;
+        NSDictionary *query = [document[@"query"] isKindOfClass:[NSDictionary class]] ? document[@"query"] : nil;
+        if (![query[@"recordType"] isKindOfClass:[NSString class]]) {
+            return nil;
         }
-        subscription = query;
+        CKQuerySubscriptionOptions options = 0;
+        for (NSString *event in document[@"firesOn"]) {
+            if ([event isEqualToString:@"create"]) {
+                options |= CKQuerySubscriptionOptionsFiresOnRecordCreation;
+            } else if ([event isEqualToString:@"update"]) {
+                options |= CKQuerySubscriptionOptionsFiresOnRecordUpdate;
+            } else if ([event isEqualToString:@"delete"]) {
+                options |= CKQuerySubscriptionOptionsFiresOnRecordDeletion;
+            }
+        }
+        if ([document[@"firesOnce"] boolValue]) {
+            options |= CKQuerySubscriptionOptionsFiresOnce;
+        }
+        CKQuerySubscription *created = [[CKQuerySubscription alloc] initWithRecordType:query[@"recordType"]
+                                                                             predicate:RevenantCKPredicateFromFilters(query[@"filterBy"])
+                                                                        subscriptionID:identifier
+                                                                               options:options];
+        subscription = created;
     } else if ([type isEqualToString:@"zone"]) {
-        CKRecordZoneID *zoneID = [[CKRecordZoneID alloc] initWithZoneName:zone[@"zoneName"] ?: CKRecordZoneDefaultName
-                                                                 ownerName:zone[@"ownerName"] ?: CKOwnerDefaultName];
-        subscription = [[CKRecordZoneSubscription alloc] initWithZoneID:zoneID subscriptionID:identifier];
+        subscription = [[CKRecordZoneSubscription alloc] initWithZoneID:zoneID ?: [[CKRecordZoneID alloc] initWithZoneName:CKRecordZoneDefaultName
+                                                                                                                 ownerName:CKOwnerDefaultName]
+                                                          subscriptionID:identifier];
     } else {
-        subscription = [[CKDatabaseSubscription alloc] initWithSubscriptionID:identifier];
+        return nil;
     }
-    NSDictionary *info = [document[@"notificationInfo"] isKindOfClass:[NSDictionary class]]
-        ? document[@"notificationInfo"] : nil;
+    NSDictionary *info = [document[@"notificationInfo"] isKindOfClass:[NSDictionary class]] ? document[@"notificationInfo"] : nil;
     if (info) {
         CKNotificationInfo *notification = [[CKNotificationInfo alloc] init];
         notification.shouldSendContentAvailable = [info[@"shouldSendContentAvailable"] boolValue];
-        notification.shouldSendMutableContent = [info[@"shouldSendMutableContent"] boolValue];
         notification.shouldBadge = [info[@"shouldBadge"] boolValue];
-        notification.soundName = info[@"sound"];
+        notification.soundName = info[@"soundName"];
         notification.alertBody = info[@"alertBody"];
         notification.alertLocalizationKey = info[@"alertLocalizationKey"];
         notification.alertLocalizationArgs = info[@"alertLocalizationArgs"];
-        notification.title = info[@"title"];
-        notification.subtitle = info[@"subtitle"];
-        notification.category = info[@"category"];
-        notification.desiredKeys = info[@"desiredKeys"];
+        notification.alertActionLocalizationKey = info[@"alertActionLocalizationKey"];
+        notification.alertLaunchImage = info[@"alertLaunchImage"];
         subscription.notificationInfo = notification;
     }
     return subscription;
@@ -293,17 +354,57 @@ CKShareMetadata *RevenantCKShareMetadataWithDocument(NSDictionary *document, CKC
     return metadata;
 }
 
-static NSDictionary *RevenantCKSentFields(CKRecord *record, CKRecordSavePolicy policy)
+static NSDictionary *RevenantCKRecordFieldsDocument(CKRecord *record, CKRecordSavePolicy policy, NSDictionary *uploaded, NSError **error)
 {
-    NSDictionary *all = RevenantCKFieldsToJSON(RevenantCKFieldsSnapshot(record));
-    NSMutableDictionary *sent = policy == CKRecordSaveAllKeys || !record.recordChangeTag ? [all mutableCopy] : [NSMutableDictionary dictionary];
+    NSArray *assetKeys = RevenantCKRecordAssetKeys(record, error);
+    if (!assetKeys) {
+        return nil;
+    }
+    NSDictionary *snapshot = RevenantCKFieldsSnapshot(record);
+    NSMutableDictionary *plain = [NSMutableDictionary dictionary];
+    for (NSString *key in snapshot) {
+        if (![assetKeys containsObject:key]) {
+            plain[key] = snapshot[key];
+        }
+    }
+    NSMutableDictionary *all = [RevenantCKFieldsToJSON(plain) mutableCopy];
+    BOOL sendsAll = RevenantCKRecordSendsAllKeys(record, policy);
+    for (NSString *key in assetKeys) {
+        BOOL changed = [record.changedKeys containsObject:key];
+        if (!sendsAll && !changed) {
+            continue;
+        }
+        NSDictionary *singleFile = uploaded[record.recordID][key];
+        NSDictionary *serverDocument = RevenantCKAssetServerDocument(snapshot[key]);
+        if (singleFile) {
+            all[key] = @{@"value": singleFile};
+        } else if (!changed && serverDocument) {
+            continue;
+        } else {
+            if (error) {
+                *error = RevenantCKError(CKErrorInvalidArguments,
+                                         [NSString stringWithFormat:@"The asset %@ of %@ is not uploaded", key, record.recordID.recordName], nil);
+            }
+            return nil;
+        }
+    }
+    return all;
+}
+
+static NSDictionary *RevenantCKSentFields(CKRecord *record, CKRecordSavePolicy policy, NSDictionary *uploaded, NSError **error)
+{
+    NSDictionary *all = RevenantCKRecordFieldsDocument(record, policy, uploaded, error);
+    if (!all) {
+        return nil;
+    }
+    NSMutableDictionary *sent = RevenantCKRecordSendsAllKeys(record, policy) ? [all mutableCopy] : [NSMutableDictionary dictionary];
     for (NSString *key in record.changedKeys) {
         sent[key] = all[key] ?: @{@"value": [NSNull null]};
     }
     return sent;
 }
 
-static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecordSavePolicy policy, NSError **error)
+static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecordSavePolicy policy, NSDictionary *uploaded, NSError **error)
 {
     NSString *name = record.recordID.recordName;
     if (RevenantCKRecordEncryptedKeys(record).count) {
@@ -318,9 +419,13 @@ static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecor
                                  nil);
         return nil;
     }
+    NSDictionary *fields = RevenantCKSentFields(record, policy, uploaded, error);
+    if (!fields) {
+        return nil;
+    }
     NSMutableDictionary *document = [NSMutableDictionary dictionary];
     document[@"recordName"] = name;
-    document[@"fields"] = RevenantCKSentFields(record, policy);
+    document[@"fields"] = fields;
     NSString *operationType;
     if (policy != CKRecordSaveIfServerRecordUnchanged) {
         operationType = @"forceUpdate";
@@ -338,9 +443,28 @@ static NSDictionary *RevenantCKRecordOperationDocument(CKRecord *record, CKRecor
 NSDictionary *RevenantCKModifyRecordsDocument(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
                                               CKRecordSavePolicy policy, BOOL atomic, NSError **error)
 {
+    NSDictionary *refused = nil;
+    NSDictionary *body = RevenantCKModifyRecordsDocumentWithAssets(saves, deletes, policy, atomic, @{}, &refused, error);
+    if (body && refused.count) {
+        if (error) {
+            *error = RevenantCKError(CKErrorPartialFailure, @"Some records cannot be sent", @{CKPartialErrorsByItemIDKey: refused});
+        }
+        return nil;
+    }
+    return body;
+}
+
+NSDictionary *RevenantCKModifyRecordsDocumentWithAssets(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
+                                                        CKRecordSavePolicy policy, BOOL atomic, NSDictionary *uploaded,
+                                                        NSDictionary **refused, NSError **error)
+{
+    __autoreleasing NSError *unused = nil;
+    if (!error) {
+        error = &unused;
+    }
     CKRecordZoneID *zone = nil;
     NSMutableArray *operations = [NSMutableArray array];
-    NSMutableDictionary *refused = [NSMutableDictionary dictionary];
+    NSMutableDictionary *refusedItems = [NSMutableDictionary dictionary];
     for (CKRecord *record in saves) {
         if (!zone) {
             zone = record.recordID.zoneID;
@@ -349,11 +473,11 @@ NSDictionary *RevenantCKModifyRecordsDocument(NSArray<CKRecord *> *saves, NSArra
             return nil;
         }
         NSError *itemError = nil;
-        NSDictionary *operation = RevenantCKRecordOperationDocument(record, policy, &itemError);
+        NSDictionary *operation = RevenantCKRecordOperationDocument(record, policy, uploaded, &itemError);
         if (operation) {
             [operations addObject:operation];
         } else {
-            refused[record.recordID] = itemError;
+            refusedItems[record.recordID] = itemError;
         }
     }
     for (CKRecordID *recordID in deletes) {
@@ -365,13 +489,163 @@ NSDictionary *RevenantCKModifyRecordsDocument(NSArray<CKRecord *> *saves, NSArra
         }
         [operations addObject:@{@"operationType": @"forceDelete", @"record": @{@"recordName": recordID.recordName}}];
     }
-    if (refused.count) {
-        *error = RevenantCKError(CKErrorPartialFailure, @"Some records cannot be sent", @{CKPartialErrorsByItemIDKey: refused});
-        return nil;
+    if (refused) {
+        *refused = refusedItems;
     }
-    if (!zone) {
-        *error = RevenantCKError(CKErrorInvalidArguments, @"The request has no records", nil);
+    if (!operations.count) {
+        if (refusedItems.count) {
+            *error = RevenantCKError(CKErrorPartialFailure, @"Some records cannot be sent", @{CKPartialErrorsByItemIDKey: refusedItems});
+        } else {
+            *error = RevenantCKError(CKErrorInvalidArguments, @"The request has no records", nil);
+        }
         return nil;
     }
     return @{@"operations": operations, @"zoneID": RevenantCKZoneIDDocument(zone), @"atomic": @(atomic)};
+}
+
+NSError *RevenantCKItemError(NSDictionary *document)
+{
+    if (![document isKindOfClass:[NSDictionary class]] || !document[@"serverErrorCode"]) {
+        return nil;
+    }
+    return RevenantCKErrorFromPayload(document, nil);
+}
+
+NSDictionary *RevenantCKModifyZonesDocument(NSArray<CKRecordZone *> *saves, NSArray<CKRecordZoneID *> *deletes, NSError **error)
+{
+    NSMutableArray *operations = [NSMutableArray array];
+    NSMutableSet *zones = [NSMutableSet set];
+    for (CKRecordZone *zone in saves) {
+        if ([zones containsObject:zone.zoneID]) {
+            RevenantCKRefuseDocument(error, @"One request takes one operation per zone");
+            return nil;
+        }
+        [zones addObject:zone.zoneID];
+        [operations addObject:@{@"operationType": @"create", @"zone": @{@"zoneID": RevenantCKZoneIDDocument(zone.zoneID)}}];
+    }
+    for (CKRecordZoneID *zoneID in deletes) {
+        if ([zones containsObject:zoneID]) {
+            RevenantCKRefuseDocument(error, @"One request takes one operation per zone");
+            return nil;
+        }
+        [zones addObject:zoneID];
+        [operations addObject:@{@"operationType": @"delete", @"zone": @{@"zoneID": RevenantCKZoneIDDocument(zoneID)}}];
+    }
+    if (!operations.count) {
+        RevenantCKRefuseDocument(error, @"The request has no zones");
+        return nil;
+    }
+    return @{@"operations": operations};
+}
+
+NSDictionary *RevenantCKModifySubscriptionsDocument(NSArray<CKSubscription *> *saves, NSArray<CKSubscriptionID> *deletes, NSError **error)
+{
+    NSMutableArray *operations = [NSMutableArray array];
+    for (CKSubscription *subscription in saves) {
+        NSDictionary *document = RevenantCKSubscriptionDocument(subscription, error);
+        if (!document) {
+            return nil;
+        }
+        [operations addObject:@{@"operationType": @"create", @"subscription": document}];
+    }
+    for (CKSubscriptionID identifier in deletes) {
+        [operations addObject:@{@"operationType": @"delete", @"subscription": @{@"subscriptionID": identifier}}];
+    }
+    if (!operations.count) {
+        RevenantCKRefuseDocument(error, @"The request has no subscriptions");
+        return nil;
+    }
+    return @{@"operations": operations};
+}
+
+NSDictionary *RevenantCKLookupRecordsDocument(NSArray<CKRecordID *> *recordIDs, NSArray *desiredKeys, NSError **error)
+{
+    CKRecordZoneID *zone = recordIDs.firstObject.zoneID;
+    if (!zone) {
+        RevenantCKRefuseDocument(error, @"The lookup has no records");
+        return nil;
+    }
+    NSMutableArray *records = [NSMutableArray array];
+    for (CKRecordID *recordID in recordIDs) {
+        if (![recordID.zoneID isEqual:zone]) {
+            RevenantCKRefuseDocument(error, @"The records are in several zones, and one lookup takes one zone");
+            return nil;
+        }
+        [records addObject:@{@"recordName": recordID.recordName}];
+    }
+    NSMutableDictionary *body = [NSMutableDictionary dictionaryWithObjectsAndKeys:records, @"records",
+                                 RevenantCKZoneIDDocument(zone), @"zoneID", nil];
+    if (desiredKeys.count) {
+        body[@"desiredKeys"] = desiredKeys;
+    }
+    return body;
+}
+
+NSDictionary *RevenantCKFetchChangesDocument(CKRecordZoneID *zoneID, NSString *syncToken, NSUInteger resultsLimit, NSArray *desiredKeys)
+{
+    NSMutableDictionary *zone = [NSMutableDictionary dictionaryWithObject:RevenantCKZoneIDDocument(zoneID) forKey:@"zoneID"];
+    if (syncToken.length) {
+        zone[@"syncToken"] = syncToken;
+    }
+    if (resultsLimit) {
+        zone[@"resultsLimit"] = @(resultsLimit);
+    }
+    if (desiredKeys.count) {
+        zone[@"desiredKeys"] = desiredKeys;
+    }
+    return @{@"zones": @[zone]};
+}
+
+NSArray<NSDictionary *> *RevenantCKModifyRecordsPlans(NSArray<CKRecord *> *saves, NSArray<CKRecordID *> *deletes,
+                                                      CKRecordSavePolicy policy, BOOL atomic, NSDictionary *uploaded,
+                                                      NSDictionary **refused)
+{
+    NSMutableArray<CKRecordZoneID *> *zones = [NSMutableArray array];
+    NSMutableDictionary *zoneSaves = [NSMutableDictionary dictionary];
+    NSMutableDictionary *zoneDeletes = [NSMutableDictionary dictionary];
+    for (CKRecord *record in saves) {
+        CKRecordZoneID *zone = record.recordID.zoneID;
+        if (![zones containsObject:zone]) {
+            [zones addObject:zone];
+        }
+        NSMutableArray *list = zoneSaves[zone] ?: [NSMutableArray array];
+        [list addObject:record];
+        zoneSaves[zone] = list;
+    }
+    for (CKRecordID *recordID in deletes) {
+        CKRecordZoneID *zone = recordID.zoneID;
+        if (![zones containsObject:zone]) {
+            [zones addObject:zone];
+        }
+        NSMutableArray *list = zoneDeletes[zone] ?: [NSMutableArray array];
+        [list addObject:recordID];
+        zoneDeletes[zone] = list;
+    }
+    NSMutableArray *plans = [NSMutableArray array];
+    NSMutableDictionary *refusedItems = [NSMutableDictionary dictionary];
+    for (CKRecordZoneID *zone in zones) {
+        NSArray *recordsInZone = zoneSaves[zone] ?: @[];
+        NSArray *deletesInZone = zoneDeletes[zone] ?: @[];
+        NSDictionary *zoneRefused = nil;
+        NSDictionary *body = RevenantCKModifyRecordsDocumentWithAssets(recordsInZone, deletesInZone, policy, atomic, uploaded,
+                                                                       &zoneRefused, NULL);
+        [refusedItems addEntriesFromDictionary:zoneRefused ?: @{}];
+        if (body) {
+            [plans addObject:@{@"zoneID": zone, @"saves": recordsInZone, @"deletes": deletesInZone, @"body": body}];
+        }
+    }
+    if (refused) {
+        *refused = refusedItems;
+    }
+    return plans;
+}
+
+NSDictionary *RevenantCKAnswerInZone(NSDictionary *document, CKRecordZoneID *zoneID)
+{
+    if (!zoneID || ![document isKindOfClass:[NSDictionary class]] || document[@"zoneID"]) {
+        return document;
+    }
+    NSMutableDictionary *placed = [document mutableCopy];
+    placed[@"zoneID"] = RevenantCKZoneIDDocument(zoneID);
+    return placed;
 }
