@@ -23,7 +23,14 @@ option("tests", {type = "string", default = "host", values = {"host", "device"},
                  description = "Which tests are declared: host, the default, is what a host can run once the packages are installed; device adds the tests that need a device, an emulator image or firmware."})
 
 option("emulate", {default = false, showmenu = true,
-                   description = "Require the emulator, so that xmake emulate installs this project's packages into an emulated device and runs them there."})
+                   description = "Require the emulator, so that xmake emulate installs this project's packages into an emulated device and runs them there.",
+                   on_check = function (option)
+                       if option:value() and not is_plat("iphoneos") then
+                           local message = "--emulate declares its tests only for iphoneos: configure with xmake f -P . -p iphoneos -a armv7 --tests=device, or drop the option; on the host xmake test would run nothing and report success"
+                           print(message)
+                           raise(message)
+                       end
+                   end})
 option("emulate_firmware", {showmenu = true,
                             description = "The iphoneos-firmware package the emulator boots, as release+device, e.g. 6.1.3+iPhone4.1 (default: the firmware pinned for the architecture and apple_minimum)."})
 
