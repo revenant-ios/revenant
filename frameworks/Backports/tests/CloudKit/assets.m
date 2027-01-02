@@ -2,6 +2,7 @@
 #import "../runtime/app/revenant_loopback.h"
 #import <CloudKit/CloudKit.h>
 #import <CloudKit/CKFetchRecordZoneChangesOperation.h>
+#import <objc/runtime.h>
 #import <stdio.h>
 #import <unistd.h>
 
@@ -17,6 +18,32 @@ static void expect(BOOL ok, const char *name)
     }
 }
 
+@interface MemoryWebAuthStore : NSObject <RevenantCKWebAuthStore>
+@end
+
+@implementation MemoryWebAuthStore
+{
+    NSMutableDictionary *_tokens;
+}
+
+- (NSString *)tokenForAccount:(NSString *)account
+{
+    @synchronized (self) {
+        return _tokens[account];
+    }
+}
+
+- (int32_t)setToken:(NSString *)token forAccount:(NSString *)account
+{
+    @synchronized (self) {
+        _tokens = _tokens ?: [NSMutableDictionary dictionary];
+        [_tokens setValue:token forKey:account];
+    }
+    return 0;
+}
+
+@end
+
 static NSString *const Container = @"iCloud.org.revenant.test";
 static NSString *const OkFile = @"ok.bin";
 static NSString *const FreshFile = @"fresh.bin";
@@ -28,6 +55,7 @@ static NSString *Folder;
 static NSString *AssetsFolder;
 static NSMutableDictionary *Downloads;
 static NSLock *Lock;
+static MemoryWebAuthStore *MemoryStore;
 static NSUInteger ServerPort;
 static NSOperationQueue *Queue;
 static NSOperationQueue *ChangesQueue;
@@ -51,6 +79,25 @@ static NSDictionary *RecordDocument(NSString *name, NSDictionary *fields)
     return @{@"recordName": name, @"recordType": @"Photo", @"fields": fields, @"recordChangeTag": @"tag-1",
              @"created": @{@"timestamp": @1700000000000LL, @"userRecordName": @"_user"},
              @"modified": @{@"timestamp": @1700000001000LL, @"userRecordName": @"_user"}};
+}
+
+static NSUInteger const ManyZones = 6;
+static NSUInteger const RecordsOfAZone = 20;
+
+static NSDictionary *ManyZonesAnswer(void)
+{
+    NSMutableArray *zones = [NSMutableArray array];
+    for (NSUInteger index = 0; index < ManyZones; index++) {
+        NSDictionary *zoneID = @{@"zoneName": [NSString stringWithFormat:@"many-zone-%lu", (unsigned long)index], @"ownerRecordName": @"_owner"};
+        NSMutableArray *records = [NSMutableArray array];
+        for (NSUInteger item = 0; item < RecordsOfAZone; item++) {
+            [records addObject:@{@"recordName": [NSString stringWithFormat:@"r-%lu-%lu", (unsigned long)index, (unsigned long)item],
+                                 @"recordType": @"Photo", @"fields": @{}, @"recordChangeTag": @"tag", @"zoneID": zoneID}];
+        }
+        [records addObject:@{@"recordName": @"gone", @"recordType": @"Photo", @"deleted": @YES, @"zoneID": zoneID}];
+        [zones addObject:@{@"zoneID": zoneID, @"syncToken": @"tok", @"moreComing": @NO, @"records": records}];
+    }
+    return @{@"zones": zones};
 }
 
 static NSDictionary *ChangeAnswer(NSString *zoneName, NSString *file, NSString *token, NSString *recordName)
@@ -93,6 +140,9 @@ static RevenantLoopbackResponse *AssetAnswer(RevenantLoopbackRequest *request)
     NSDictionary *body = [NSJSONSerialization JSONObjectWithData:request.body options:0 error:NULL];
     if ([route hasSuffix:@"/changes/zone"]) {
         NSString *zoneName = [body[@"zones"] firstObject][@"zoneID"][@"zoneName"];
+        if ([zoneName isEqualToString:@"many-zone-0"]) {
+            return [RevenantLoopbackResponse responseWithJSON:ManyZonesAnswer()];
+        }
         if ([zoneName isEqualToString:@"ok-zone"]) {
             return [RevenantLoopbackResponse responseWithJSON:ChangeAnswer(zoneName, FreshFile, @"tok-2", @"changed-ok")];
         }
@@ -531,6 +581,52 @@ static void CheckZoneChangesFailure(CKDatabase *database)
            "a zone with a failed download does not hand out the token that would skip the record");
 }
 
+static void CheckZoneOptions(void)
+{
+    CKRecordZoneID *zone = [[CKRecordZoneID alloc] initWithZoneName:@"options-zone" ownerName:CKOwnerDefaultName];
+    CKFetchRecordZoneChangesOptions *options = [[CKFetchRecordZoneChangesOptions alloc] init];
+    options.resultsLimit = 7;
+    CKFetchRecordZoneChangesOperation *operation = [[CKFetchRecordZoneChangesOperation alloc] initWithRecordZoneIDs:@[zone]
+                                                                                              optionsByRecordZoneID:@{zone: options}];
+    expect(operation.optionsByRecordZoneID[zone].resultsLimit == 7, "the options given for a zone are kept by the operation");
+}
+
+static void CheckZonesOneAtATime(CKDatabase *database)
+{
+    NSMutableArray *zones = [NSMutableArray array];
+    for (NSUInteger index = 0; index < ManyZones; index++) {
+        [zones addObject:[[CKRecordZoneID alloc] initWithZoneName:[NSString stringWithFormat:@"many-zone-%lu", (unsigned long)index]
+                                                        ownerName:CKOwnerDefaultName]];
+    }
+    NSLock *lock = [[NSLock alloc] init];
+    __block NSInteger inside = 0;
+    __block BOOL overlapped = NO;
+    __block NSUInteger calls = 0;
+    void (^enter)(void) = ^{
+        [lock lock];
+        inside++;
+        calls++;
+        overlapped = overlapped || inside > 1;
+        [lock unlock];
+        usleep(500);
+        [lock lock];
+        inside--;
+        [lock unlock];
+    };
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    CKFetchRecordZoneChangesOperation *operation = [[CKFetchRecordZoneChangesOperation alloc] initWithRecordZoneIDs:zones
+                                                                                       configurationsByRecordZoneID:nil];
+    operation.database = database;
+    operation.recordChangedBlock = ^(CKRecord *record) { enter(); };
+    operation.recordWithIDWasDeletedBlock = ^(CKRecordID *recordID, CKRecordType type) { enter(); };
+    operation.recordZoneFetchCompletionBlock = ^(CKRecordZoneID *zoneID, CKServerChangeToken *token, NSData *data, BOOL more, NSError *error) { enter(); };
+    operation.fetchRecordZoneChangesCompletionBlock = ^(NSError *error) { dispatch_semaphore_signal(done); };
+    [ChangesQueue addOperation:operation];
+    BOOL finished = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC)) == 0;
+    expect(finished && calls == ManyZones * (RecordsOfAZone + 2), "every record, deletion and completion of six changed zones is delivered");
+    expect(!overlapped, "the blocks of a changes operation never run at the same time, whatever the number of zones");
+}
+
 static void CheckList(CKDatabase *database)
 {
     ClearCache();
@@ -572,6 +668,7 @@ int main(int argc, char *argv[])
         Folder = [NSString stringWithUTF8String:argv[1]];
         Downloads = [NSMutableDictionary dictionary];
         Lock = [[NSLock alloc] init];
+        MemoryStore = [[MemoryWebAuthStore alloc] init];
         NSString *caches = [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) firstObject];
         AssetsFolder = [caches stringByAppendingPathComponent:@"org.revenant.cloudkit/assets"];
         WriteFixtures();
@@ -586,7 +683,7 @@ int main(int argc, char *argv[])
         ChangesQueue = [[NSOperationQueue alloc] init];
         CKDatabase *database = [[CKContainer containerWithIdentifier:Container] publicCloudDatabase];
         CKDatabase *privateDatabase = [[CKContainer containerWithIdentifier:Container] privateCloudDatabase];
-        [[RevenantCKCredentials shared] setWebAuthToken:nil forContainer:Container environment:@"development"];
+        object_setIvar([RevenantCKCredentials shared], class_getInstanceVariable([RevenantCKCredentials class], "_store"), MemoryStore);
         [[RevenantCKCredentials shared] setWebAuthToken:@"host-web+/=" forContainer:Container environment:@"development"];
 
         CheckOk(database);
@@ -601,13 +698,14 @@ int main(int argc, char *argv[])
         CheckChangesOK(privateDatabase);
         CheckChangesFailure(privateDatabase);
         CheckZoneChangesFailure(privateDatabase);
+        CheckZoneOptions();
+        CheckZonesOneAtATime(privateDatabase);
         CheckList(database);
         CheckSaveList(database);
         CheckManyConcurrent(database);
         CheckCancelStorm(database);
         CheckManyRecords();
 
-        [[RevenantCKCredentials shared] setWebAuthToken:nil forContainer:Container environment:@"development"];
         [RevenantLoopbackProtocol unroute];
         [server stop];
         printf("ASSETS checks=%d failures=%d\n", checks, failures);

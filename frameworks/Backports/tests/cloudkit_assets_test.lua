@@ -37,6 +37,6 @@ function main()
         end
     end
     assert(tonumber(failures) == 0 and #failed == 0, string.format("%d asset checks fail:\n%s", #failed, table.concat(failed, "\n")))
-    assert(tonumber(checks) >= 19,string.format("the asset run made %s checks, fewer than declared", checks))
+    assert(tonumber(checks) >= 40, string.format("the asset run made %s checks, fewer than declared", checks))
     print(string.format("CloudKit assets: %s checks pass: a fetched asset is streamed to a file with its bytes, a short, refused or cancelled download leaves no file or partial file, a cached file is reused, and a list is refused on save and downloaded on fetch", checks))
 end
