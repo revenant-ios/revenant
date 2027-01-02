@@ -1,5 +1,7 @@
 # MTLArgumentEncoder on iOS 6: why newArgumentEncoderWithBufferIndex: answers nil
 
+Missing: a draw path that reads argument buffers (the shader translation and the GPU references a buffer holds).
+
 ## What Apple does
 
 `-[MTLFunction newArgumentEncoderWithBufferIndex:]` returns an encoder for the argument buffer at that index: `encodedLength`,

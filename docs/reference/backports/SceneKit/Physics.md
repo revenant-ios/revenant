@@ -1,5 +1,7 @@
 # SceneKit physics on iOS 6: the ray, contact and sweep tests, and the hit result's bone
 
+Missing: physics bodies and shapes, a collision detector between shapes, and the link from a scene's nodes to their bodies.
+
 ## What exists
 
 `SCNPhysicsWorld` (`frameworks/Backports/src/SceneKit/SCNPhysicsWorld.m`) keeps gravity, speed, the time step, behaviours and

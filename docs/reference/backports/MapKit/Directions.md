@@ -9,11 +9,14 @@ host. Without that key, `calculateDirectionsWithCompletionHandler:` and `calcula
 after that check, and they go only to the server the application named. The earlier default, a public OpenStreetMap demo
 server, and the `MKREVENANT_OSRM_BASE` environment override are removed.
 
-The system's own directions service (the GeoServices framework that the Maps application of iOS 6 uses) was not checked on a
-phone. A read-only probe that calls `MKDirections` from the phone's own MapKit could not run: a small armv7 program built with
-the repository's iOS SDK stops with a segmentation fault before `main`, on the phone, so the check needs a different way to
-build device binaries. Until that check is made, the backport does not use the system service. The answer when no server is
-named is `MKErrorDirectionsNotFound`, which is the error a device gives when directions are not available.
+The system's own directions service (GeoServices, which the Maps application of iOS 6 uses) did not answer in the check of
+2027-01-02 (15:11 CET). The phone was offline: `curl -sS -m 25 http://captive.apple.com/hotspot-detect.html` failed with
+`curl: (28) Operation timed out after 25000 milliseconds with 0 out of -1 bytes received` (http 000), and raw-address requests
+to 1.1.1.1 and 17.253.57.202 timed out the same way after 15 s. With no route, a GeoServices answer cannot be told apart from a
+missing one, so the check decided nothing. The probe (`MKDirections` from the phone's own MapKit, two Berlin stations) was built
+with the `revenant::apple-ios` rule for armv7 (minimum 6.0, SDK 26.2) but not sent to the phone. Until a check on a connected
+phone or the emulator's network gives an answer, the backport sends no request, and the answer when no server is named is
+`MKErrorDirectionsNotFound`.
 
 ## Geometry
 
