@@ -97,7 +97,77 @@
 
 @end
 
+@interface BareGame : NSObject <GKGameModel>
+@property (nonatomic, assign) NSInteger stones;
+@property (nonatomic, assign) NSInteger active;
+@property (nonatomic, strong) NSArray *players;
+@end
+
+@implementation BareGame
+
+- (instancetype)initWithStones:(NSInteger)stones
+{
+    self = [super init];
+    if (self) {
+        NimPlayer *first = [[NimPlayer alloc] init];
+        first.playerId = 0;
+        NimPlayer *second = [[NimPlayer alloc] init];
+        second.playerId = 1;
+        _players = @[first, second];
+        _stones = stones;
+    }
+    return self;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    BareGame *copy = [[BareGame allocWithZone:zone] initWithStones:self.stones];
+    copy.active = self.active;
+    return copy;
+}
+
+- (id<GKGameModelPlayer>)activePlayer
+{
+    return self.stones > 0 ? self.players[(NSUInteger)self.active] : nil;
+}
+
+- (NSArray *)gameModelUpdatesForPlayer:(id<GKGameModelPlayer>)player
+{
+    NSMutableArray *moves = [NSMutableArray array];
+    for (NSInteger take = 1; take <= 2 && take <= self.stones; take++) {
+        NimMove *move = [[NimMove alloc] init];
+        move.take = take;
+        [moves addObject:move];
+    }
+    return moves;
+}
+
+- (void)applyGameModelUpdate:(id<GKGameModelUpdate>)update
+{
+    self.stones -= ((NimMove *)update).take;
+    self.active = 1 - self.active;
+}
+
+- (void)unapplyGameModelUpdate:(id<GKGameModelUpdate>)update
+{
+    self.stones += ((NimMove *)update).take;
+    self.active = 1 - self.active;
+}
+
+- (BOOL)isWinForPlayer:(id<GKGameModelPlayer>)player
+{
+    return self.stones == 0 && self.active != (NSInteger)player.playerId;
+}
+
+- (BOOL)isLossForPlayer:(id<GKGameModelPlayer>)player
+{
+    return self.stones == 0 && self.active == (NSInteger)player.playerId;
+}
+
+@end
+
 int main(void)
+
 {
     @autoreleasepool {
         GKMinmaxStrategist *minmax = [[GKMinmaxStrategist alloc] init];
@@ -140,6 +210,20 @@ int main(void)
             NimMove *move = (NimMove *)[monteCarlo bestMoveForActivePlayer];
             printf("monte carlo stones %ld finds the winning take %d\n", (long)winning[index], move.take == expectedTake[index]);
         }
+        Nim *live = [[Nim alloc] initWithStones:4];
+        GKMinmaxStrategist *checked = [[GKMinmaxStrategist alloc] init];
+        checked.maxLookAheadDepth = 6;
+        checked.gameModel = live;
+        [checked bestMoveForPlayer:live.players[0]];
+        printf("live model after search stones %ld active %ld\n", (long)live.stones, (long)live.active);
+        BareGame *bare = [[BareGame alloc] initWithStones:4];
+        GKMinmaxStrategist *scoreless = [[GKMinmaxStrategist alloc] init];
+        scoreless.gameModel = bare;
+        printf("minmax without scoreForPlayer -> %s\n", [scoreless bestMoveForPlayer:bare.players[0]] ? "move" : "nil");
+        GKMonteCarloStrategist *plain = [[GKMonteCarloStrategist alloc] init];
+        plain.budget = 50;
+        plain.gameModel = bare;
+        printf("monte carlo without scoreForPlayer -> %s\n", [plain bestMoveForActivePlayer] ? "move" : "nil");
     }
     return 0;
 }

@@ -13,11 +13,17 @@
 
 + (instancetype)sceneWithFileNamed:(NSString *)filename rootNode:(id<GKSceneRootNodeType>)rootNode
 {
-    NSString *path = [[NSBundle mainBundle] pathForResource:filename ofType:@"scn"];
+    NSString *path = nil;
+    for (NSString *extension in @[@"sks", @"scn"]) {
+        path = [[NSBundle mainBundle] pathForResource:filename ofType:extension];
+        if (path) {
+            break;
+        }
+    }
     if (!path) {
         return nil;
     }
-    [NSException raise:NSInternalInconsistencyException format:@"GKScene cannot read %@: the scene file format is not read on this backport", path];
+    [NSException raise:NSInternalInconsistencyException format:@"GKScene cannot read %@: the scene file reader is not built on this backport", path];
     return nil;
 }
 

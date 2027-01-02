@@ -20,6 +20,17 @@ static id<GKGameModelPlayer> RevenantGKMCActive(id<GKGameModel> model)
     return model.activePlayer;
 }
 
+static BOOL RevenantGKMCTerminal(id<GKGameModel> model, id<GKGameModelPlayer> root)
+{
+    if ([model respondsToSelector:@selector(isWinForPlayer:)] && [model isWinForPlayer:root]) {
+        return YES;
+    }
+    if ([model respondsToSelector:@selector(isLossForPlayer:)] && [model isLossForPlayer:root]) {
+        return YES;
+    }
+    return NO;
+}
+
 static double RevenantGKMCResult(id<GKGameModel> model, id<GKGameModelPlayer> root)
 {
     if ([model respondsToSelector:@selector(isWinForPlayer:)] && [model isWinForPlayer:root]) {
@@ -97,14 +108,18 @@ static double RevenantGKMCResult(id<GKGameModel> model, id<GKGameModelPlayer> ro
     return _randomSource ? [_randomSource nextIntWithUpperBound:count] : arc4random_uniform((uint32_t)count);
 }
 
-- (RevenantGKMonteCarloNode *)revenant_newNode:(id<GKGameModel>)model move:(id<GKGameModelUpdate>)move parent:(RevenantGKMonteCarloNode *)parent
+- (RevenantGKMonteCarloNode *)revenant_newNode:(id<GKGameModel>)model move:(id<GKGameModelUpdate>)move parent:(RevenantGKMonteCarloNode *)parent root:(id<GKGameModelPlayer>)root
 {
     RevenantGKMonteCarloNode *node = [[RevenantGKMonteCarloNode alloc] init];
     node.model = model;
     node.move = move;
     node.parent = parent;
     node.children = [NSMutableArray array];
-    node.untried = [NSMutableArray arrayWithArray:[model gameModelUpdatesForPlayer:RevenantGKMCActive(model)] ?: @[]];
+    node.untried = [NSMutableArray array];
+    id<GKGameModelPlayer> active = RevenantGKMCActive(model);
+    if (active && !RevenantGKMCTerminal(model, root)) {
+        [node.untried addObjectsFromArray:[model gameModelUpdatesForPlayer:active] ?: @[]];
+    }
     return node;
 }
 
@@ -127,11 +142,14 @@ static double RevenantGKMCResult(id<GKGameModel> model, id<GKGameModelPlayer> ro
     if (!root) {
         return nil;
     }
+    if (RevenantGKMCTerminal(_gameModel, root)) {
+        return nil;
+    }
     NSArray *first = [_gameModel gameModelUpdatesForPlayer:root];
     if ([first count] == 0) {
         return nil;
     }
-    RevenantGKMonteCarloNode *top = [self revenant_newNode:[_gameModel copyWithZone:nil] move:nil parent:nil];
+    RevenantGKMonteCarloNode *top = [self revenant_newNode:[_gameModel copyWithZone:nil] move:nil parent:nil root:root];
     for (NSUInteger iteration = 0; iteration < _budget; iteration++) {
         RevenantGKMonteCarloNode *node = top;
         while ([node.untried count] == 0 && [node.children count] > 0) {
@@ -154,13 +172,13 @@ static double RevenantGKMCResult(id<GKGameModel> model, id<GKGameModelPlayer> ro
             [node.untried removeObjectAtIndex:index];
             id<GKGameModel> next = [node.model copyWithZone:nil];
             [next applyGameModelUpdate:move];
-            RevenantGKMonteCarloNode *child = [self revenant_newNode:next move:move parent:node];
+            RevenantGKMonteCarloNode *child = [self revenant_newNode:next move:move parent:node root:root];
             [node.children addObject:child];
             node = child;
         }
         id<GKGameModel> playout = [node.model copyWithZone:nil];
         NSUInteger length = 0;
-        while (length < 1000) {
+        while (length < 1000 && !RevenantGKMCTerminal(playout, root)) {
             id<GKGameModelPlayer> active = RevenantGKMCActive(playout);
             NSArray *moves = active ? [playout gameModelUpdatesForPlayer:active] : nil;
             if ([moves count] == 0) {

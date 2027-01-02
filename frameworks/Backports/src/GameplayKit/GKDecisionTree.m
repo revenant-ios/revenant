@@ -6,8 +6,17 @@
 typedef NS_ENUM(NSInteger, RevenantGKBranchKind) {
     RevenantGKBranchValue = 0,
     RevenantGKBranchPredicate,
-    RevenantGKBranchWeight
+    RevenantGKBranchWeight,
+    RevenantGKBranchAtMost,
+    RevenantGKBranchAbove,
+    RevenantGKBranchOther
 };
+
+static NSSet *RevenantGKCodedClasses(void)
+{
+    return [NSSet setWithObjects:[NSString class], [NSNumber class], [NSData class], [NSDate class], [NSNull class],
+            [NSArray class], [NSDictionary class], [NSSet class], [NSURL class], [NSPredicate class], nil];
+}
 
 @interface RevenantGKDecisionBranch : NSObject <NSSecureCoding>
 @property (nonatomic, readonly) RevenantGKBranchKind kind;
@@ -55,8 +64,8 @@ typedef NS_ENUM(NSInteger, RevenantGKBranchKind) {
     self = [super init];
     if (self) {
         _kind = (RevenantGKBranchKind)[coder decodeIntegerForKey:@"RevenantGKKind"];
-        _object = [coder decodeObjectForKey:@"RevenantGKObject"];
-        _child = [coder decodeObjectForKey:@"RevenantGKChild"];
+        _object = [coder decodeObjectOfClasses:RevenantGKCodedClasses() forKey:@"RevenantGKObject"];
+        _child = [coder decodeObjectOfClass:[GKDecisionNode class] forKey:@"RevenantGKChild"];
     }
     return self;
 }
@@ -129,13 +138,10 @@ typedef NS_ENUM(NSInteger, RevenantGKBranchKind) {
 {
     self = [super init];
     if (self) {
-        _attribute = [coder decodeObjectForKey:@"RevenantGKAttribute"];
+        _attribute = [coder decodeObjectOfClasses:RevenantGKCodedClasses() forKey:@"RevenantGKAttribute"];
         _branches = [NSMutableArray array];
-        NSArray *branches = [coder decodeObjectForKey:@"RevenantGKBranches"];
+        NSArray *branches = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSArray class], [RevenantGKDecisionBranch class], nil] forKey:@"RevenantGKBranches"];
         for (id branch in branches) {
-            if (![branch isKindOfClass:[RevenantGKDecisionBranch class]]) {
-                [NSException raise:NSInvalidArgumentException format:@"a decision branch is not a branch"];
-            }
             [_branches addObject:branch];
         }
     }
@@ -144,89 +150,184 @@ typedef NS_ENUM(NSInteger, RevenantGKBranchKind) {
 
 @end
 
-static double RevenantGKEntropy(NSArray *actions)
+typedef struct {
+    NSArray *rows;
+    NSArray *actions;
+    NSArray *attributes;
+    NSInteger *classOf;
+    NSInteger classCount;
+    NSArray *classRepresentative;
+} RevenantGKLearning;
+
+typedef NS_ENUM(NSInteger, RevenantGKSplitKind) {
+    RevenantGKSplitEqual = 0,
+    RevenantGKSplitAtMost
+};
+
+typedef struct {
+    NSUInteger column;
+    RevenantGKSplitKind kind;
+    __unsafe_unretained id value;
+    double threshold;
+    double gain;
+} RevenantGKSplit;
+
+static double RevenantGKEntropy(const NSInteger *counts, NSInteger classes, NSInteger total)
 {
-    NSMutableDictionary<id, NSNumber *> *counts = [NSMutableDictionary dictionary];
-    for (id action in actions) {
-        counts[action] = @([counts[action] integerValue] + 1);
+    if (total == 0) {
+        return 0.0;
     }
-    double total = (double)[actions count];
     double entropy = 0.0;
-    for (NSNumber *count in [counts allValues]) {
-        double p = [count doubleValue] / total;
-        entropy -= p * log2(p);
+    for (NSInteger index = 0; index < classes; index++) {
+        if (counts[index] > 0) {
+            double p = (double)counts[index] / (double)total;
+            entropy -= p * log2(p);
+        }
     }
     return entropy;
 }
 
-static GKDecisionNode *RevenantGKLearn(NSArray<NSArray *> *examples, NSArray *actions, NSArray *attributes, NSArray<NSNumber *> *columns)
+static id RevenantGKValue(RevenantGKLearning *learning, NSNumber *row, NSUInteger column)
 {
-    NSMutableDictionary<id, NSNumber *> *actionCounts = [NSMutableDictionary dictionary];
-    for (id action in actions) {
-        actionCounts[action] = @([actionCounts[action] integerValue] + 1);
+    return ((NSArray *)learning->rows[[row integerValue]])[column];
+}
+
+static double RevenantGKSplitGain(RevenantGKLearning *learning, NSArray *subset, RevenantGKSplit *split)
+{
+    NSInteger classes = learning->classCount;
+    NSInteger *all = calloc((size_t)classes, sizeof(NSInteger));
+    NSInteger *left = calloc((size_t)classes, sizeof(NSInteger));
+    NSInteger *right = calloc((size_t)classes, sizeof(NSInteger));
+    NSInteger leftCount = 0, rightCount = 0;
+    for (NSNumber *row in subset) {
+        NSInteger cls = learning->classOf[[row integerValue]];
+        all[cls]++;
+        id value = RevenantGKValue(learning, row, split->column);
+        BOOL toLeft;
+        if (split->kind == RevenantGKSplitEqual) {
+            toLeft = [value isEqual:split->value];
+        } else {
+            toLeft = [value isKindOfClass:[NSNumber class]] && [(NSNumber *)value doubleValue] <= split->threshold;
+        }
+        if (toLeft) {
+            left[cls]++;
+            leftCount++;
+        } else {
+            right[cls]++;
+            rightCount++;
+        }
     }
-    if ([actionCounts count] == 1 || [columns count] == 0) {
-        id chosen = actions[0];
-        NSInteger best = -1;
-        for (id action in actions) {
-            NSInteger count = [actionCounts[action] integerValue];
-            if (count > best) {
-                best = count;
-                chosen = action;
+    NSInteger count = (NSInteger)[subset count];
+    double remaining = ((double)leftCount / (double)count) * RevenantGKEntropy(left, classes, leftCount)
+        + ((double)rightCount / (double)count) * RevenantGKEntropy(right, classes, rightCount);
+    double gain = RevenantGKEntropy(all, classes, count) - remaining;
+    free(all);
+    free(left);
+    free(right);
+    return gain;
+}
+
+static GKDecisionNode *RevenantGKLearn(RevenantGKLearning *learning, NSArray *subset, NSArray *columns)
+{
+    NSInteger classes = learning->classCount;
+    NSInteger *counts = calloc((size_t)classes, sizeof(NSInteger));
+    for (NSNumber *row in subset) {
+        counts[learning->classOf[[row integerValue]]]++;
+    }
+    NSInteger present = 0, majority = 0;
+    for (NSInteger index = 0; index < classes; index++) {
+        if (counts[index] > 0) {
+            present++;
+        }
+        if (counts[index] > counts[majority]) {
+            majority = index;
+        }
+    }
+    free(counts);
+    if (present <= 1 || [columns count] == 0) {
+        return [[GKDecisionNode alloc] initWithRevenantAttribute:learning->classRepresentative[majority]];
+    }
+
+    NSMutableArray *candidates = [NSMutableArray array];
+    double best = 1e-12;
+    for (NSNumber *candidate in columns) {
+        NSUInteger column = [candidate unsignedIntegerValue];
+        NSMutableArray *distinct = [NSMutableArray array];
+        BOOL numeric = YES;
+        for (NSNumber *row in subset) {
+            id value = RevenantGKValue(learning, row, column);
+            if (![value isKindOfClass:[NSNumber class]]) {
+                numeric = NO;
+            }
+            BOOL seen = NO;
+            for (id known in distinct) {
+                if ([known isEqual:value]) {
+                    seen = YES;
+                    break;
+                }
+            }
+            if (!seen) {
+                [distinct addObject:value];
             }
         }
-        return [[GKDecisionNode alloc] initWithRevenantAttribute:chosen];
-    }
-    double base = RevenantGKEntropy(actions);
-    NSUInteger bestColumn = 0;
-    double bestGain = -INFINITY;
-    for (NSUInteger index = 0; index < [columns count]; index++) {
-        NSUInteger column = [columns[index] unsignedIntegerValue];
-        NSMutableDictionary<id, NSMutableArray *> *groups = [NSMutableDictionary dictionary];
-        NSMutableArray *order = [NSMutableArray array];
-        for (NSUInteger row = 0; row < [examples count]; row++) {
-            id value = examples[row][column];
-            if (!groups[value]) {
-                groups[value] = [NSMutableArray array];
-                [order addObject:value];
+        if ([distinct count] < 2) {
+            continue;
+        }
+        for (id value in distinct) {
+            RevenantGKSplit split = {column, RevenantGKSplitEqual, value, 0.0, 0.0};
+            split.gain = RevenantGKSplitGain(learning, subset, &split);
+            if (split.gain > best + 1e-12) {
+                best = split.gain;
+                [candidates removeAllObjects];
             }
-            [groups[value] addObject:actions[row]];
-        }
-        double remaining = 0.0;
-        for (id value in order) {
-            remaining += ((double)[groups[value] count] / (double)[actions count]) * RevenantGKEntropy(groups[value]);
-        }
-        double gain = base - remaining;
-        if (gain > bestGain) {
-            bestGain = gain;
-            bestColumn = index;
-        }
-    }
-    NSUInteger column = [columns[bestColumn] unsignedIntegerValue];
-    GKDecisionNode *node = [[GKDecisionNode alloc] initWithRevenantAttribute:attributes[column]];
-    NSMutableArray *values = [NSMutableArray array];
-    for (NSArray *example in examples) {
-        if (![values containsObject:example[column]]) {
-            [values addObject:example[column]];
-        }
-    }
-    NSMutableArray<NSNumber *> *rest = [NSMutableArray array];
-    for (NSUInteger index = 0; index < [columns count]; index++) {
-        if (index != bestColumn) {
-            [rest addObject:columns[index]];
-        }
-    }
-    for (id value in values) {
-        NSMutableArray *subExamples = [NSMutableArray array];
-        NSMutableArray *subActions = [NSMutableArray array];
-        for (NSUInteger row = 0; row < [examples count]; row++) {
-            if ([examples[row][column] isEqual:value]) {
-                [subExamples addObject:examples[row]];
-                [subActions addObject:actions[row]];
+            if (split.gain >= best - 1e-12) {
+                [candidates addObject:[NSValue valueWithBytes:&split objCType:@encode(RevenantGKSplit)]];
             }
         }
-        GKDecisionNode *child = RevenantGKLearn(subExamples, subActions, attributes, rest);
-        [node revenant_addBranch:[[RevenantGKDecisionBranch alloc] initWithKind:RevenantGKBranchValue object:value child:child]];
+        if (numeric) {
+            NSArray *sorted = [distinct sortedArrayUsingSelector:@selector(compare:)];
+            for (NSUInteger index = 0; index + 1 < [sorted count]; index++) {
+                double cut = ([sorted[index] doubleValue] + [sorted[index + 1] doubleValue]) / 2.0;
+                RevenantGKSplit split = {column, RevenantGKSplitAtMost, nil, cut, 0.0};
+                split.gain = RevenantGKSplitGain(learning, subset, &split);
+                if (split.gain > best + 1e-12) {
+                    best = split.gain;
+                    [candidates removeAllObjects];
+                }
+                if (split.gain >= best - 1e-12) {
+                    [candidates addObject:[NSValue valueWithBytes:&split objCType:@encode(RevenantGKSplit)]];
+                }
+            }
+        }
+    }
+    if ([candidates count] == 0) {
+        return [[GKDecisionNode alloc] initWithRevenantAttribute:learning->classRepresentative[majority]];
+    }
+    NSUInteger pick = [candidates count] == 1 ? 0 : [[GKRandomSource sharedRandom] nextIntWithUpperBound:[candidates count]];
+    RevenantGKSplit chosen;
+    [candidates[pick] getValue:&chosen];
+
+    GKDecisionNode *node = [[GKDecisionNode alloc] initWithRevenantAttribute:learning->attributes[chosen.column]];
+    NSMutableArray *inside = [NSMutableArray array];
+    NSMutableArray *outside = [NSMutableArray array];
+    for (NSNumber *row in subset) {
+        id value = RevenantGKValue(learning, row, chosen.column);
+        BOOL toInside;
+        if (chosen.kind == RevenantGKSplitEqual) {
+            toInside = [value isEqual:chosen.value];
+        } else {
+            toInside = [value isKindOfClass:[NSNumber class]] && [(NSNumber *)value doubleValue] <= chosen.threshold;
+        }
+        [toInside ? inside : outside addObject:row];
+    }
+    GKDecisionNode *insideChild = RevenantGKLearn(learning, inside, columns);
+    GKDecisionNode *outsideChild = RevenantGKLearn(learning, outside, columns);
+    if (chosen.kind == RevenantGKSplitEqual) {
+        [node revenant_addBranch:[[RevenantGKDecisionBranch alloc] initWithKind:RevenantGKBranchValue object:chosen.value child:insideChild]];
+        [node revenant_addBranch:[[RevenantGKDecisionBranch alloc] initWithKind:RevenantGKBranchOther object:nil child:outsideChild]];
+    } else {
+        [node revenant_addBranch:[[RevenantGKDecisionBranch alloc] initWithKind:RevenantGKBranchAtMost object:@(chosen.threshold) child:insideChild]];
+        [node revenant_addBranch:[[RevenantGKDecisionBranch alloc] initWithKind:RevenantGKBranchAbove object:@(chosen.threshold) child:outsideChild]];
     }
     return node;
 }
@@ -268,11 +369,37 @@ static GKDecisionNode *RevenantGKLearn(NSArray<NSArray *> *examples, NSArray *ac
         } else if ([examples count] == 0) {
             _root = [[GKDecisionNode alloc] initWithRevenantAttribute:nil];
         } else {
-            NSMutableArray<NSNumber *> *columns = [NSMutableArray array];
+            NSMutableArray *classRepresentative = [NSMutableArray array];
+            NSMutableArray *classOfList = [NSMutableArray array];
+            for (id action in actions) {
+                NSInteger found = -1;
+                for (NSUInteger index = 0; index < [classRepresentative count]; index++) {
+                    if ([classRepresentative[index] isEqual:action]) {
+                        found = (NSInteger)index;
+                        break;
+                    }
+                }
+                if (found < 0) {
+                    found = (NSInteger)[classRepresentative count];
+                    [classRepresentative addObject:action];
+                }
+                [classOfList addObject:@(found)];
+            }
+            NSInteger *classOf = calloc([actions count], sizeof(NSInteger));
+            for (NSUInteger index = 0; index < [classOfList count]; index++) {
+                classOf[index] = [classOfList[index] integerValue];
+            }
+            RevenantGKLearning learning = {examples, actions, attributes, classOf, (NSInteger)[classRepresentative count], classRepresentative};
+            NSMutableArray *rows = [NSMutableArray array];
+            for (NSUInteger index = 0; index < [examples count]; index++) {
+                [rows addObject:@(index)];
+            }
+            NSMutableArray *columns = [NSMutableArray array];
             for (NSUInteger index = 0; index < [attributes count]; index++) {
                 [columns addObject:@(index)];
             }
-            _root = RevenantGKLearn(examples, actions, attributes, columns);
+            _root = RevenantGKLearn(&learning, rows, columns);
+            free(classOf);
         }
     }
     return self;
@@ -311,6 +438,13 @@ static GKDecisionNode *RevenantGKLearn(NSArray<NSArray *> *examples, NSArray *ac
                 totalWeight += [branch.object integerValue];
             }
         }
+        BOOL numeric = NO;
+        for (RevenantGKDecisionBranch *branch in branches) {
+            if (branch.kind == RevenantGKBranchAtMost || branch.kind == RevenantGKBranchAbove) {
+                numeric = YES;
+                break;
+            }
+        }
         if (totalWeight > 0) {
             NSUInteger draw = [[self randomSource] nextIntWithUpperBound:(NSUInteger)totalWeight];
             NSUInteger running = 0;
@@ -324,6 +458,16 @@ static GKDecisionNode *RevenantGKLearn(NSArray<NSArray *> *examples, NSArray *ac
                     break;
                 }
             }
+        } else if (numeric) {
+            BOOL number = [answer isKindOfClass:[NSNumber class]];
+            double x = number ? [(NSNumber *)answer doubleValue] : -INFINITY;
+            for (RevenantGKDecisionBranch *branch in branches) {
+                double cut = [branch.object doubleValue];
+                if ((branch.kind == RevenantGKBranchAtMost && x <= cut) || (branch.kind == RevenantGKBranchAbove && x > cut)) {
+                    chosen = branch;
+                    break;
+                }
+            }
         } else {
             for (RevenantGKDecisionBranch *branch in branches) {
                 if (branch.kind == RevenantGKBranchValue && answer && [branch.object isEqual:answer]) {
@@ -333,6 +477,14 @@ static GKDecisionNode *RevenantGKLearn(NSArray<NSArray *> *examples, NSArray *ac
                 if (branch.kind == RevenantGKBranchPredicate && answer && [branch.object evaluateWithObject:answer]) {
                     chosen = branch;
                     break;
+                }
+            }
+            if (!chosen) {
+                for (RevenantGKDecisionBranch *branch in branches) {
+                    if (branch.kind == RevenantGKBranchOther) {
+                        chosen = branch;
+                        break;
+                    }
                 }
             }
         }
@@ -393,11 +545,7 @@ static GKDecisionNode *RevenantGKLearn(NSArray<NSArray *> *examples, NSArray *ac
 {
     self = [super init];
     if (self) {
-        id root = [coder decodeObjectForKey:@"RevenantGKRoot"];
-        if (root && ![root isKindOfClass:[GKDecisionNode class]]) {
-            [NSException raise:NSInvalidArgumentException format:@"the decision tree root is not a node"];
-        }
-        _root = root;
+        _root = [coder decodeObjectOfClass:[GKDecisionNode class] forKey:@"RevenantGKRoot"];
     }
     return self;
 }

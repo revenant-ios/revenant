@@ -489,6 +489,8 @@ else
         gameplaykit_noise = "gameplaykit_noise_test.lua",
         gameplaykit_strategist = "gameplaykit_strategist_test.lua",
         gameplaykit_tree = "gameplaykit_tree_test.lua",
+        gameplaykit_tree_numeric = "gameplaykit_tree_numeric_test.lua",
+        gameplaykit_minmax = "gameplaykit_minmax_test.lua",
         modelio_camera = "modelio_camera_test.lua",
         modelio_light = "modelio_light_test.lua",
         global_handles = "global_handles_test.lua",

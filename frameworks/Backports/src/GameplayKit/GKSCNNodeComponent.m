@@ -35,7 +35,7 @@
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    return [self initWithNode:[coder decodeObjectForKey:@"RevenantGKNode"]];
+    return [self initWithNode:[coder decodeObjectOfClass:[SCNNode class] forKey:@"RevenantGKNode"]];
 }
 
 @end

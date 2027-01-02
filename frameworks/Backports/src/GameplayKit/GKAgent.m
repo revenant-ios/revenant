@@ -421,7 +421,7 @@ static void RGKGoalForce(GKGoal *goal, GKAgent *agent, NSInteger d, const float 
                 }
             } else {
                 BOOL forward = [goal revenant_forward];
-                NSUInteger next = forward ? (segment + 1) % count : (segment + count - 1) % count;
+                NSUInteger next = forward ? (segment + 1) % count : segment;
                 if (!path.isCyclical && ((forward && segment + 1 >= count) || (!forward && segment == 0))) {
                     next = segment;
                 }

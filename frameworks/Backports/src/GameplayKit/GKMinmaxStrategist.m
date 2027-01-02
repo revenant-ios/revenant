@@ -1,5 +1,16 @@
 #import "RevenantGK.h"
 
+static BOOL RevenantGKIsTerminal(id<GKGameModel> model, id<GKGameModelPlayer> root)
+{
+    if ([model respondsToSelector:@selector(isWinForPlayer:)] && [model isWinForPlayer:root]) {
+        return YES;
+    }
+    if ([model respondsToSelector:@selector(isLossForPlayer:)] && [model isLossForPlayer:root]) {
+        return YES;
+    }
+    return NO;
+}
+
 static NSInteger RevenantGKTerminalScore(id<GKGameModel> model, id<GKGameModelPlayer> root)
 {
     if ([model respondsToSelector:@selector(isWinForPlayer:)] && [model isWinForPlayer:root]) {
@@ -14,11 +25,14 @@ static NSInteger RevenantGKTerminalScore(id<GKGameModel> model, id<GKGameModelPl
     return 0;
 }
 
-static NSInteger RevenantGKSearch(id<GKGameModel> model, NSInteger depth, id<GKGameModelPlayer> root, BOOL canUnapply)
+static NSInteger RevenantGKSearch(id<GKGameModel> model, NSInteger depth, id<GKGameModelPlayer> root, NSInteger alpha, NSInteger beta, BOOL canUnapply)
 {
+    if (RevenantGKIsTerminal(model, root)) {
+        return RevenantGKTerminalScore(model, root);
+    }
     id<GKGameModelPlayer> active = model.activePlayer;
-    NSArray *updates = active ? [model gameModelUpdatesForPlayer:active] : nil;
-    if (depth <= 0 || [updates count] == 0) {
+    NSArray *updates = (depth > 0 && active) ? [model gameModelUpdatesForPlayer:active] : nil;
+    if ([updates count] == 0) {
         return RevenantGKTerminalScore(model, root);
     }
     BOOL maximise = active.playerId == root.playerId;
@@ -27,15 +41,30 @@ static NSInteger RevenantGKSearch(id<GKGameModel> model, NSInteger depth, id<GKG
         NSInteger value;
         if (canUnapply) {
             [model applyGameModelUpdate:update];
-            value = RevenantGKSearch(model, depth - 1, root, canUnapply);
+            value = RevenantGKSearch(model, depth - 1, root, alpha, beta, canUnapply);
             [model unapplyGameModelUpdate:update];
         } else {
             id<GKGameModel> child = [model copyWithZone:nil];
             [child applyGameModelUpdate:update];
-            value = RevenantGKSearch(child, depth - 1, root, canUnapply);
+            value = RevenantGKSearch(child, depth - 1, root, alpha, beta, canUnapply);
         }
-        if (maximise ? value > best : value < best) {
-            best = value;
+        if (maximise) {
+            if (value > best) {
+                best = value;
+            }
+            if (best > alpha) {
+                alpha = best;
+            }
+        } else {
+            if (value < best) {
+                best = value;
+            }
+            if (best < beta) {
+                beta = best;
+            }
+        }
+        if (alpha >= beta) {
+            break;
         }
     }
     return best;
@@ -95,19 +124,25 @@ static NSInteger RevenantGKSearch(id<GKGameModel> model, NSInteger depth, id<GKG
     if (![[_gameModel players] containsObject:player]) {
         return scored;
     }
+    if (![_gameModel respondsToSelector:@selector(scoreForPlayer:)]) {
+        return scored;
+    }
+    if (RevenantGKIsTerminal(_gameModel, player)) {
+        return scored;
+    }
     NSArray *updates = [_gameModel gameModelUpdatesForPlayer:player];
     BOOL canUnapply = [_gameModel respondsToSelector:@selector(unapplyGameModelUpdate:)];
-    id<GKGameModel> search = canUnapply ? _gameModel : [_gameModel copyWithZone:nil];
+    id<GKGameModel> search = [_gameModel copyWithZone:nil];
     for (id<GKGameModelUpdate> update in updates) {
         NSInteger value;
         if (canUnapply) {
             [search applyGameModelUpdate:update];
-            value = RevenantGKSearch(search, _maxLookAheadDepth - 1, player, canUnapply);
+            value = RevenantGKSearch(search, _maxLookAheadDepth - 1, player, GKGameModelMinScore - 1, GKGameModelMaxScore + 1, canUnapply);
             [search unapplyGameModelUpdate:update];
         } else {
             id<GKGameModel> child = [search copyWithZone:nil];
             [child applyGameModelUpdate:update];
-            value = RevenantGKSearch(child, _maxLookAheadDepth - 1, player, canUnapply);
+            value = RevenantGKSearch(child, _maxLookAheadDepth - 1, player, GKGameModelMinScore - 1, GKGameModelMaxScore + 1, canUnapply);
         }
         update.value = value;
         [scored addObject:update];
