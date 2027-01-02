@@ -463,7 +463,10 @@ else
         mediaaccessibility_captions = "mediaaccessibility_captions_test.lua",
         mediatoolbox_names = "mediatoolbox_names_test.lua",
         missing_report = "missing_report_test.lua",
+        multipeer_api = "multipeerconnectivity_api_test.lua",
+        multipeer_session = "multipeerconnectivity_session_test.lua",
         multipeer_peer = "multipeerconnectivity_peer_test.lua",
+        multipeer_protocol = "multipeerconnectivity_protocol_test.lua",
         naturallanguage = "nl_test.lua",
         naturallanguageoverlay = "natural_language_overlay_test.lua",
         nested_project = "nested_project_test.lua",
@@ -543,6 +546,7 @@ local RUNTIME_DIRECT = {
     "IOSurfaceBackports",
     "ImageCaptureCoreBackports",
     "MetalBackports",
+    "MultipeerConnectivityBackports",
     "OpenGLESBackports",
     "PassKitBackports",
     "PhotosBackports",
@@ -662,6 +666,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("screenshot_notification")
         add_tests("directory_attributes")
         add_tests("photos_assets")
+        add_tests("multipeer_session")
+        add_tests("multipeer_ui")
         add_tests("weak_class_binding")
         add_tests("missing_class_binding")
         add_tests("keybag_lock_state")
