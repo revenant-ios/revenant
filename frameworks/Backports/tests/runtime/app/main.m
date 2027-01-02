@@ -88,6 +88,8 @@ static int revenant_selected(const char *selection, const char *name)
     return 0;
 }
 
+void revenant_measure_coretext_fallback_probe(void);
+
 int main(int argc, char **argv)
 {
     if (getuid() == 0) {
@@ -108,6 +110,12 @@ int main(int argc, char **argv)
         return 1;
     }
     @autoreleasepool {
+        for (int index = 1; index + 1 < argc; index++) {
+            if (strcmp(argv[index], "--measure") == 0 && strcmp(argv[index + 1], "coretext_fallback_probe") == 0) {
+                revenant_measure_coretext_fallback_probe();
+                return 0;
+            }
+        }
         revenant_failed_checks = [NSMutableArray array];
         const char *selection = NULL;
         for (int index = 1; index + 1 < argc; index++) {
