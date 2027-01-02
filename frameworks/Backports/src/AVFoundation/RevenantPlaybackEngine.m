@@ -275,11 +275,14 @@ static dispatch_queue_t RevenantRenderQueue(void)
 
 @end
 
-static BOOL RevenantPendingCovers(NSArray *jobs, NSUInteger generation, CMTime time, CMTime step)
+static BOOL RevenantOffers(NSArray *jobs, NSUInteger generation, CMTime frameTime, CMTime now, CMTime step)
 {
+    if (RevenantCovers(frameTime, now, step))
+        return YES;
+    CMTime half = CMTimeMultiplyByFloat64(step, 0.5);
     for (id job in jobs) {
         RevenantPlaybackJob *pending = job;
-        if (pending.generation == generation && RevenantCovers(pending.time, time, step))
+        if (pending.generation == generation && RevenantCovers(pending.time, now, step) && !RevenantCovers(pending.time, now, half))
             return YES;
     }
     return NO;
@@ -597,7 +600,7 @@ static BOOL RevenantPendingCovers(NSArray *jobs, NSUInteger generation, CMTime t
     [self requestFramesAheadOfItemTime:now];
     [_lock lock];
     RevenantReadyFrame *ready = _error ? nil : [self readyFrameAtTimeLocked:now];
-    BOOL fresh = ready && ready.generation == _generation && _composition && !RevenantPendingCovers(_jobs, _generation, now, CMTimeMultiplyByFloat64(RevenantFrameStep(_composition), 0.5))
+    BOOL fresh = ready && ready.generation == _generation && _composition && RevenantOffers(_jobs, _generation, ready.time, now, RevenantFrameStep(_composition))
         && (!CMTIME_IS_VALID(_presented) || CMTimeCompare(ready.time, _presented) != 0);
     CVPixelBufferRef frame = fresh ? (CVPixelBufferRef)CFRetain(ready.buffer) : NULL;
     CMTime frameTime = fresh ? ready.time : kCMTimeInvalid;
@@ -772,7 +775,7 @@ static BOOL RevenantPendingCovers(NSArray *jobs, NSUInteger generation, CMTime t
     [_lock lock];
     RevenantReadyFrame *frame = _error ? nil : [self readyFrameAtTimeLocked:time];
     BOOL fresh = frame && _composition && frame.generation == _generation && CMTimeCompare(frame.time, time) <= 0
-        && !RevenantPendingCovers(_jobs, _generation, time, CMTimeMultiplyByFloat64(RevenantFrameStep(_composition), 0.5))
+        && RevenantOffers(_jobs, _generation, frame.time, time, RevenantFrameStep(_composition))
         && (!CMTIME_IS_VALID(_delivered) || CMTimeCompare(frame.time, _delivered) != 0);
     [_lock unlock];
     return fresh;
