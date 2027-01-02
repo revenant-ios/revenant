@@ -557,6 +557,103 @@ Open, not done:
 - The phone check is a build target with a documented run, not a test in the `xmake test` run, and the view check reads
   the bound renderbuffer, not the pixels on the screen.
 
+## Atlas: SKTextureAtlas
+
+`SKTextureAtlas` loads the compiled atlas that Xcode's asset compiler writes (`name.atlasc`, a folder with a property
+list and the packed sheets). `SKTextureAtlas8.m` reads the list with `NSPropertyListSerialization`, which iOS 6 reads
+in binary as well, and `SpriteKitTextureAtlas7.m` is the class. Frames are textures of the sheet.
+
+Scale of a frame: the file name of its sheet carries the scale. `in.1@2x.png` holds `@2x` frames, `in.1.png` holds 1x
+frames. The list's `textureRect`, `spriteOffset` and `spriteSourceSize` are in pixels of the sheet, and SpriteKit divides
+the offset and the source size by the sheet's scale to get points. The frame's name does not decide it: a frame called
+`two.png` on a `@2x` sheet is half its pixel size, and a frame called `one@2x.png` on a 1x sheet is not divided. Measured
+on the Mac with `TextureAtlas` (the asset compiler in Xcode): a 24 by 20 pixel `@2x` frame with `spriteSourceSize` 24 by
+20 has size 12 by 10 points, and a 16 by 8 pixel `@2x` frame has size 8 by 4.
+
+- `textureRect` is the frame's pixel rectangle normalised to the sheet, with the origin at the bottom left, as SpriteKit
+  reports it. `size` is the frame's untrimmed size in points.
+- A trimmed frame is drawn at its offset in points: its bottom-left corner sits at the offset from the sprite's
+  bottom-left corner, scaled by the sprite's size over the texture's size. Its image is the rectangle's size in pixels
+  divided by the scale. A rotated frame is stored turned 90 degrees in the sheet: its unrotated image is the rectangle's
+  height by its width, and the sheet point `(sx, sy)` (from the rectangle's top-left) holds image point
+  `(ix, iy) = (sy, imageHeight - 1 - sx)`. The draw path takes the geometry in points and the sheet coordinates in pixels.
+  Plain frames take the ordinary path.
+- `textureNamed:` looks up candidates in this order: the exact name; then, for a screen of scale s, `name@Sx~device.png`
+  and `name@Sx.png` for the scales S the screen uses, then `name.png`. A name with `@` or ending in `.png` is looked up
+  as it is (with `.png` added where needed). `~device` is `~iphone` on an iPhone and `~ipad` on an iPad. On a 2x screen
+  the scales are 2, then 1: a frame that exists only as `@3x` is not used. The order is measured on the Mac at scale 2:
+  - a `@3x`-only frame `f` gives the placeholder (`textureNamed:@"f@3x.png"` finds it);
+  - with a 1x frame `g.png` and a `@3x` frame `g@3x.png`, `g` gives the 1x frame;
+  - with `k@2x.png` and `k@2x~iphone.png`, `k` gives `k@2x.png` on the Mac, which is not an iPhone, and the explicit
+    name `k@2x~iphone.png` gives the `~iphone` frame.
+  On a 1x screen the backport uses the 1x frame, then `@2x`, then `@3x`, so that a frame that exists only as `@2x` is
+  drawn at its points size. That order is not measured: the Mac is a 2x screen, and no 1x firmware is installed for the
+  emulator. The `~ipad` choice on an iPad is not measured on an iPad; `spritekit_atlas_2x` covers the iPhone rule.
+- `textureNames` lists the frames in the list's order, then the aliases of each frame, as SpriteKit lists them: a frame
+  with an alias is found by both names and both are listed.
+- A frame whose sheet cannot be read gives the placeholder, as an unknown name does. A subimage without a name, or with
+  a size that cannot be read, is skipped and does not raise.
+- Sheets are held by the atlas that loaded them and by every texture drawn from them. A second `atlasNamed:` of the same
+  folder returns the same atlas while any atlas or texture of it is alive, so the textures are the same objects.
+  A texture keeps its sheet even when its atlas has been released; the atlas does not keep the textures.
+- Preloading (`preloadWithCompletionHandler:` and `preloadTextureAtlasesNamed:withCompletionHandler:`) runs on a background
+  queue. It decodes each sheet once, into the one image that the atlas keeps, so the first use does not decode again.
+  The handler is called off the main thread; Apple's queue is not identified. A sheet stays in memory while the
+  application keeps its atlas (or a texture of it); when both are released, the sheet is released, and the next
+  `atlasNamed:` reads it again. Apple's release rule is not measured.
+- `atlasNamed:` reads `name.atlasc` from the main bundle. An uncompiled `name.atlas` folder gives an atlas with no names,
+  as on the Mac.
+- `atlasWithDictionary:` takes `NSURL`, `NSString` and `UIImage` values, one texture each. Any other class raises
+  `NSInvalidArgumentException`, as SpriteKit does.
+
+Checked against the macOS SpriteKit:
+
+- `spritekit_atlas_2x` (host, `atlas2x_apple_main.m` and `atlas_backport_main.m`, test `spritekit_atlas_2x`): the sizes,
+  normalised rectangles and the selections of a compiled `@2x` atlas and of a ladder of 1x, 2x and 3x sheets agree with
+  SpriteKit's on the Mac; the 1x and iPad rules are the backport's own and are marked so in the test.
+- `spritekit_atlas`, `spritekit_atlas_scale` (host): the names, sizes and normalised rectangles of a compiled test atlas,
+  and of a folder with `foo.png`, `foo@2x.png` and an alias, agree with SpriteKit's.
+- iOS 6.1.3 emulator, `spritekit_atlas`: a plain, a trimmed and a rotated 1x frame, each 12 by 12 pixel grid agrees with
+  SpriteKit's drawing of the same atlas to 2 levels; the negative control fails.
+- iOS 6.1.3 emulator, `spritekit_atlas_2x`: the plain, trimmed and rotated `@2x` frames have their sizes in points and
+  each 12 by 12 grid agrees with SpriteKit's drawing to 2 levels; the negative control fails. On the previous commit the
+  sizes are doubled and the grids differ by up to 251 levels.
+- iOS 6.1.3 emulator, `spritekit_atlas_more`: the scale choice, the alias, the placeholder for an unreadable sheet, the
+  sharing of atlases and the off-main-thread preload; its negative control fails. On the previous commit the same case
+  fails: the loader raises on a subimage without a name.
+- iOS 6.1.3 emulator, `spritekit_atlas_preload`: after the preload the atlas still holds its sheet, the texture uses the
+  same image, and the first use is faster than a cold first use: 6.2 ms against 41.9 ms on the emulator, including the
+  draw. The negative control fails.
+  On the previous commit the sheet was released after the preload and the first use cost the same as a cold one
+  (41.8 ms against 40.2 ms).
+
+The draw checks are on the emulator; the host compares the metadata only, because on the Mac the sprite's draw is
+SpriteKit's own.
+
+Not matched:
+
+- `.spriteatlas` folders in an asset catalog (`Assets.car`) are not read. The catalog reader looks up one rendition by
+  its name and cannot list the members of a group, so a sprite atlas in a catalog is not read by this backport.
+- The queue that SpriteKit's preload handler runs on is not identified; this backport uses a background queue.
+- `atlasWithDictionary:` does not pack the images into a sheet. SpriteKit packs them, so its `textureRect` of each
+  texture is a packed rectangle of a sheet, while this backport gives each texture the whole image. The drawn pixels
+  are the same.
+- The pixels of the placeholder for an unknown name.
+- Trimmed frames under `centerRect` (nine-slice): the trim is not applied there.
+- The 1x and 3x selection rules above, the iPad `~ipad` choice and the release rule of a preloaded sheet are not measured
+  on a device or on Apple's system.
+- The memory of one decoded copy of a sheet is not measured; the copy is one by construction (the decoded image is the
+  only one kept, and the file's image is released when decoding ends).
+- A crop or a draw inside a frame of a trimmed atlas is not measured beyond the grids above.
+
+Cost: a plain scene of eight sprites, four with a texture and four with a colour, measured on the iPhone 4S with the
+render path before and after this change: 2.52 and 2.52 ms per frame before, 2.53 and 2.52 ms after. The only added
+work for a plain sprite is one call that reads whether its texture is a frame, and it is within the noise.
+
+The atlas frame draw path changed after that measurement (points for the geometry, pixels for the sheet coordinates,
+and the frame's scale from its sheet). Its per-sprite arithmetic is the same, but it has not been measured on the
+phone: the phone benchmark does not draw atlas frames. The number is open until it is measured.
+
 ## Drawing: batches and the OpenGL ES 2 layer
 
 The view draws the scene each frame in two steps. `frameworks/Backports/src/SpriteKit/SKRender8.m` (plain C and

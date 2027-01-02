@@ -1,5 +1,6 @@
 #import "RevenantCloudKit.h"
 #import <CloudKit/CloudKit.h>
+#import <Security/Security.h>
 #import <stdio.h>
 
 static int failures;
@@ -30,21 +31,23 @@ static void checkEscaping(void)
 
 static void checkKeychain(void)
 {
-    [[RevenantCKCredentials shared] setWebAuthToken:nil forContainer:TestContainer environment:@"development"];
-    expect([[RevenantCKCredentials shared] webAuthTokenForContainer:TestContainer environment:@"development"] == nil,
+    SecKeychainSetUserInteractionAllowed(false);
+    NSString *container = [@"iCloud.org.revenant.test." stringByAppendingString:[[NSUUID UUID] UUIDString]];
+    [[RevenantCKCredentials shared] setWebAuthToken:nil forContainer:container environment:@"development"];
+    expect([[RevenantCKCredentials shared] webAuthTokenForContainer:container environment:@"development"] == nil,
            "no web auth token is stored before the test");
-    int32_t stored = [[RevenantCKCredentials shared] setWebAuthToken:@"first+token/1=" forContainer:TestContainer
+    int32_t stored = [[RevenantCKCredentials shared] setWebAuthToken:@"first+token/1=" forContainer:container
                                                          environment:@"development"];
     expect(stored == 0, "a web auth token is stored in the keychain");
-    expect([[[RevenantCKCredentials shared] webAuthTokenForContainer:TestContainer environment:@"development"]
+    expect([[[RevenantCKCredentials shared] webAuthTokenForContainer:container environment:@"development"]
             isEqualToString:@"first+token/1="], "the stored web auth token reads back unchanged");
-    expect([[RevenantCKCredentials shared] webAuthTokenForContainer:TestContainer environment:@"production"] == nil,
+    expect([[RevenantCKCredentials shared] webAuthTokenForContainer:container environment:@"production"] == nil,
            "a web auth token is kept per environment");
-    stored = [[RevenantCKCredentials shared] setWebAuthToken:@"second" forContainer:TestContainer environment:@"development"];
-    expect(stored == 0 && [[[RevenantCKCredentials shared] webAuthTokenForContainer:TestContainer environment:@"development"]
+    stored = [[RevenantCKCredentials shared] setWebAuthToken:@"second" forContainer:container environment:@"development"];
+    expect(stored == 0 && [[[RevenantCKCredentials shared] webAuthTokenForContainer:container environment:@"development"]
            isEqualToString:@"second"], "storing again replaces the web auth token");
-    [[RevenantCKCredentials shared] setWebAuthToken:nil forContainer:TestContainer environment:@"development"];
-    expect([[RevenantCKCredentials shared] webAuthTokenForContainer:TestContainer environment:@"development"] == nil,
+    [[RevenantCKCredentials shared] setWebAuthToken:nil forContainer:container environment:@"development"];
+    expect([[RevenantCKCredentials shared] webAuthTokenForContainer:container environment:@"development"] == nil,
            "clearing the web auth token removes it");
 }
 

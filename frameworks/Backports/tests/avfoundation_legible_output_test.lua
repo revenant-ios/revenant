@@ -7,6 +7,7 @@ local LEGIBLE = {
     path.join(SOURCES, "AVPlayerItemLegibleOutput7.m"),
     path.join(SOURCES, "AVPlayerItemLegibleCues7.m"),
     path.join(SOURCES, "AVPlayerItem+LegibleOutput7.m"),
+    path.join(SOURCES, "RevenantVideoOutputItem.m"),
 }
 
 local function clang()

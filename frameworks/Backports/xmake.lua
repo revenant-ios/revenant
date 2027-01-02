@@ -406,6 +406,7 @@ if is_plat("iphoneos") and not SELECTED then
         add_files("src/SpriteKit/SpriteKitScene8.m")
         add_files("src/SpriteKit/SpriteKitShape7.m")
         add_files("src/SpriteKit/SpriteKitSprite7.m")
+        add_files("src/SpriteKit/SKTextureAtlas8.m")
         add_files("src/SpriteKit/SpriteKitTexture7.m")
         add_files("src/SpriteKit/SpriteKitView7.m")
         add_mflags("-fobjc-arc")
@@ -466,9 +467,12 @@ else
         audiotoolbox_listeners_race = "audiotoolbox_listeners_race_test.lua",
         avfoundation_compositing_export = "avfoundation_compositing_export_test.lua",
         avfoundation_compositing_export_defects = "avfoundation_compositing_export_defects_test.lua",
+        avfoundation_automatic_selection = "avfoundation_automatic_selection_test.lua",
         avfoundation_content_information = "avfoundation_content_information_test.lua",
         avfoundation_legible_output = "avfoundation_legible_output_test.lua",
         avfoundation_legible_tracks = "avfoundation_legible_tracks_test.lua",
+        avfoundation_playback_compositor = "avfoundation_playback_compositor_test.lua",
+        avfoundation_legible_timing = "avfoundation_legible_timing_test.lua",
         avfoundation_legible_read = "avfoundation_legible_read_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
@@ -480,10 +484,21 @@ else
         cloudkit_request_bodies = "cloudkit_request_bodies_test.lua",
         cloudkit_credentials = "cloudkit_credentials_test.lua",
         cloudkit_transport = "cloudkit_transport_test.lua",
+        cloudkit_assets = "cloudkit_assets_test.lua",
         cryptotokenkit_tlv_atr = "cryptotokenkit_tlv_atr_test.lua",
         data_classes = "data_classes_test.lua",
         facts_folder = "facts_folder_test.lua",
         forwarders = "forwarders_test.lua",
+        gameplaykit_agent = "gameplaykit_agent_test.lua",
+        gameplaykit_components = "gameplaykit_components_test.lua",
+        gameplaykit_goals = "gameplaykit_goals_test.lua",
+        gameplaykit_noise = "gameplaykit_noise_test.lua",
+        gameplaykit_strategist = "gameplaykit_strategist_test.lua",
+        gameplaykit_tree = "gameplaykit_tree_test.lua",
+        gameplaykit_tree_numeric = "gameplaykit_tree_numeric_test.lua",
+        gameplaykit_minmax = "gameplaykit_minmax_test.lua",
+        modelio_camera = "modelio_camera_test.lua",
+        modelio_light = "modelio_light_test.lua",
         global_handles = "global_handles_test.lua",
         foundation_base64 = "foundation_base64_test.lua",
         foundation_url_resource_values = "foundation_url_resource_values_test.lua",
@@ -540,6 +555,9 @@ else
         spritekit_keyframes = "spritekit_keyframes_test.lua",
         spritekit_render = "spritekit_render_test.lua",
         spritekit_crop_asan = "spritekit_crop_asan_test.lua",
+        spritekit_atlas = "spritekit_atlas_test.lua",
+        spritekit_atlas_scale = "spritekit_atlas_scale_test.lua",
+        spritekit_atlas_2x = "spritekit_atlas_2x_test.lua",
         spritekit_values = "spritekit_values_test.lua",
         storekit = "storekit_test.lua",
         translationbehaviour = "translation_behaviour_test.lua",
@@ -585,6 +603,8 @@ local RUNTIME_DIRECT = {
     "CoreTextBackports",
     "CryptoTokenKitBackports",
     "FoundationBackports",
+    "GameplayKitBackports",
+    "ModelIOBackports",
     "HealthKitBackports",
     "IOSurfaceBackports",
     "ImageCaptureCoreBackports",
@@ -700,6 +720,9 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_deps("backports_runtime_app", "RevenantWeakProbe", "RevenantMissingProbe", "RevenantSystemProbe", "RevenantStaleUserProbe")
         add_packages("emulator-guest", "emulator", "swiftshader")
         add_tests("hooks_installed")
+        add_tests("automatic_selection")
+        add_tests("legible_read")
+        add_tests("playback_compositor")
         add_tests("foundation_url_components")
         add_tests("foundation_url_resource_values")
         add_tests("foundation_url_local_keys")
@@ -716,6 +739,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("missing_class_binding")
         add_tests("keybag_lock_state")
         add_tests("iosurface_surface")
+        add_tests("gameplaykit_classes")
+        add_tests("modelio_classes")
         add_tests("interpose_launch", {should_fail = true})
         add_tests("scenekit_render")
         add_tests("scenekit_members")
@@ -726,6 +751,10 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("spritekit_labels")
         add_tests("spritekit_camera")
         add_tests("spritekit_crop")
+        add_tests("spritekit_atlas")
+        add_tests("spritekit_atlas_more")
+        add_tests("spritekit_atlas_2x")
+        add_tests("spritekit_atlas_preload")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
         add_tests("written_methods")
@@ -777,6 +806,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("cloudkit_no_account")
         add_tests("cloudkit_token_archive")
         add_tests("cloudkit_operations")
+        add_tests("cloudkit_assets")
         add_tests("secure_collections")
         add_tests("coredata_model_cache")
         add_tests("contacts_ui")

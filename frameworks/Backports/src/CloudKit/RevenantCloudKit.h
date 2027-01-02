@@ -82,6 +82,11 @@ extern NSArray<NSString *> *_Nullable RevenantCKRecordAssetKeys(CKRecord *record
 extern NSArray<NSString *> *RevenantCKRecordAssetUploadKeys(CKRecord *record, CKRecordSavePolicy policy);
 extern BOOL RevenantCKRecordSendsAllKeys(CKRecord *record, CKRecordSavePolicy policy);
 extern NSDictionary *_Nullable RevenantCKAssetServerDocument(id _Nullable value);
+extern void RevenantCKAssetSetFileURL(CKAsset *asset, NSURL *fileURL);
+typedef void (^RevenantCKRecordProgress)(CKRecord *record, double fraction);
+typedef void (^RevenantCKRecordDelivery)(CKRecord *record, NSError *_Nullable error);
+extern void RevenantCKPrepareRecords(NSArray<CKRecord *> *records, CKOperation *_Nullable operation,
+                                     RevenantCKRecordProgress progress, RevenantCKRecordDelivery deliver, void (^finished)(void));
 extern NSArray *_Nullable RevenantCKAssetTokens(NSArray<CKRecord *> *records, CKRecordSavePolicy policy, NSError **error);
 extern NSDictionary *RevenantCKAssetToken(CKRecord *record, NSString *fieldName);
 extern NSString *_Nullable RevenantCKAssetUploadURL(NSDictionary *answer, NSString *recordName, NSString *fieldName);

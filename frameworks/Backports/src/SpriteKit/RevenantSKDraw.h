@@ -2,6 +2,7 @@
 #define RevenantSKDraw_h
 
 #import <Foundation/Foundation.h>
+#import <TargetConditionals.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <SpriteKit/SpriteKit.h>
 #import <objc/runtime.h>
@@ -18,6 +19,27 @@ typedef struct {
 } RevenantSKVertex;
 
 #define RevenantSKMaximumCropDepth 8
+
+#if TARGET_OS_IPHONE
+#define RevenantSKValueOfSize(s) [NSValue valueWithCGSize:(s)]
+#define RevenantSKValueOfRect(r) [NSValue valueWithCGRect:(r)]
+#define RevenantSKValueOfPoint(p) [NSValue valueWithCGPoint:(p)]
+#define RevenantSKSizeOfValue(v) [(v) CGSizeValue]
+#define RevenantSKRectOfValue(v) [(v) CGRectValue]
+#define RevenantSKPointOfValue(v) [(v) CGPointValue]
+#else
+#define RevenantSKValueOfSize(s) [NSValue valueWithSize:(s)]
+#define RevenantSKValueOfRect(r) [NSValue valueWithRect:(r)]
+#define RevenantSKValueOfPoint(p) [NSValue valueWithPoint:(p)]
+#define RevenantSKSizeOfValue(v) [(v) sizeValue]
+#define RevenantSKRectOfValue(v) [(v) rectValue]
+#define RevenantSKPointOfValue(v) [(v) pointValue]
+#endif
+
+CGRect RevenantSKAtlasNormalisedRect(CGRect pixels, CGSize sheet);
+NSArray *RevenantSKAtlasSubimages(NSString *plistPath);
+CGFloat RevenantSKSheetScale(NSString *sheetName);
+NSArray *RevenantSKAtlasCandidates(NSString *name, CGFloat scale, NSString *device);
 
 enum {
     RevenantSKRunDraw = 0,
@@ -117,6 +139,9 @@ typedef struct {
 
 RevenantSKRasterCache *RevenantSKRasterFor(SKNode *node, CGFloat pixelsPerPointX, CGFloat pixelsPerPointY);
 CGImageRef RevenantSKTextureImage(SKTexture *texture);
+#if TARGET_OS_IPHONE
+BOOL RevenantSKTextureTrim(SKTexture *texture, CGPoint *offset, CGSize *imageSize, CGSize *pixelSize, BOOL *rotated);
+#endif
 
 NSUInteger RevenantSKTileCount(size_t width, size_t height, NSUInteger maximum);
 RevenantSKTile RevenantSKTileFor(size_t width, size_t height, NSUInteger maximum, NSUInteger index);

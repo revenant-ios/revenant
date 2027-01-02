@@ -7,6 +7,7 @@ static const NSTimeInterval RevenantLegiblePausedCheck = 0.5;
 static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
 static const NSTimeInterval RevenantLegibleFirstRetry = 0.5;
 static const NSTimeInterval RevenantLegibleLongestRetry = 32.0;
+static const NSTimeInterval RevenantLegibleJump = 1.0;
 
 @implementation RevenantLegibleCue
 
@@ -44,6 +45,7 @@ static const NSTimeInterval RevenantLegibleLongestRetry = 32.0;
     CMPersistentTrackID _cueTrack;
     BOOL _cuesLoaded;
     BOOL _justLoaded;
+    NSInteger _lastCue;
     BOOL _reading;
     NSUInteger _generation;
     NSTimeInterval _retryDelay;
@@ -180,14 +182,14 @@ static const NSTimeInterval RevenantLegibleLongestRetry = 32.0;
 
 - (void)revenant_deliver:(RevenantLegibleCue *)cue
 {
-    NSArray *natives = (_nativeSubtypes.count && cue.sample) ? @[(__bridge id)cue.sample] : @[];
-    NSAttributedString *text = [[NSAttributedString alloc] initWithString:cue.text];
+    NSArray *strings = cue.text.length ? @[[[NSAttributedString alloc] initWithString:cue.text]] : @[];
+    NSArray *natives = (_nativeSubtypes.count && cue.sample && strings.count) ? @[(__bridge id)cue.sample] : @[];
     id<AVPlayerItemLegibleOutputPushDelegate> delegate = _delegate;
     dispatch_queue_t queue = _delegateQueue;
     CMTime start = cue.start;
     if (delegate && queue)
         dispatch_async(queue, ^{
-            [delegate legibleOutput:self didOutputAttributedStrings:@[text] nativeSampleBuffers:natives forItemTime:start];
+            [delegate legibleOutput:self didOutputAttributedStrings:strings nativeSampleBuffers:natives forItemTime:start];
         });
 }
 
@@ -199,6 +201,7 @@ static const NSTimeInterval RevenantLegibleLongestRetry = 32.0;
     _reading = NO;
     _generation++;
     _next = 0;
+    _lastCue = -1;
     _retryDelay = RevenantLegibleFirstRetry;
 }
 
@@ -242,6 +245,10 @@ static const NSTimeInterval RevenantLegibleLongestRetry = 32.0;
     AVPlayerItem *item = _item;
     if (!_attached || !item)
         return;
+    if (item.status != AVPlayerItemStatusReadyToPlay) {
+        [self revenant_arm:RevenantLegiblePausedCheck];
+        return;
+    }
     CMPersistentTrackID track = [self revenant_selectedTrackID:item];
     if (track != _cueTrack) {
         _cueTrack = track;
@@ -262,7 +269,10 @@ static const NSTimeInterval RevenantLegibleLongestRetry = 32.0;
         [self revenant_arm:RevenantLegiblePausedCheck];
         return;
     }
-    if (_justLoaded) {
+    BOOL progressed = CMTIME_IS_VALID(_lastTime) && CMTimeCompare(now, _lastTime) != 0;
+    BOOL jumped = !CMTIME_IS_VALID(_lastTime) || CMTimeCompare(now, _lastTime) < 0
+        || CMTimeGetSeconds(CMTimeSubtract(now, _lastTime)) > RevenantLegibleJump;
+    if (_justLoaded || jumped) {
         _justLoaded = NO;
         NSInteger active = -1;
         for (NSUInteger index = 0; index < _cues.count; index++) {
@@ -270,16 +280,10 @@ static const NSTimeInterval RevenantLegibleLongestRetry = 32.0;
                 break;
             active = (NSInteger)index;
         }
-        if (active >= 0)
+        if (active >= 0 && active != _lastCue)
             [self revenant_deliver:_cues[(NSUInteger)active]];
+        _lastCue = active;
         _next = active >= 0 ? (NSUInteger)active + 1 : 0;
-    }
-    BOOL progressed = CMTIME_IS_VALID(_lastTime) && CMTimeCompare(now, _lastTime) != 0;
-    if (CMTIME_IS_VALID(_lastTime) && CMTimeCompare(now, _lastTime) < 0) {
-        NSUInteger index = 0;
-        while (index < _cues.count && CMTimeCompare(((RevenantLegibleCue *)_cues[index]).start, now) <= 0)
-            index++;
-        _next = index;
     }
     _lastTime = now;
     CMTime horizon = CMTimeAdd(now, CMTimeMakeWithSeconds(_advanceInterval, 1000));
@@ -287,6 +291,7 @@ static const NSTimeInterval RevenantLegibleLongestRetry = 32.0;
         RevenantLegibleCue *cue = _cues[_next];
         if (CMTimeCompare(cue.start, horizon) > 0)
             break;
+        _lastCue = (NSInteger)_next;
         _next++;
         [self revenant_deliver:cue];
     }

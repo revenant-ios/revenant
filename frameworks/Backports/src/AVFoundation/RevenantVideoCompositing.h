@@ -17,4 +17,14 @@
 - (BOOL)revenant_isCancelled;
 - (BOOL)revenant_isFinished;
 - (void)revenant_waitUntilFinished;
+- (void)revenant_setCompletion:(void (^)(void))completion;
+- (void)finishCancelledRequest;
 @end
+
+extern NSString *const RevenantCompositionErrorDomain;
+NSError *RevenantCompositionError(NSString *reason);
+Class RevenantCompositorClassOf(AVVideoComposition *composition);
+BOOL RevenantSupportedPixelFormat(id format);
+CVPixelBufferRef RevenantConvertPixelBuffer(CVPixelBufferRef source, OSType format);
+CMPersistentTrackID RevenantTrackIDOf(id value);
+NSSet *RevenantRequiredTrackIDs(AVVideoComposition *composition, AVAsset *asset);
