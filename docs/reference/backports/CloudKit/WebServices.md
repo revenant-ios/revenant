@@ -196,7 +196,34 @@ item.
 
 The requests are sent with `NSURLConnection sendAsynchronousRequest:queue:`. Before, each request was scheduled on the run
 loop of the thread that started it; an operation runs on a queue thread whose run loop is not run, so the answers of those
-requests could not arrive. This is not proved on a device.
+requests could not arrive.
+
+Proved on iOS 6.1.3 in the emulator, by the runtime case `cloudkit_operations`: a loopback HTTP server runs in the app's
+process, and an `NSURLProtocol` routes `apple-cloudkit.com` requests to it, so `NSURLConnection`, the stream upload and the
+concurrent operation run on iOS 6. The case fetches on an `NSOperationQueue` and with released operations, queries two
+pages, saves with an asset, cancels before start and in flight, and uses the `CKDatabase` convenience methods, with a
+negative control. The emulator is not a device: the timing of a real network is not proved.
+
+## Credentials
+
+A request is signed with the container's key: a `.p8` file in the app bundle, named by `CKWebServicesKeyFileName` or
+`<container>.p8`, and the team identifier in `CKWebServicesTeamIdentifier`. The key file is a PEM of PKCS#8 (`BEGIN PRIVATE
+KEY`, as Apple issues it) or SEC1 (`BEGIN EC PRIVATE KEY`). The reader takes the base64 body between the header and the END
+line, tolerates CRLF and text before the header, reads the 32-byte scalar from the DER, and refuses truncated or malformed
+DER without reading past its end. Before, the reader took the text up to the last dashes, so a key from Apple was never read
+and every request answered `CKErrorNotAuthenticated`.
+
+Proved on the host by `cloudkit_credentials`, under AddressSanitizer: the scalars of the PKCS#8, SEC1, CRLF and preamble forms
+equal the scalars openssl reports for the same key, and the four malformed inputs are refused. Not proved: that a signature
+made with the key verifies against its public key. The signer is micro-ecc, which has only an iOS build in the package store
+and no host build, and its verifier is not exported to the app, so neither check runs here.
+
+## Default database
+
+An operation without a database uses `[container privateCloudDatabase]`, as the SDK documents for `CKDatabaseOperation`; a
+database set on the operation is used instead. The container is the operation's configuration container, and without one the
+default container. Before, such an operation had no container and failed with `CKErrorBadContainer`. Proved on the host by
+`cloudkit_credentials`, and on iOS 6.1.3 by the runtime case, which queues operations with a configuration container.
 
 ## Not compared or not done
 
