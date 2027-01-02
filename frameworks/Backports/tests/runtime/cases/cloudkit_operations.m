@@ -3,8 +3,13 @@
 #import <CloudKit/CloudKit.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <math.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
 
 static NSString *const OperationsContainer = @"iCloud.org.revenant.operations";
+static NSString *const OperationsAPIToken = @"test-api-token";
+static NSString *const OperationsSignInURL = @"https://icloud.example.invalid/signin";
+static NSString *const OperationsInitialToken = @"seed+/=1";
 
 static NSString *OperationsMD5Hex(NSData *data)
 {
@@ -17,6 +22,13 @@ static NSString *OperationsMD5Hex(NSData *data)
     return hex;
 }
 
+static NSString *OperationsEscapeToken(NSString *token)
+{
+    NSString *text = [token stringByReplacingOccurrencesOfString:@"+" withString:@"%2B"];
+    text = [text stringByReplacingOccurrencesOfString:@"/" withString:@"%2F"];
+    return [text stringByReplacingOccurrencesOfString:@"=" withString:@"%3D"];
+}
+
 static NSDictionary *OperationsRecordDocument(NSString *name, NSDictionary *zone, NSDictionary *fields)
 {
     return @{@"recordName": name, @"recordType": @"Note", @"zoneID": zone ?: @{}, @"fields": fields,
@@ -25,16 +37,29 @@ static NSDictionary *OperationsRecordDocument(NSString *name, NSDictionary *zone
              @"modified": @{@"timestamp": @1700000001000LL, @"userRecordName": @"_user"}};
 }
 
+static RevenantLoopbackResponse *OperationsJSON(NSInteger status, id json)
+{
+    return [RevenantLoopbackResponse responseWithStatus:status body:[NSJSONSerialization dataWithJSONObject:json options:0 error:NULL]];
+}
+
 @interface OperationsFixture : NSObject
 @property (nonatomic, strong) NSMutableArray *arrivals;
 @property (nonatomic, strong) NSMutableArray *uploads;
 @property (nonatomic, strong) NSMutableArray *modifies;
 @property (nonatomic, strong) NSMutableArray *queryMarkers;
-@property (nonatomic, copy) NSString *authorization;
-@property (nonatomic, copy) NSString *containerHeader;
+@property (nonatomic, strong) NSMutableArray *issuedTokens;
+@property (nonatomic, copy) NSString *currentWebToken;
+@property (nonatomic, copy) NSString *lastQuery;
+@property (nonatomic, copy) NSString *lastPath;
+@property (nonatomic, copy) NSString *firstPrivateQuery;
+@property (nonatomic, assign) BOOL authorizationSeen;
+@property (nonatomic, assign) NSUInteger refusals;
 - (RevenantLoopbackResponse *)answer:(RevenantLoopbackRequest *)request;
 - (NSUInteger)countOfArrivals;
 - (NSArray *)arrivalsSince:(NSUInteger)mark;
+- (NSUInteger)countOfIssuedTokens;
+- (NSString *)latestIssuedToken;
+- (NSString *)issuedTokenAt:(NSUInteger)index;
 @end
 
 @implementation OperationsFixture
@@ -43,8 +68,13 @@ static NSDictionary *OperationsRecordDocument(NSString *name, NSDictionary *zone
 @synthesize uploads = _uploads;
 @synthesize modifies = _modifies;
 @synthesize queryMarkers = _queryMarkers;
-@synthesize authorization = _authorization;
-@synthesize containerHeader = _containerHeader;
+@synthesize issuedTokens = _issuedTokens;
+@synthesize currentWebToken = _currentWebToken;
+@synthesize lastQuery = _lastQuery;
+@synthesize lastPath = _lastPath;
+@synthesize firstPrivateQuery = _firstPrivateQuery;
+@synthesize authorizationSeen = _authorizationSeen;
+@synthesize refusals = _refusals;
 
 - (instancetype)init
 {
@@ -54,6 +84,7 @@ static NSDictionary *OperationsRecordDocument(NSString *name, NSDictionary *zone
         _uploads = [NSMutableArray array];
         _modifies = [NSMutableArray array];
         _queryMarkers = [NSMutableArray array];
+        _issuedTokens = [NSMutableArray array];
     }
     return self;
 }
@@ -79,26 +110,99 @@ static NSDictionary *OperationsRecordDocument(NSString *name, NSDictionary *zone
     }
 }
 
-- (RevenantLoopbackResponse *)answer:(RevenantLoopbackRequest *)request
+- (NSUInteger)countOfIssuedTokens
 {
     @synchronized (self) {
-        self.authorization = request.headers[@"authorization"];
-        self.containerHeader = request.headers[@"x-cloudkit-container"];
+        return self.issuedTokens.count;
     }
-    if ([request.path hasPrefix:@"/upload/"]) {
+}
+
+- (NSString *)latestIssuedToken
+{
+    @synchronized (self) {
+        return self.issuedTokens.lastObject;
+    }
+}
+
+- (NSString *)issuedTokenAt:(NSUInteger)index
+{
+    @synchronized (self) {
+        return index < self.issuedTokens.count ? self.issuedTokens[index] : nil;
+    }
+}
+
+- (NSString *)rotateToken
+{
+    @synchronized (self) {
+        NSString *next = [NSString stringWithFormat:@"next-%lu+/=", (unsigned long)(self.issuedTokens.count + 2)];
+        [self.issuedTokens addObject:next];
+        self.currentWebToken = next;
+        return next;
+    }
+}
+
+- (RevenantLoopbackResponse *)answer:(RevenantLoopbackRequest *)request
+{
+    NSRange mark = [request.path rangeOfString:@"?"];
+    NSString *route = mark.location == NSNotFound ? request.path : [request.path substringToIndex:mark.location];
+    NSString *query = mark.location == NSNotFound ? @"" : [request.path substringFromIndex:mark.location + 1];
+    @synchronized (self) {
+        self.lastPath = route;
+        self.lastQuery = query;
+        if (request.headers[@"authorization"]) {
+            self.authorizationSeen = YES;
+        }
+    }
+    if ([route hasPrefix:@"/upload/"]) {
         NSString *md5 = OperationsMD5Hex(request.body);
         @synchronized (self) {
-            [self.uploads addObject:@{@"path": request.path, @"size": @(request.body.length), @"md5": md5}];
+            [self.uploads addObject:@{@"path": route, @"size": @(request.body.length), @"md5": md5}];
         }
         [self arrive:@"upload"];
-        return [RevenantLoopbackResponse responseWithJSON:@{@"singleFile": @{
+        return OperationsJSON(200, @{@"singleFile": @{
             @"wrappingKey": @"wrap", @"fileChecksum": md5, @"receipt": @"receipt",
-            @"referenceChecksum": @"reference", @"size": @(request.body.length)}}];
+            @"referenceChecksum": @"reference", @"size": @(request.body.length)}});
+    }
+    NSArray *parts = [route componentsSeparatedByString:@"/"];
+    if (parts.count < 7 || ![parts[1] isEqualToString:@"database"]) {
+        return nil;
+    }
+    NSString *scope = parts[5];
+    NSString *operation = [[parts subarrayWithRange:NSMakeRange(6, parts.count - 6)] componentsJoinedByString:@"/"];
+    NSString *apiPart = [NSString stringWithFormat:@"ckAPIToken=%@", OperationsAPIToken];
+    BOOL apiOK = [query isEqualToString:apiPart] || [query hasPrefix:[apiPart stringByAppendingString:@"&"]];
+    if (!apiOK) {
+        return OperationsJSON(401, @{@"serverErrorCode": @"AUTHENTICATION_FAILED", @"reason": @"Authentication was rejected."});
+    }
+    BOOL isPrivate = [scope isEqualToString:@"private"];
+    if (isPrivate) {
+        @synchronized (self) {
+            if (!self.firstPrivateQuery) {
+                self.firstPrivateQuery = query;
+            }
+        }
+        NSString *current;
+        @synchronized (self) {
+            current = self.currentWebToken;
+        }
+        NSString *expected = current ? [apiPart stringByAppendingFormat:@"&ckWebAuthToken=%@", OperationsEscapeToken(current)] : nil;
+        if (!expected || ![query isEqualToString:expected]) {
+            @synchronized (self) {
+                self.refusals++;
+            }
+            [self arrive:[NSString stringWithFormat:@"refused %@", operation]];
+            return OperationsJSON(421, @{@"uuid": @"4f02f7aa-fbb5-4cf8ae8e-4dd463793841",
+                                         @"serverErrorCode": @"AUTHENTICATION_REQUIRED",
+                                         @"reason": @"request needs authorization",
+                                         @"redirectURL": OperationsSignInURL});
+        }
     }
     NSDictionary *body = [NSJSONSerialization JSONObjectWithData:request.body options:0 error:NULL];
     NSDictionary *zone = [body[@"zoneID"] isKindOfClass:[NSDictionary class]] ? body[@"zoneID"] : nil;
     NSString *zoneName = zone[@"zoneName"];
-    if ([request.path hasSuffix:@"/assets/upload"]) {
+    NSInteger status = 200;
+    NSMutableDictionary *answer = [NSMutableDictionary dictionary];
+    if ([operation isEqualToString:@"assets/upload"]) {
         [self arrive:[NSString stringWithFormat:@"assets/upload zone=%@", zoneName]];
         if ([zoneName isEqualToString:@"slow"]) {
             [NSThread sleepForTimeInterval:1.5];
@@ -109,18 +213,20 @@ static NSDictionary *OperationsRecordDocument(NSString *name, NSDictionary *zone
                              token[@"recordName"], token[@"fieldName"]];
             [tokens addObject:@{@"recordName": token[@"recordName"], @"fieldName": token[@"fieldName"], @"url": url}];
         }
-        return [RevenantLoopbackResponse responseWithJSON:@{@"tokens": tokens}];
-    }
-    if ([request.path hasSuffix:@"/records/lookup"]) {
+        answer[@"tokens"] = tokens;
+    } else if ([operation isEqualToString:@"records/lookup"]) {
         NSString *name = [body[@"records"] firstObject][@"recordName"];
-        [self arrive:[NSString stringWithFormat:@"records/lookup name=%@", name]];
+        [self arrive:[NSString stringWithFormat:@"records/lookup name=%@ scope=%@", name, scope]];
         if ([name isEqualToString:@"slow"]) {
             [NSThread sleepForTimeInterval:1.5];
         }
         NSDictionary *fields = @{@"title": @{@"type": @"STRING", @"value": @"Milk"}};
-        return [RevenantLoopbackResponse responseWithJSON:@{@"records": @[OperationsRecordDocument(name, zone, fields)]}];
-    }
-    if ([request.path hasSuffix:@"/records/query"]) {
+        answer[@"records"] = @[OperationsRecordDocument(name, zone, fields)];
+        if ([name isEqualToString:@"bad-request"]) {
+            status = 400;
+            answer = [@{@"serverErrorCode": @"BAD_REQUEST", @"reason": @"the request was refused"} mutableCopy];
+        }
+    } else if ([operation isEqualToString:@"records/query"]) {
         NSString *marker = body[@"continuationMarker"];
         @synchronized (self) {
             [self.queryMarkers addObject:marker ?: @""];
@@ -128,24 +234,30 @@ static NSDictionary *OperationsRecordDocument(NSString *name, NSDictionary *zone
         [self arrive:@"records/query"];
         NSDictionary *fields = @{@"title": @{@"type": @"STRING", @"value": @"Milk"}};
         if (marker) {
-            return [RevenantLoopbackResponse responseWithJSON:@{@"records": @[OperationsRecordDocument(@"second", zone, fields)]}];
+            answer[@"records"] = @[OperationsRecordDocument(@"second", zone, fields)];
+        } else {
+            answer[@"records"] = @[OperationsRecordDocument(@"first", zone, fields)];
+            answer[@"continuationMarker"] = @"page-2";
         }
-        return [RevenantLoopbackResponse responseWithJSON:@{
-            @"records": @[OperationsRecordDocument(@"first", zone, fields)], @"continuationMarker": @"page-2"}];
-    }
-    if ([request.path hasSuffix:@"/records/modify"]) {
+    } else if ([operation isEqualToString:@"records/modify"]) {
         [self arrive:@"records/modify"];
         @synchronized (self) {
             [self.modifies addObject:body];
         }
         NSMutableArray *records = [NSMutableArray array];
-        for (NSDictionary *operation in body[@"operations"]) {
-            NSDictionary *record = operation[@"record"];
+        for (NSDictionary *operationBody in body[@"operations"]) {
+            NSDictionary *record = operationBody[@"record"];
             [records addObject:OperationsRecordDocument(record[@"recordName"], zone, record[@"fields"] ?: @{})];
         }
-        return [RevenantLoopbackResponse responseWithJSON:@{@"records": records}];
+        answer[@"records"] = records;
+    } else {
+        return nil;
     }
-    return nil;
+    if (isPrivate) {
+        NSString *next = [self rotateToken];
+        answer[@"ckWebAuthToken"] = next;
+    }
+    return OperationsJSON(status, answer);
 }
 
 @end
@@ -188,6 +300,24 @@ static NSURL *OperationsAssetFile(NSString *name, NSUInteger size)
     return url;
 }
 
+static id OperationsCredentials(void)
+{
+    return [NSClassFromString(@"RevenantCKCredentials") performSelector:@selector(shared)];
+}
+
+static NSString *OperationsStoredToken(void)
+{
+    return [OperationsCredentials() performSelector:@selector(webAuthTokenForContainer:environment:)
+                                         withObject:OperationsContainer withObject:@"development"];
+}
+
+static int32_t OperationsSeedToken(NSString *token)
+{
+    typedef int32_t (*SetToken)(id, SEL, NSString *, NSString *, NSString *);
+    return ((SetToken)objc_msgSend)(OperationsCredentials(), @selector(setWebAuthToken:forContainer:environment:),
+                                    token, OperationsContainer, @"development");
+}
+
 static void OperationsFetch(NSOperationQueue *queue, OperationsFixture *fixture, int negative)
 {
     __block CKRecord *fetched = nil;
@@ -218,11 +348,12 @@ static void OperationsFetch(NSOperationQueue *queue, OperationsFixture *fixture,
     OperationsExpect(@"a fetched record names its creator", [fetched.creatorUserRecordID.recordName isEqual:@"_user"],
                      fetched.creatorUserRecordID.recordName, negative);
     OperationsExpect(@"a fetch reports progress 1.0 for each record", progressed, @"no progress", negative);
-    OperationsExpect(@"a request carries the bearer token of the container",
-                     [fixture.authorization hasPrefix:@"Bearer "] && [[fixture.authorization componentsSeparatedByString:@"."] count] == 3,
-                     fixture.authorization, negative);
-    OperationsExpect(@"a request names its container", [fixture.containerHeader isEqual:OperationsContainer],
-                     fixture.containerHeader, negative);
+    OperationsExpect(@"a private request names the API token and the web auth token, as the reference writes them",
+                     [fixture.firstPrivateQuery isEqualToString:@"ckAPIToken=test-api-token&ckWebAuthToken=seed%2B%2F%3D1"],
+                     fixture.firstPrivateQuery, negative);
+    OperationsExpect(@"a request names its container and database in its path",
+                     [fixture.lastPath hasPrefix:@"/database/1/iCloud.org.revenant.operations/development/"],
+                     fixture.lastPath, negative);
 }
 
 static void OperationsReleased(CKDatabase *database, int negative)
@@ -378,7 +509,9 @@ static void OperationsCancelInFlight(NSOperationQueue *queue, OperationsFixture 
     };
     OperationsSetContainer(slow);
     [queue addOperation:slow];
-    BOOL arrived = OperationsWait(^{ return [[fixture arrivalsSince:0] containsObject:@"records/lookup name=slow"]; }, 10);
+    BOOL arrived = OperationsWait(^BOOL {
+        return [[fixture arrivalsSince:0] containsObject:@"records/lookup name=slow scope=private"];
+    }, 10);
     [slow cancel];
     OperationsWait(^BOOL {
         return done && slow.isFinished;
@@ -408,7 +541,9 @@ static void OperationsCancelBetweenUploads(NSOperationQueue *queue, OperationsFi
     };
     OperationsSetContainer(both);
     [queue addOperation:both];
-    BOOL arrived = OperationsWait(^{ return [[fixture arrivalsSince:mark] containsObject:@"assets/upload zone=slow"]; }, 10);
+    BOOL arrived = OperationsWait(^BOOL {
+        return [[fixture arrivalsSince:mark] containsObject:@"assets/upload zone=slow"];
+    }, 10);
     [both cancel];
     OperationsWait(^BOOL {
         return done && both.isFinished;
@@ -450,14 +585,141 @@ static void OperationsDatabaseConvenience(CKDatabase *database, int negative)
                      saved != nil && saveError == nil && [saved.recordChangeTag isEqual:@"tag-1"], [saveError description], negative);
 }
 
+static void OperationsAuthentication(NSOperationQueue *queue, OperationsFixture *fixture, int negative)
+{
+    CKContainer *container = [CKContainer containerWithIdentifier:OperationsContainer];
+    CKDatabase *privateDatabase = [container privateCloudDatabase];
+
+    NSString *beforeError = [fixture latestIssuedToken];
+    __block NSError *badError = nil;
+    __block BOOL badDone = NO;
+    CKFetchRecordsOperation *bad = [[CKFetchRecordsOperation alloc] initWithRecordIDs:@[[[CKRecordID alloc] initWithRecordName:@"bad-request"]]];
+    bad.fetchRecordsCompletionBlock = ^(NSDictionary *records, NSError *error) {
+        badError = error;
+        badDone = YES;
+    };
+    OperationsSetContainer(bad);
+    [queue addOperation:bad];
+    OperationsWait(^{ return badDone; }, 10);
+    NSString *afterError = [fixture latestIssuedToken];
+    OperationsExpect(@"an error response also replaces the web auth token with the one it carries",
+                     ![afterError isEqualToString:beforeError] && [OperationsStoredToken() isEqualToString:afterError],
+                     [NSString stringWithFormat:@"%@ -> %@, kept %@", beforeError, afterError, OperationsStoredToken()], negative);
+    OperationsExpect(@"the refused request answers its error", badError != nil && badError.code == CKErrorInvalidArguments,
+                     [badError description], negative);
+
+    OperationsSeedToken([fixture issuedTokenAt:0]);
+    __block NSError *staleError = nil;
+    __block BOOL staleDone = NO;
+    CKFetchRecordsOperation *stale = [[CKFetchRecordsOperation alloc] initWithRecordIDs:@[[[CKRecordID alloc] initWithRecordName:@"milk"]]];
+    stale.fetchRecordsCompletionBlock = ^(NSDictionary *records, NSError *error) {
+        staleError = error;
+        staleDone = YES;
+    };
+    OperationsSetContainer(stale);
+    [queue addOperation:stale];
+    OperationsWait(^{ return staleDone; }, 10);
+    OperationsExpect(@"a web auth token the server replaced is refused with CKErrorNotAuthenticated",
+                     staleError != nil && staleError.code == CKErrorNotAuthenticated, [staleError description], negative);
+    OperationsExpect(@"the refusal names the sign-in URL of the answer",
+                     [staleError.userInfo[@"redirectURL"] isEqualToString:OperationsSignInURL], [staleError.userInfo description], negative);
+    OperationsExpect(@"a refused web auth token is discarded, as the reference says it is no longer valid",
+                     OperationsStoredToken() == nil, OperationsStoredToken(), negative);
+
+    OperationsSeedToken([fixture latestIssuedToken]);
+    NSUInteger issuedBefore = [fixture countOfIssuedTokens];
+    __block NSError *firstError = nil;
+    __block NSError *secondError = nil;
+    __block NSInteger finished = 0;
+    CKFetchRecordsOperation *one = [[CKFetchRecordsOperation alloc] initWithRecordIDs:@[[[CKRecordID alloc] initWithRecordName:@"one"]]];
+    CKFetchRecordsOperation *two = [[CKFetchRecordsOperation alloc] initWithRecordIDs:@[[[CKRecordID alloc] initWithRecordName:@"two"]]];
+    one.fetchRecordsCompletionBlock = ^(NSDictionary *records, NSError *error) {
+        firstError = error;
+        @synchronized (queue) {
+            finished++;
+        }
+    };
+    two.fetchRecordsCompletionBlock = ^(NSDictionary *records, NSError *error) {
+        secondError = error;
+        @synchronized (queue) {
+            finished++;
+        }
+    };
+    OperationsSetContainer(one);
+    OperationsSetContainer(two);
+    [queue addOperation:one];
+    [queue addOperation:two];
+    OperationsWait(^BOOL {
+        @synchronized (queue) {
+            return finished == 2;
+        }
+    }, 20);
+    OperationsExpect(@"two concurrent operations with a web auth token both succeed, the second with the token the first returned",
+                     finished == 2 && firstError == nil && secondError == nil && [fixture countOfIssuedTokens] == issuedBefore + 2,
+                     [NSString stringWithFormat:@"%@ %@ issued %lu", firstError, secondError, (unsigned long)([fixture countOfIssuedTokens] - issuedBefore)], negative);
+
+    __block CKAccountStatus withToken = -1;
+    __block BOOL statusDone = NO;
+    [container accountStatusWithCompletionHandler:^(CKAccountStatus accountStatus, NSError *error) {
+        withToken = accountStatus;
+        statusDone = YES;
+    }];
+    OperationsWait(^{ return statusDone; }, 10);
+    OperationsExpect(@"an account with a web auth token is available", withToken == CKAccountStatusAvailable,
+                     [NSString stringWithFormat:@"%ld", (long)withToken], negative);
+
+    OperationsSeedToken(nil);
+    __block CKAccountStatus withoutToken = -1;
+    statusDone = NO;
+    [container accountStatusWithCompletionHandler:^(CKAccountStatus accountStatus, NSError *error) {
+        withoutToken = accountStatus;
+        statusDone = YES;
+    }];
+    OperationsWait(^{ return statusDone; }, 10);
+    OperationsExpect(@"a device without a web auth token has no account, as without an iCloud account",
+                     withoutToken == CKAccountStatusNoAccount, [NSString stringWithFormat:@"%ld", (long)withoutToken], negative);
+
+    __block CKRecord *publicRecord = nil;
+    __block NSError *publicError = nil;
+    __block BOOL publicDone = NO;
+    [[container publicCloudDatabase] fetchRecordWithID:[[CKRecordID alloc] initWithRecordName:@"public-milk"]
+                                     completionHandler:^(CKRecord *record, NSError *error) {
+        publicRecord = record;
+        publicError = error;
+        publicDone = YES;
+    }];
+    OperationsWait(^{ return publicDone; }, 10);
+    OperationsExpect(@"a public record is read without a user, with the API token alone",
+                     publicRecord != nil && publicError == nil && [fixture.lastQuery isEqualToString:@"ckAPIToken=test-api-token"],
+                     [NSString stringWithFormat:@"%@ query %@", publicError, fixture.lastQuery], negative);
+
+    __block NSError *privateError = nil;
+    __block BOOL privateDone = NO;
+    [privateDatabase fetchRecordWithID:[[CKRecordID alloc] initWithRecordName:@"milk"] completionHandler:^(CKRecord *record, NSError *error) {
+        privateError = error;
+        privateDone = YES;
+    }];
+    OperationsWait(^{ return privateDone; }, 10);
+    OperationsExpect(@"a private read without a user answers CKErrorNotAuthenticated",
+                     privateError != nil && privateError.code == CKErrorNotAuthenticated, [privateError description], negative);
+
+    OperationsSeedToken([fixture latestIssuedToken]);
+    OperationsExpect(@"no request sent carries an Authorization header", !fixture.authorizationSeen,
+                     @"an Authorization header was sent", negative);
+}
+
 REVENANT_CASE(cloudkit_operations)
 {
     OperationsFixture *fixture = [[OperationsFixture alloc] init];
+    fixture.currentWebToken = OperationsInitialToken;
     RevenantLoopbackServer *server = [[RevenantLoopbackServer alloc] initWithHandler:^RevenantLoopbackResponse *(RevenantLoopbackRequest *request) {
         return [fixture answer:request];
     }];
     OperationsExpect(@"the loopback server starts", [server start], @"no socket", negative);
     [RevenantLoopbackProtocol routeAppleCloudKitToPort:server.port];
+    int32_t seeded = OperationsSeedToken(OperationsInitialToken);
+    OperationsExpect(@"the web auth token is stored in the keychain", seeded == 0 && [OperationsStoredToken() isEqualToString:OperationsInitialToken],
+                     [NSString stringWithFormat:@"OSStatus %d, read back %@", (int)seeded, OperationsStoredToken()], negative);
 
     CKContainer *container = [CKContainer containerWithIdentifier:OperationsContainer];
     CKDatabase *database = [container privateCloudDatabase];
@@ -472,6 +734,7 @@ REVENANT_CASE(cloudkit_operations)
     OperationsCancelInFlight(queue, fixture, negative);
     OperationsCancelBetweenUploads(queue, fixture, negative);
     OperationsDatabaseConvenience(database, negative);
+    OperationsAuthentication(queue, fixture, negative);
 
     [RevenantLoopbackProtocol unroute];
     [server stop];
