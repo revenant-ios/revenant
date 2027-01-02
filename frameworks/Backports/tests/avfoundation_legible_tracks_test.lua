@@ -47,7 +47,7 @@ function main()
             table.insert(failures, string.format("option %s: delivered '%s', its own track says '%s'", entry.language, entry.texts, expected))
         end
     end
-    assert(#failures == 0, "the output delivers another track's text for an option:\n  " .. table.concat(failures, "\n  "))
+    assert(#failures == 0, "an option delivers text that is not its own track's cue (missing, or another track's):\n  " .. table.concat(failures, "\n  "))
     os.tryrm(work)
     print(string.format("AVFOUNDATION_LEGIBLE_TRACKS_TEST passed (%d options of three tracks each deliver their own track's text)", options))
 end

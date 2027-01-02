@@ -217,6 +217,11 @@ static NSSet *recorded_applications(void)
     return [NSSet setWithArray:[text componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]];
 }
 
+static BOOL application_deletable(NSString *identifier, NSString *type)
+{
+    return [type isEqualToString:@"User"] || [recorded_applications() containsObject:identifier];
+}
+
 static void record_application(NSString *identifier, BOOL recorded, NSMutableArray *problems)
 {
     NSMutableSet *known = [NSMutableSet setWithSet:recorded_applications()];
@@ -403,17 +408,19 @@ static void uninstall_application(NSString *identifier, NSString *path, NSMutabl
 
 static void delete_application(NSString *identifier, NSMutableArray *details, NSMutableArray *problems)
 {
+    NSString *type = @"User";
     NSDictionary *record = [lookup_applications(@"User", problems) objectForKey:identifier];
     if (!record) {
+        type = @"System";
         record = [lookup_applications(@"System", problems) objectForKey:identifier];
         if (!record) {
             add_problem(problems, [NSString stringWithFormat:@"%@ is not installed", identifier]);
             return;
         }
-        if (![recorded_applications() containsObject:identifier]) {
-            add_problem(problems, [NSString stringWithFormat:@"%@ is a system application, and only user applications can be deleted", identifier]);
-            return;
-        }
+    }
+    if (!application_deletable(identifier, type)) {
+        add_problem(problems, [NSString stringWithFormat:@"%@ is a system application, and only user applications can be deleted", identifier]);
+        return;
     }
     quit_application(identifier, executable_path(record), details, problems);
     uninstall_application(identifier, [record objectForKey:@"Path"], details, problems);
@@ -537,7 +544,9 @@ static void handle(NSString *name)
                 NSString *name = [application respondsToSelector:@selector(objectForKey:)] ? [application objectForKey:@"CFBundleDisplayName"] : nil;
                 if (!name)
                     name = [application respondsToSelector:@selector(objectForKey:)] ? [application objectForKey:@"CFBundleName"] : nil;
-                [lines appendFormat:@"%@\t%@\t%@\n", identifier, path ? path : @"", name ? name : identifier];
+                NSString *type = [request objectForKey:@"application-type"];
+                [lines appendFormat:@"%@\t%@\t%@\t%@\n", identifier, path ? path : @"", name ? name : identifier,
+                                    application_deletable(identifier, type) ? @"yes" : @"no"];
             }
             if ([lines writeToFile:output atomically:NO encoding:NSUTF8StringEncoding error:NULL]) {
                 [details addObject:[NSString stringWithFormat:@"%lu applications; output=%@", (unsigned long)[found count], output]];
