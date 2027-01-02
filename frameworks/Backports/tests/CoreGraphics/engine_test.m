@@ -424,10 +424,119 @@ static BOOL convert_apple(CGColorConversionInfoRef apple, const revenant_test_fo
     return CGColorConversionInfoConvertData(apple, count, 1, reference, out, input, in, NULL);
 }
 
+static revenant_profile *fast_profile(int space)
+{
+    uint8_t *bytes = malloc(8192);
+    size_t length = revenant_space_profile(space, bytes, 8192);
+    revenant_profile *profile = revenant_profile_parse(bytes, length);
+    free(bytes);
+    return profile;
+}
+
+static NSUInteger fast_disagreements(const revenant_test_format *f8, const revenant_test_format *f16, const uint8_t *eight, const uint8_t *wide,
+                                     NSUInteger count, int *worst)
+{
+    NSUInteger bad = 0, components = f8->bpp / f8->bits, alpha = alpha_index(f8);
+    for (NSUInteger p = 0; p < count; p++) {
+        const uint8_t *a = eight + p * f8->bpp / 8, *b = wide + p * f16->bpp / 8;
+        for (NSUInteger k = 0; k < components; k++) {
+            int w8 = (int)word_at(a, f8, k), expected = ((int)word_at(b, f16, k) + 128) / 257;
+            int diff = abs(w8 - expected);
+            if (diff > *worst)
+                *worst = diff;
+            if (diff > (k == alpha ? 0 : 1))
+                bad++;
+        }
+    }
+    return bad;
+}
+
+static NSUInteger fast_against_general_from(const revenant_test_format *from)
+{
+    static const revenant_test_format eightOut[] = {
+        {"8 RGBA", 8, 32, kCGImageAlphaLast, NO, YES, NO},
+        {"8 XRGB", 8, 32, kCGImageAlphaNoneSkipFirst, NO, NO, NO},
+        {"8 BGRA", 8, 32, kCGImageAlphaFirst | kCGBitmapByteOrder32Little, NO, YES, NO},
+        {"8 RGBA premultiplied", 8, 32, kCGImageAlphaPremultipliedLast, YES, YES, NO},
+        {"8 ARGB", 8, 32, kCGImageAlphaFirst, NO, YES, NO},
+    };
+    static const revenant_test_format wideOut[] = {
+        {"16 RGBA", 16, 64, kCGImageAlphaLast | kCGBitmapByteOrder16Big, NO, YES, NO},
+        {"16 XRGB", 16, 64, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder16Big, NO, NO, NO},
+        {"16 ARGB", 16, 64, kCGImageAlphaFirst | kCGBitmapByteOrder16Big, NO, YES, NO},
+        {"16 RGBA premultiplied", 16, 64, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder16Big, YES, YES, NO},
+        {"16 ARGB", 16, 64, kCGImageAlphaFirst | kCGBitmapByteOrder16Big, NO, YES, NO},
+    };
+    static const int pairs[][2] = {{REVENANT_SPACE_SRGB, REVENANT_SPACE_DISPLAY_P3}, {REVENANT_SPACE_DISPLAY_P3, REVENANT_SPACE_SRGB},
+                                   {REVENANT_SPACE_ROMM_RGB, REVENANT_SPACE_ADOBE_RGB}, {REVENANT_SPACE_ADOBE_RGB, REVENANT_SPACE_SRGB},
+                                   {REVENANT_SPACE_SRGB, REVENANT_SPACE_ROMM_RGB}, {REVENANT_SPACE_SRGB, REVENANT_SPACE_LINEAR_SRGB},
+                                   {REVENANT_SPACE_LINEAR_SRGB, REVENANT_SPACE_SRGB}, {REVENANT_SPACE_ITU_R_2020, REVENANT_SPACE_SRGB}};
+    NSUInteger grid = 17 * 17 * 17, random = 20000, count = grid + random, bad = 0;
+    uint8_t *input = malloc(count * 4);
+    NSUInteger n = 0;
+    for (int r = 0; r < 17; r++)
+        for (int g = 0; g < 17; g++)
+            for (int b = 0; b < 17; b++, n++) {
+                input[n * 4] = (uint8_t)levels[r];
+                input[n * 4 + 1] = (uint8_t)levels[g];
+                input[n * 4 + 2] = (uint8_t)levels[b];
+                input[n * 4 + 3] = (uint8_t)levels[(r + g + b) % 17];
+            }
+    srand(20260102);
+    for (NSUInteger i = grid; i < count; i++)
+        for (int k = 0; k < 4; k++)
+            input[i * 4 + k] = (uint8_t)(rand() & 255);
+    for (size_t pair = 0; pair < sizeof pairs / sizeof pairs[0]; pair++) {
+        revenant_profile *source = fast_profile(pairs[pair][0]), *destination = fast_profile(pairs[pair][1]);
+        revenant_transform *transform = revenant_transform_create(source, destination);
+        if (!transform) {
+            printf("fast path: no transform for %s to %s\n", space_names[pairs[pair][0]], space_names[pairs[pair][1]]);
+            bad++;
+            continue;
+        }
+        for (size_t out = 0; out < sizeof eightOut / sizeof eightOut[0]; out++) {
+            uint8_t *eight = malloc(count * eightOut[out].bpp / 8), *wide = malloc(count * wideOut[out].bpp / 8);
+            BOOL fast = convert_ours(transform, from, &eightOut[out], input, count, eight);
+            BOOL general = convert_ours(transform, from, &wideOut[out], input, count, wide);
+            int worst = 0;
+            NSUInteger disagree = fast && general ? fast_disagreements(&eightOut[out], &wideOut[out], eight, wide, count, &worst) : count;
+            printf("fast path %-12s to %-12s %-22s worst difference %d step, disagreements %lu\n", space_names[pairs[pair][0]],
+                   space_names[pairs[pair][1]], eightOut[out].name, worst, (unsigned long)disagree);
+            bad += disagree;
+            uint8_t *same = malloc(count * 4);
+            memcpy(same, input, count * 4);
+            if (!convert_ours(transform, from, &eightOut[out], same, count, same) || memcmp(same, eight, count * 4)) {
+                printf("fast path: converting %s to %s in place gives other pixels\n", from->name, eightOut[out].name);
+                bad++;
+            }
+            free(same);
+            free(eight);
+            free(wide);
+        }
+        revenant_transform_free(transform);
+        revenant_profile_free(source);
+        revenant_profile_free(destination);
+    }
+    free(input);
+    return bad;
+}
+
+static NSUInteger fast_against_general(void)
+{
+    static const revenant_test_format plain = {"8 RGBA", 8, 32, kCGImageAlphaLast, NO, YES, NO};
+    static const revenant_test_format premultiplied = {"8 RGBA premultiplied", 8, 32, kCGImageAlphaPremultipliedLast, YES, YES, NO};
+    return fast_against_general_from(&plain) + fast_against_general_from(&premultiplied);
+}
+
 int main(void)
 {
     @autoreleasepool {
         setvbuf(stdout, NULL, _IONBF, 0);
+        NSUInteger fastBad = fast_against_general();
+        if (fastBad) {
+            printf("FAILED: the 8-bit path differs from the general path by more than one step, or alpha differs (%lu pixels)\n", (unsigned long)fastBad);
+            return 1;
+        }
         NSUInteger grid = 17 * 17 * 17;
         int *rgb = malloc(sizeof(int) * grid * 3);
         int *gray = malloc(sizeof(int) * 17);

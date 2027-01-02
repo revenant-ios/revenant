@@ -247,6 +247,51 @@ REVENANT_CASE(colour_conversion)
     revenant_release_colour(firstMatch);
 
     CGColorConversionInfoRef none = NULL;
+    {
+        static const int levelsOfGrid[17] = {0, 16, 32, 48, 64, 80, 96, 112, 128, 143, 159, 175, 191, 207, 223, 239, 255};
+        NSUInteger grid = 17 * 17 * 17, count = grid + 4000, bad = 0;
+        uint8_t *input = malloc(count * 4), *eight = malloc(count * 4), *wide = malloc(count * 8);
+        NSUInteger n = 0;
+        for (int r = 0; r < 17; r++)
+            for (int g = 0; g < 17; g++)
+                for (int b = 0; b < 17; b++, n++) {
+                    input[n * 4] = (uint8_t)levelsOfGrid[r];
+                    input[n * 4 + 1] = (uint8_t)levelsOfGrid[g];
+                    input[n * 4 + 2] = (uint8_t)levelsOfGrid[b];
+                    input[n * 4 + 3] = (uint8_t)levelsOfGrid[(r + g + b) % 17];
+                }
+        srand(20260102);
+        for (NSUInteger i = grid * 4; i < count * 4; i++)
+            input[i] = (uint8_t)(rand() & 255);
+        CGColorBufferFormat out8 = {0, (CGBitmapInfo)kCGImageAlphaLast, 8, 32, count * 4};
+        CGColorBufferFormat out16 = {0, (CGBitmapInfo)(kCGImageAlphaLast | kCGBitmapByteOrder16Big), 16, 64, count * 8};
+        for (int premultiplied = 0; premultiplied < 2; premultiplied++) {
+            CGBitmapInfo alphaInfo = premultiplied ? (CGBitmapInfo)kCGImageAlphaPremultipliedLast : (CGBitmapInfo)kCGImageAlphaLast;
+            CGColorBufferFormat in8 = {0, alphaInfo, 8, 32, count * 4};
+            BOOL converted = toP3 && CGColorConversionInfoConvertData(toP3, count, 1, eight, out8, input, in8, NULL)
+                             && CGColorConversionInfoConvertData(toP3, count, 1, wide, out16, input, in8, NULL);
+            int worst = 0;
+            NSUInteger outOfTolerance = 0;
+            for (NSUInteger p = 0; p < count; p++)
+                for (int k = 0; k < 4; k++) {
+                    int eightValue = eight[p * 4 + k];
+                    int wideValue = (wide[p * 8 + 2 * k] << 8) | wide[p * 8 + 2 * k + 1];
+                    int diff = abs(eightValue - (wideValue + 128) / 257);
+                    if (diff > worst)
+                        worst = diff;
+                    if (diff > (k == 3 ? 0 : 1))
+                        outOfTolerance++;
+                }
+            bad += outOfTolerance;
+            revenant_check(premultiplied ? @"the 8-bit conversion of premultiplied input is within one step of the 16-bit conversion on a grid and random pixels"
+                                         : @"the 8-bit conversion is within one step of the 16-bit conversion on a grid and random pixels",
+                           converted && outOfTolerance == 0, negative,
+                           [NSString stringWithFormat:@"converted %d, largest difference %d step, pixels out of tolerance %lu", converted, worst, (unsigned long)outOfTolerance]);
+        }
+        free(input);
+        free(eight);
+        free(wide);
+    }
     revenant_check(@"a conversion with no info converts nothing", !CGColorConversionInfoConvertData(none, 1, 1, converted, revenant_rgba8, red, revenant_rgba8, NULL),
                    negative, @"converted");
 
