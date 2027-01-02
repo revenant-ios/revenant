@@ -1,0 +1,9 @@
+#ifndef REVENANT_MODELIO_HOST_NAMES_H
+#define REVENANT_MODELIO_HOST_NAMES_H
+
+#define MDLCamera RevenantMDLCamera
+#define MDLLight RevenantMDLLight
+#define MDLPhysicallyPlausibleLight RevenantMDLPhysicallyPlausibleLight
+#define MDLStereoscopicCamera RevenantMDLStereoscopicCamera
+
+#endif
