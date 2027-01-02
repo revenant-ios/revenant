@@ -38,6 +38,8 @@ typedef struct {
 
 CGRect RevenantSKAtlasNormalisedRect(CGRect pixels, CGSize sheet);
 NSArray *RevenantSKAtlasSubimages(NSString *plistPath);
+CGFloat RevenantSKSheetScale(NSString *sheetName);
+NSArray *RevenantSKAtlasCandidates(NSString *name, CGFloat scale, NSString *device);
 
 enum {
     RevenantSKRunDraw = 0,
@@ -138,7 +140,7 @@ typedef struct {
 RevenantSKRasterCache *RevenantSKRasterFor(SKNode *node, CGFloat pixelsPerPointX, CGFloat pixelsPerPointY);
 CGImageRef RevenantSKTextureImage(SKTexture *texture);
 #if TARGET_OS_IPHONE
-BOOL RevenantSKTextureTrim(SKTexture *texture, CGPoint *offset, CGSize *imageSize, BOOL *rotated);
+BOOL RevenantSKTextureTrim(SKTexture *texture, CGPoint *offset, CGSize *imageSize, CGSize *pixelSize, BOOL *rotated);
 #endif
 
 NSUInteger RevenantSKTileCount(size_t width, size_t height, NSUInteger maximum);

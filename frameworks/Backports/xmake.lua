@@ -540,6 +540,7 @@ else
         spritekit_crop_asan = "spritekit_crop_asan_test.lua",
         spritekit_atlas = "spritekit_atlas_test.lua",
         spritekit_atlas_scale = "spritekit_atlas_scale_test.lua",
+        spritekit_atlas_2x = "spritekit_atlas_2x_test.lua",
         spritekit_values = "spritekit_values_test.lua",
         storekit = "storekit_test.lua",
         translationbehaviour = "translation_behaviour_test.lua",
@@ -728,6 +729,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("spritekit_crop")
         add_tests("spritekit_atlas")
         add_tests("spritekit_atlas_more")
+        add_tests("spritekit_atlas_2x")
+        add_tests("spritekit_atlas_preload")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
         add_tests("written_methods")

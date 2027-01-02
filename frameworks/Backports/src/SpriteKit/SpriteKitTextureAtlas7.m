@@ -16,21 +16,50 @@ static void RevenantAtlasSetup(void)
     });
 }
 
+static void RevenantAtlasFreePixels(void *info, const void *data, size_t size)
+{
+    free((void *)data);
+}
+
 static CGImageRef RevenantAtlasLoadImage(NSString *path)
 {
     CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
     if (source == NULL) {
         return NULL;
     }
-    CGImageRef image = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+    CGImageRef encoded = CGImageSourceCreateImageAtIndex(source, 0, NULL);
     CFRelease(source);
+    if (encoded == NULL) {
+        return NULL;
+    }
+    size_t width = CGImageGetWidth(encoded);
+    size_t height = CGImageGetHeight(encoded);
+    size_t stride = width * 4;
+    unsigned char *pixels = malloc(stride * height);
+    if (pixels == NULL) {
+        CGImageRelease(encoded);
+        return NULL;
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, stride, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrderDefault);
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), encoded);
+    CGContextRelease(context);
+    CGImageRelease(encoded);
+    CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, pixels, stride * height, RevenantAtlasFreePixels);
+    CGImageRef image = CGImageCreate(width, height, 8, 32, stride, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrderDefault, provider, NULL, NO, kCGRenderingIntentDefault);
+    CGDataProviderRelease(provider);
+    CGColorSpaceRelease(space);
     return image;
 }
 
-static CGFloat RevenantAtlasScale(void)
+static CGFloat RevenantAtlasScreenScale(void)
 {
-    CGFloat scale = [UIScreen mainScreen].scale;
-    return scale >= 2 ? 2 : 1;
+    return [UIScreen mainScreen].scale;
+}
+
+static NSString *RevenantAtlasDeviceSuffix(void)
+{
+    return [UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad ? @"~ipad" : @"~iphone";
 }
 
 @implementation SKTextureAtlas {
@@ -98,7 +127,7 @@ static CGFloat RevenantAtlasScale(void)
         sheets[key] = [[RevenantSKImageToken alloc] initWithImage:image];
         CGSize size = CGSizeMake(CGImageGetWidth(image), CGImageGetHeight(image));
         CGImageRelease(image);
-        [frames addObject:@{@"name": name, @"sheet": key, @"sheetSize": RevenantSKValueOfSize(size), @"textureRect": RevenantSKValueOfRect(CGRectMake(0, 0, 1, 1)), @"pixelRect": RevenantSKValueOfRect(CGRectMake(0, 0, size.width, size.height)), @"spriteOffset": RevenantSKValueOfPoint(CGPointZero), @"spriteSourceSize": RevenantSKValueOfSize(size), @"rotated": @NO}];
+        [frames addObject:@{@"name": name, @"sheet": key, @"scale": @1, @"sheetSize": RevenantSKValueOfSize(size), @"textureRect": RevenantSKValueOfRect(CGRectMake(0, 0, 1, 1)), @"pixelRect": RevenantSKValueOfRect(CGRectMake(0, 0, size.width, size.height)), @"spriteOffset": RevenantSKValueOfPoint(CGPointZero), @"spriteSourceSize": RevenantSKValueOfSize(size), @"rotated": @NO}];
     }
     SKTextureAtlas *atlas = [[self alloc] initWithFrames:frames folder:nil];
     for (NSString *key in sheets) {
@@ -167,23 +196,19 @@ static CGFloat RevenantAtlasScale(void)
         }
         RevenantSKImageToken *shared = [RevenantAtlasSheets objectForKey:path];
         if (shared != nil) {
+            _ownedSheets[path] = shared;
             return shared;
         }
-    }
-    CGImageRef image = RevenantAtlasLoadImage(path);
-    if (image == NULL) {
-        return nil;
-    }
-    RevenantSKImageToken *token = [[RevenantSKImageToken alloc] initWithImage:image];
-    CGImageRelease(image);
-    @synchronized (RevenantAtlasLock) {
-        RevenantSKImageToken *existing = [RevenantAtlasSheets objectForKey:path];
-        if (existing != nil) {
-            return existing;
+        CGImageRef image = RevenantAtlasLoadImage(path);
+        if (image == NULL) {
+            return nil;
         }
+        RevenantSKImageToken *token = [[RevenantSKImageToken alloc] initWithImage:image];
+        CGImageRelease(image);
         [RevenantAtlasSheets setObject:token forKey:path];
+        _ownedSheets[path] = token;
+        return token;
     }
-    return token;
 }
 
 - (void)revenant_loadSheets
@@ -207,22 +232,6 @@ static CGFloat RevenantAtlasScale(void)
     });
 }
 
-- (NSArray *)revenant_candidatesFor:(NSString *)name
-{
-    NSMutableArray *candidates = [NSMutableArray array];
-    [candidates addObject:name];
-    if ([name.pathExtension isEqualToString:@"png"]) {
-        return candidates;
-    }
-    NSString *png = [name stringByAppendingPathExtension:@"png"];
-    if (RevenantAtlasScale() >= 2 && [name rangeOfString:@"@2x"].location == NSNotFound) {
-        [candidates addObject:[name stringByAppendingString:@"@2x.png"]];
-        [candidates addObject:[name stringByAppendingString:@"@2x~iphone.png"]];
-    }
-    [candidates addObject:png];
-    return candidates;
-}
-
 - (SKTexture *)textureNamed:(NSString *)name
 {
     @synchronized (RevenantAtlasLock) {
@@ -234,7 +243,7 @@ static CGFloat RevenantAtlasScale(void)
             return cached;
         }
         SKTexture *texture = nil;
-        for (NSString *candidate in [self revenant_candidatesFor:name]) {
+        for (NSString *candidate in RevenantSKAtlasCandidates(name, RevenantAtlasScreenScale(), RevenantAtlasDeviceSuffix())) {
             NSDictionary *frame = _frameByName[candidate];
             if (frame == nil) {
                 continue;
@@ -243,7 +252,7 @@ static CGFloat RevenantAtlasScale(void)
             if (token == nil) {
                 break;
             }
-            texture = RevenantSKAtlasFrameTexture(token, RevenantSKSizeOfValue(frame[@"sheetSize"]), RevenantSKRectOfValue(frame[@"pixelRect"]), RevenantSKSizeOfValue(frame[@"spriteSourceSize"]), RevenantSKPointOfValue(frame[@"spriteOffset"]), [frame[@"rotated"] boolValue]);
+            texture = RevenantSKAtlasFrameTexture(token, RevenantSKSizeOfValue(frame[@"sheetSize"]), RevenantSKRectOfValue(frame[@"pixelRect"]), RevenantSKSizeOfValue(frame[@"spriteSourceSize"]), RevenantSKPointOfValue(frame[@"spriteOffset"]), [frame[@"rotated"] boolValue], [frame[@"scale"] doubleValue]);
             break;
         }
         if (texture == nil) {

@@ -34,9 +34,9 @@ typedef NSColor RevenantSKColor;
 @end
 
 RevenantSKImageToken *RevenantSKTextureToken(SKTexture *texture);
-SKTexture *RevenantSKAtlasFrameTexture(RevenantSKImageToken *token, CGSize sheet, CGRect pixelRect, CGSize sourceSize, CGPoint offset, BOOL rotated);
+SKTexture *RevenantSKAtlasFrameTexture(RevenantSKImageToken *token, CGSize sheet, CGRect pixelRect, CGSize sourceSize, CGPoint offset, BOOL rotated, CGFloat scale);
 SKTexture *RevenantSKPlaceholderTexture(void);
-BOOL RevenantSKTextureTrim(SKTexture *texture, CGPoint *offset, CGSize *imageSize, BOOL *rotated);
+BOOL RevenantSKTextureTrim(SKTexture *texture, CGPoint *offset, CGSize *imageSize, CGSize *pixelSize, BOOL *rotated);
 
 @interface SKNode (RevenantConstraints)
 - (void)revenant_applyConstraintsInTree;

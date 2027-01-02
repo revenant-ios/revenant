@@ -224,8 +224,9 @@ static void RevenantSKEmitFrame(RevenantSKDrawList *list, SKTexture *texture, CG
 {
     CGPoint offset;
     CGSize image;
+    CGSize pixels;
     BOOL rotated;
-    RevenantSKTextureTrim(texture, &offset, &image, &rotated);
+    RevenantSKTextureTrim(texture, &offset, &image, &pixels, &rotated);
     CGSize source = texture.size;
     CGFloat sx = source.width != 0 ? width / source.width : 1;
     CGFloat sy = source.height != 0 ? height / source.height : 1;
@@ -238,8 +239,8 @@ static void RevenantSKEmitFrame(RevenantSKDrawList *list, SKTexture *texture, CG
     CGFloat sheetH = CGImageGetHeight(sheetImage);
     CGRect rect = texture.textureRect;
     CGFloat rectH = rect.size.height * sheetH;
-    CGFloat iw = image.width;
-    CGFloat ih = image.height;
+    CGFloat iw = pixels.width;
+    CGFloat ih = pixels.height;
     CGPoint corners[4];
     if (rotated) {
         corners[0] = CGPointMake(0, 0);
@@ -294,8 +295,9 @@ static void RevenantSKEmitSprite(RevenantSKDrawList *list, SKSpriteNode *sprite,
 #if TARGET_OS_IPHONE
         CGPoint frameOffset;
         CGSize frameImage;
+        CGSize framePixels;
         BOOL frameRotated;
-        if (RevenantSKTextureTrim(texture, &frameOffset, &frameImage, &frameRotated)) {
+        if (RevenantSKTextureTrim(texture, &frameOffset, &frameImage, &framePixels, &frameRotated)) {
             RevenantSKEmitFrame(list, texture, x0, y0, width, height, spriteToView, bytes, z, sprite.blendMode);
             return;
         }
