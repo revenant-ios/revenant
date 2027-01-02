@@ -16,7 +16,15 @@
 #import <sys/socket.h>
 #import <unistd.h>
 
-static NSString *const kServiceType = @"rvnt-sess";
+static NSString *serviceType(void)
+{
+    const char *type = getenv("REVENANT_SERVICE_TYPE");
+    if (type == NULL) {
+        fprintf(stderr, "REVENANT_SERVICE_TYPE is unset\n");
+        exit(2);
+    }
+    return [NSString stringWithUTF8String:type];
+}
 static NSString *scratchDirectory;
 static NSString *mode;
 static uint16_t relayPort;
@@ -340,7 +348,7 @@ static void start_relay(void)
 static void run_advertiser(Side *side)
 {
     side.advertising = YES;
-    side.advertiser = [[MCNearbyServiceAdvertiser alloc] initWithPeer:side.me discoveryInfo:@{@"role": @"host"} serviceType:kServiceType];
+    side.advertiser = [[MCNearbyServiceAdvertiser alloc] initWithPeer:side.me discoveryInfo:@{@"role": @"host"} serviceType:serviceType()];
     side.advertiser.delegate = side;
     [side.advertiser startAdvertisingPeer];
     NSString *port = [NSString stringWithFormat:@"%u", (unsigned)[side.advertiser revenantListeningPort]];
@@ -352,7 +360,7 @@ static void run_advertiser(Side *side)
 
 static void run_browser(Side *side)
 {
-    side.browser = [[MCNearbyServiceBrowser alloc] initWithPeer:side.me serviceType:kServiceType];
+    side.browser = [[MCNearbyServiceBrowser alloc] initWithPeer:side.me serviceType:serviceType()];
     side.browser.delegate = side;
     if ([mode isEqualToString:@"default"]) {
         start_relay();
