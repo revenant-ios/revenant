@@ -29,7 +29,7 @@ and compares 64 lines.
 - `VSAccountManager`, `VSUserAccountManager`, `VSSubscriptionRegistrationCenter` and the sign-in token classes
   (`VSAutoSignInToken`, `VSAutoSignInTokenUpdateContext`, `VSAutoSignInAuthorization`). They need the TV provider account
   service, which iOS 6 does not have. The library carries the framework's generated proxy for `VSAccountManager`; its
-  methods stop with "not implemented" when called, as every unbuilt class does.
+  methods are absent, so a message to one raises `NSInvalidArgumentException` naming it, as for every unbuilt class.
 - `VSUserAccount`, `VSUserAccountManager`, `VSSubscription`, `VSAppleSubscription` (iOS 11 to 26). Their values come from
   the same service; no value of them can be produced on iOS 6.
 - `VSOpenTVProviderSettingsURLString` is iOS 13 and marked unavailable on macOS, so no macOS value exists to compare. It has

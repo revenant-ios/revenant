@@ -2,6 +2,7 @@
 #import "RevenantSpriteKit.h"
 #import "RevenantSKActions.h"
 #import "RevenantSKPhysics.h"
+#import "RevenantSKGL.h"
 #import <SpriteKit/SpriteKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <OpenGLES/EAGL.h>
@@ -22,6 +23,9 @@
     GLuint _framebuffer;
     GLuint _renderbuffer;
     CADisplayLink *_displayLink;
+    RevenantSKGLRenderer *_renderer;
+    BOOL _explicitScale;
+    BOOL _suspended;
 }
 
 @synthesize paused = _paused;
@@ -64,13 +68,59 @@
     };
     _context = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
     _frameInterval = 1;
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self selector:@selector(revenant_suspend:) name:UIApplicationWillResignActiveNotification object:nil];
+    [center addObserver:self selector:@selector(revenant_suspend:) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [center addObserver:self selector:@selector(revenant_resume:) name:UIApplicationWillEnterForegroundNotification object:nil];
+    [center addObserver:self selector:@selector(revenant_resume:) name:UIApplicationDidBecomeActiveNotification object:nil];
+    _explicitScale = NO;
+}
+
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_displayLink invalidate];
+    _displayLink = nil;
+    if (_context != nil && _framebuffer != 0) {
+        EAGLContext *previous = [EAGLContext currentContext];
+        [EAGLContext setCurrentContext:_context];
+        _renderer = nil;
+        glDeleteRenderbuffers(1, &_renderbuffer);
+        glDeleteFramebuffers(1, &_framebuffer);
+        [EAGLContext setCurrentContext:previous];
+    }
+}
+
+- (void)setContentScaleFactor:(CGFloat)contentScaleFactor
+{
+    _explicitScale = YES;
+    [self revenant_applyScale:contentScaleFactor];
+}
+
+- (void)revenant_applyScale:(CGFloat)scale
+{
+    [super setContentScaleFactor:scale];
+    self.layer.contentsScale = scale;
+    [self revenant_makeBuffers];
+}
+
+- (void)revenant_followScreen
+{
+    if (_explicitScale || self.window == nil) {
+        return;
+    }
+    CGFloat scale = self.window.screen.scale;
+    if (self.contentScaleFactor != scale) {
+        [self revenant_applyScale:scale];
+    }
 }
 
 - (void)revenant_makeBuffers
 {
-    if (_context == nil) {
+    if (_context == nil || CGRectIsEmpty(self.bounds)) {
         return;
     }
+    EAGLContext *previous = [EAGLContext currentContext];
     [EAGLContext setCurrentContext:_context];
     if (_framebuffer == 0) {
         glGenFramebuffers(1, &_framebuffer);
@@ -81,25 +131,66 @@
     }
     glBindRenderbuffer(GL_RENDERBUFFER, _renderbuffer);
     [_context renderbufferStorage:GL_RENDERBUFFER fromDrawable:(CAEAGLLayer *)self.layer];
+    [EAGLContext setCurrentContext:previous];
 }
 
 - (void)layoutSubviews
 {
     [super layoutSubviews];
+    [self revenant_followScreen];
     [self revenant_makeBuffers];
 }
 
 - (void)didMoveToWindow
 {
     [super didMoveToWindow];
-    if (self.window != nil && _displayLink == nil) {
-        _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(revenant_frame:)];
-        _displayLink.frameInterval = _frameInterval;
-        [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-    } else if (self.window == nil && _displayLink != nil) {
-        [_displayLink invalidate];
-        _displayLink = nil;
+    [self revenant_followScreen];
+    [self revenant_makeBuffers];
+    if (self.window != nil) {
+        [self revenant_startDisplayLink];
+    } else {
+        [self revenant_stopDisplayLink];
     }
+}
+
+- (void)revenant_startDisplayLink
+{
+    if (_displayLink != nil || self.window == nil || _suspended) {
+        return;
+    }
+    _displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(revenant_frame:)];
+    _displayLink.frameInterval = _frameInterval;
+    [_displayLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+}
+
+- (void)revenant_stopDisplayLink
+{
+    [_displayLink invalidate];
+    _displayLink = nil;
+}
+
+- (void)revenant_suspend:(NSNotification *)notification
+{
+    if (_suspended) {
+        return;
+    }
+    _suspended = YES;
+    [self revenant_stopDisplayLink];
+    if (_context != nil && _framebuffer != 0) {
+        EAGLContext *previous = [EAGLContext currentContext];
+        [EAGLContext setCurrentContext:_context];
+        glFinish();
+        [EAGLContext setCurrentContext:previous];
+    }
+}
+
+- (void)revenant_resume:(NSNotification *)notification
+{
+    if (!_suspended) {
+        return;
+    }
+    _suspended = NO;
+    [self revenant_startDisplayLink];
 }
 
 - (void)setFrameInterval:(NSInteger)frameInterval
@@ -173,6 +264,7 @@
     if (_context == nil || _framebuffer == 0) {
         return;
     }
+    EAGLContext *previous = [EAGLContext currentContext];
     [EAGLContext setCurrentContext:_context];
     glBindFramebuffer(GL_FRAMEBUFFER, _framebuffer);
     GLint width = 0;
@@ -192,7 +284,17 @@
     }
     glClearColor(red, green, blue, alpha);
     glClear(GL_COLOR_BUFFER_BIT);
+    if (_scene != nil) {
+        if (_renderer == nil) {
+            _renderer = [[RevenantSKGLRenderer alloc] initWithContext:_context];
+        }
+        if (_scene.scaleMode == SKSceneScaleModeResizeFill) {
+            _scene.size = self.bounds.size;
+        }
+        [_renderer drawScene:_scene viewSize:CGSizeMake(width, height)];
+    }
     [_context presentRenderbuffer:GL_RENDERBUFFER];
+    [EAGLContext setCurrentContext:previous];
 }
 
 @end

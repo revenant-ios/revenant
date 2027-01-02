@@ -367,6 +367,16 @@ if is_plat("iphoneos") and not SELECTED then
         set_values("app.plist-file", "tests/SpriteKit/actions-benchmark-Info.plist")
     target_end()
 
+    target("SpriteKitSpriteBenchmark")
+        add_rules("revenant::app")
+        set_default(false)
+        add_deps("SpriteKitBackports")
+        add_files("tests/SpriteKit/sprite_benchmark.m")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics")
+        add_mflags("-fobjc-arc")
+        set_values("app.plist-file", "tests/SpriteKit/sprite-benchmark-Info.plist")
+    target_end()
+
     target("SpriteKitPhysicsBenchmark")
         add_rules("revenant::app")
         set_default(false)
@@ -404,7 +414,7 @@ if is_plat("iphoneos") and not SELECTED then
     for _, library in ipairs(LIBRARIES) do
         table.insert(built, library.name)
     end
-    backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua"}, built)
+    backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua", method_stubs = "method_stubs_test.lua"}, built)
 else
     backports_tests("backports", {
         archived_settings = "archived_settings_test.lua",
@@ -453,7 +463,10 @@ else
         mediaaccessibility_captions = "mediaaccessibility_captions_test.lua",
         mediatoolbox_names = "mediatoolbox_names_test.lua",
         missing_report = "missing_report_test.lua",
+        multipeer_api = "multipeerconnectivity_api_test.lua",
+        multipeer_session = "multipeerconnectivity_session_test.lua",
         multipeer_peer = "multipeerconnectivity_peer_test.lua",
+        multipeer_protocol = "multipeerconnectivity_protocol_test.lua",
         naturallanguage = "nl_test.lua",
         naturallanguageoverlay = "natural_language_overlay_test.lua",
         nested_project = "nested_project_test.lua",
@@ -482,6 +495,8 @@ else
         spritekit_actions_variants = "spritekit_actions_variants_test.lua",
         spritekit_constraints = "spritekit_constraints_test.lua",
         spritekit_physics = "spritekit_physics_test.lua",
+        spritekit_keyframes = "spritekit_keyframes_test.lua",
+        spritekit_render = "spritekit_render_test.lua",
         spritekit_values = "spritekit_values_test.lua",
         storekit = "storekit_test.lua",
         translationbehaviour = "translation_behaviour_test.lua",
@@ -530,11 +545,16 @@ local RUNTIME_DIRECT = {
     "HealthKitBackports",
     "IOSurfaceBackports",
     "ImageCaptureCoreBackports",
+    "MetalBackports",
+    "MultipeerConnectivityBackports",
     "OpenGLESBackports",
+    "PassKitBackports",
     "PhotosBackports",
     "SceneKitBackports",
+    "SpriteKitBackports",
     "SecurityBackports",
     "SocialBackports",
+    "SystemBackports",
     "UIKitBackports",
     "VideoSubscriberAccountBackports",
     "VideoToolboxBackports",
@@ -564,7 +584,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData", "CoreLocation")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenGLES", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData", "CoreLocation")
         add_syslinks("objc", "sqlite3")
     target_end()
 
@@ -646,6 +666,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("screenshot_notification")
         add_tests("directory_attributes")
         add_tests("photos_assets")
+        add_tests("multipeer_session")
+        add_tests("multipeer_ui")
         add_tests("weak_class_binding")
         add_tests("missing_class_binding")
         add_tests("keybag_lock_state")
@@ -653,8 +675,14 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("interpose_launch", {should_fail = true})
         add_tests("scenekit_render")
         add_tests("scenekit_members")
+        add_tests("spritekit_batches")
+        add_tests("spritekit_placeholder")
+        add_tests("spritekit_view")
+        add_tests("spritekit_textures")
+        add_tests("spritekit_labels")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
+        add_tests("written_methods")
         add_tests("libsystem_simd")
         add_tests("cf_mutable_cast")
         add_tests("cf_validated_format")

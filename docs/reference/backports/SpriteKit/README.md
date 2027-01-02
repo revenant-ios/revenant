@@ -341,3 +341,265 @@ solver, the contact update and the time of impact against the edge loop (about 2
 (the pending list, the transform writes and the node reads) is about 1%. Writing each body's transform every frame was
 removed, which made no measurable host difference (100.7 to 102.5 µs for 100 bodies, within the noise). So the fixed
 cost on the phone is inside the Box2D step, and a profile on the phone is needed to split it further.
+
+## Keyframe sequences: SKKeyframeSequence
+
+`frameworks/Backports/src/SpriteKit/SKKeyframeSequence8.m`. The test is `frameworks/Backports/tests/spritekit_keyframes_test.lua`:
+it compiles `tests/SpriteKit/keyframes_main.m` against the macOS framework and against the backport, compares 158 lines
+exactly, and checks that the archive the framework writes is read by the backport. The class is not on the frame path yet
+(no action or node reads it), so no frame time is claimed for it.
+
+What the framework does, measured:
+
+- Values are numbers (`NSNumber`) or colours, interpolated component by component (RGBA, in the device RGB space). Any other
+  value is stored, the framework logs `SKKeyframeSequence values must be either SKColors or NSNumbers`, and a sample between
+  two keys of which one is such a value returns nil (measured with a string value at 0.5). The backport logs the same
+  message and returns nil there; a sample before the first or after the last key with such a value was not measured.
+- Times are single precision, and so is the interpolation: 7.66666651, not 7.66666667. The backport computes in `float`.
+- A sample at `t` finds the first keyframe whose time is greater than `t` (in array order). Before it there is no such
+  key: the result is the first value. Past the last key, no key is greater: the result is the last value. Otherwise the
+  pair of keys before and after is used. For keys in time order this is the usual rule; for keys out of order it is the
+  same search, so the result follows the array (measured with times 2, 1, 4).
+- `SKInterpolationModeStep` gives the value of the key before that first greater key.
+- `SKRepeatModeLoop` wraps `t` by the last key's time (`t mod lastTime`, so `-1` becomes `2` for times 0, 1, 3), not by the
+  span of the keys. With a last time of 0 there is no wrap.
+- `copy` keeps the keys and resets `interpolationMode` and `repeatMode` to linear and clamp. The framework does this; the
+  backport does the same.
+- Errors: a count mismatch raises `NSInvalidArgumentException`; an index out of range raises `NSRangeException` for get,
+  set and remove.
+- The archive keys are `_interpolationMode`, `_repeatMode` (integers), `_times` and `_values` (arrays). The framework's
+  archive decodes in the backport. The backport's archive has not been read by the framework.
+
+Not built: `SKInterpolationModeSpline`. Sampling in that mode raises `NSInvalidArgumentException` with the name of the
+mode, so that no wrong curve is returned silently. The framework's curve is not one this was fitted to: with keys at times
+0, 1, 3 and values 0, 10, 20 the slope just before the key at 1 is 10 and just after it is about 5, so the curve is not C1
+there. With two keys it is the smoothstep `10 (3u² − 2u³)`. A curve that matches the framework at every sample is not
+known yet, so the mode stays unimplemented.
+
+Not compared: `removeLastKeyframe` on an empty sequence (the backport does nothing; the framework was not measured).
+
+## Drawing: batches and the OpenGL ES 2 layer
+
+The view draws the scene each frame in two steps. `frameworks/Backports/src/SpriteKit/SKRender8.m` (plain C and
+Objective-C, with no OpenGL) turns the tree into draw runs: vertices in pixel coordinates, one texture and one blend mode
+per run, quads sorted by accumulated `zPosition` and then by tree order. `frameworks/Backports/src/SpriteKit/SKGL8.m`
+(iOS only) uploads the textures, writes one vertex buffer per frame and issues one `glDrawArrays` per run.
+`SpriteKitView7.m` calls it after the background clear.
+
+Step 1 draws sprites (`SKSpriteNode` with a texture or a colour), the node transforms, alpha, `hidden`, blend modes and
+the scene's scale mode, and labels and shapes (see the section below). Crop and effect nodes, `textureFromNode:`, and the
+statistics are not drawn yet.
+A texture without an image (`textureWithData:`) is not drawn; it is skipped.
+
+### The view, the context and large textures
+
+- The view draws at the screen's scale. Its `contentScaleFactor` and its layer's `contentsScale` follow the window's screen
+  unless the application sets `contentScaleFactor`; a value the application sets holds. A change of either rebuilds the
+  renderbuffer. Measured on the iPhone 4S emulator image (screen scale 2): before, the view and its layer were at 1; now
+  they are at 2.
+- While the application resigns active or enters the background, the view stops its display link after a `glFinish`, so
+  no GL call is made in the background; it resumes when the application is active again. The scene's `paused` property
+  is not changed. Measured: the scene stops stepping and steps again after activation.
+- A frame saves the current EAGL context, draws in the view's context and restores the saved one. The renderer takes its
+  context in `initWithContext:`, makes it current only for its own calls, and frees its textures and buffers in its
+  context. The view deletes its framebuffer and renderbuffer in `dealloc`.
+- A texture larger than `GL_MAX_TEXTURE_SIZE` (2048 on the emulator and on the older devices) is split into tiles of that
+  size minus two pixels, with one pixel of overlap on each interior edge, so bilinear sampling at a tile's edge reads the
+  neighbouring texel as it does in the whole image. The batch builder splits each quad at the tile boundaries, and the vertex shader maps the
+  tile's part of the image to its texture. A texture within the limit is one tile, as before. Measured on the emulator
+  (limit 2048): a 2088-pixel texture draws across its tile seam with no differing column. On the host the limit is 16:
+  the comparison with `SKRenderer` has no differing pixel, and with tiling turned off the upload check fails.
+
+### Measured against SKRenderer
+
+`frameworks/Backports/tests/SpriteKit/render_main.m` renders 53 scenes with the Mac's `SKRenderer` into an RGBA texture and
+with the backport's batches, rasterised on the CPU (`frameworks/Backports/tests/spritekit_render_test.lua`). The
+comparison is of the batch rules on the macOS node objects; the backport's own node classes are not in the host build.
+Each scene is compared pixel by pixel. The sprite, blend, z-order, scale-mode, centerRect and texture scenes agree within
+2 levels of 255; the label and shape scenes agree within the limits in "Labels and shapes". The host harness models the
+GL texture limit at 16 pixels: a run whose upload would exceed it fails the test.
+
+The rules, measured:
+
+- `zPosition` accumulates along the path. A higher value is drawn later (on top), whatever the sibling order. On equal
+  values the later sibling is drawn on top. A child of a node at z 10 with its own z 0 is above a sibling at z 5.
+- `hidden` removes the node and its subtree. `alpha` multiplies down the tree (0.5 of a parent at 0.5 gives 0.25).
+- Scale modes, with the scene at 100 by 50 in a view of 300 by 100: Fill stretches to the view (3 by 2); AspectFill
+  scales by the larger factor and centres, so the sides are cut; AspectFit scales by the smaller and centres. The scene
+  anchor (default 0,0) moves the scene's origin to `anchor * size`; 0.5 puts the origin at the view centre.
+  ResizeFill cannot be measured off screen: SpriteKit sets the scene size to the view's, and the renderer here has no view.
+  The backport sets the size to the view's bounds.
+- Sprite `size` reports the size times the scale (a base of 10 by 20 at scale 2 by 3 reports 20 by 60). The batch divides
+  by the scale to get the base size.
+- `colorBlendFactor` on a textured sprite: the result is the texture times `(1 - f) + f * colour`, so a factor of 1 with a
+  red colour on a grey texture gives half the red. A colour-only sprite draws its colour with its alpha.
+- Blend modes (the result is with the source premultiplied by its alpha, `s`, and the destination `d`):
+
+| mode | result | GL blend (premultiplied source) |
+| --- | --- | --- |
+| alpha | `s + d (1 - a)` | `ONE, ONE_MINUS_SRC_ALPHA` |
+| add | `s + d` | `ONE, ONE` |
+| subtract | `d - s a` | `REVERSE_SUBTRACT`, `SRC_ALPHA, ONE` |
+| multiply | `s d` | `DST_COLOR, ZERO` |
+| multiplyX2 | `2 s d` | `DST_COLOR, SRC_COLOR` |
+| screen | `s (1 - d) + d` | `ONE_MINUS_DST_COLOR, ONE` |
+| replace | `s` | `ONE, ZERO` |
+| multiplyAlpha | `s d + d (1 - a)` | `DST_COLOR, ONE_MINUS_SRC_ALPHA` |
+
+- `centerRect` (9-slice). The corner size depends on the node's own scale, and the middle stretches to fill the rest.
+  - Both `xScale` and `yScale` exactly 1: each corner is the texture's size in points times the inset (a 0.25 inset of a
+    9-pixel image gives 2.25 points). Measured on a 9 by 9 ramp on a 100-point sprite: the one-point corner texels sit at
+    x 50 and 51 on the left and 148 and 149 on the right, and the stretched texels start at 52.
+  - Any other scale on either axis, and also a rotated sprite or a scaled parent: each corner is the inset times the
+    sprite's base size (its size divided by its own scale), in the parent's space. Measured at x scales 0.5, 1.5, 2, 3
+    and at y scales 0.5, 1.5, 2, with base sizes 20, 40 and 60, and with a rotation of 0.5 radians and a parent scale of
+    2: every one agrees within 2 levels. At scale 1.0001 the corners are already of this kind, so the switch is exact,
+    not a threshold on size.
+  - The inner boundary of a corner is the same in both cases: the middle stretches over the sprite minus the two corners.
+- Textured sprites are sampled with the texture's filter: nearest for `SKTextureFilteringNearest`, bilinear otherwise.
+  The host rasteriser samples nearest where the texture asks for it; the GL layer uses the same filter.
+
+No known gap remains among the sprite and texture scenes of `spritekit_render`.
+
+### Textures
+
+- `textureWithRect:inTexture:` shares the parent's image and composes the rectangle with the parent's: a sub-texture of a
+  sub-texture is inside the parent's rectangle. The composition is the backport's own rule; it is not measured against
+  the framework.
+- `textureWithImageNamed:` of a missing name logs `SKTexture: Error loading image resource: "NAME"` and returns a 128 by
+  128 placeholder, as the framework does. The framework's placeholder is its own image, which is not copied. The
+  backport's placeholder is a white square with an orange square in the middle; the size and the log line match, the
+  pixels do not.
+- A texture's image is kept by a token (`RevenantSKImageToken`) shared with its sub-textures, so the GL layer uploads one
+  texture per image and filter.
+- The size is in points. `textureWithImage:` of a `UIImage` at scale 2 takes the image's point size (a 64 by 32 pixel
+  image gives 32 by 16; the backport gave 64 by 32 before, and the emulator measures the fix). `textureWithCGImage:` has
+  the image's pixel size, and a sub-texture's size is its rectangle of the parent's point size.
+
+### Labels and shapes
+
+`SKRaster8.m` (host-compilable) rasterises a label or a shape into a premultiplied bitmap, which the builder then draws as a
+quad in the node's space, with the node's alpha and blend mode. The raster is cached on the node (associated object),
+keyed by the properties that change it (the text, font, size, colours, alignments; the path, line width, glow width,
+caps, joins, miter limit), so a frame that changes nothing does no text layout and no drawing.
+
+The raster is made at the density it is drawn at:
+
+- The density is the device pixels per point along each axis of the node (from its transform and the view's pixel
+  size), rounded up to a quarter octave (2 to the power of k over 4). A scale action therefore re-rasterises at most four
+  times per doubling of its scale.
+- A cached raster is reused while it is at least as fine as needed and at most four times finer. Shrinking a node does
+  not re-rasterise until the raster is four times too fine.
+- The raster is limited to 2040 pixels per side; a larger label or shape is drawn at a lower density.
+- The node's origin is moved to a whole device pixel when the quad is placed, so the ink of a label starts on the pixel
+  grid. The framework does the same (see below).
+- The glow width is converted to device pixels, and its distance is an exact distance transform over the stroke's
+  pixels (a linear pass per row and column), so a large glow costs the same as a small one.
+
+What the framework does, measured on the Mac with `SKRenderer`:
+
+- Defaults: a label with no font set uses `HelveticaNeue-UltraLight` at 32 points, white, centred horizontally and on the
+  baseline. A shape has a clear fill, a white stroke of width 1, no glow, butt caps, bevel joins and a miter limit of 0.5.
+  The backport's classes use the same defaults.
+- Label alignment, with `A` the font's ascent and `D` its descent (both from the font): the horizontal `center`, `left`
+  and `right` put the centre, the left edge and the right edge of the line at the node's x. Vertically `baseline` puts the
+  baseline at the node's y, `top` puts it at `y - A`, `bottom` at `y + D`, and `center` at `y - (A - D) / 2`. At 40 points
+  Helvetica with `Hg`: ascent 30.8, descent 9.2, and the measured glyph rows agree with these within a pixel.
+- Label origins snap to whole pixels. The ink of a label at x 100.25 starts one column to the right of one at 100.0, and
+  the rows change between 100.25 and 100.5. The backport snaps the node's origin the same way.
+- Shape line width 0 draws no stroke. The stroke is centred on the path. A red fill with a 4-point white stroke on a
+  60-point square, at the edge row, has the stroke covering two points either side of the edge.
+- Glow: the glow is drawn over the fill, so it shows inside the shape too. Its intensity falls linearly from about 0.93 next
+  to the stroke, to zero at about `glowWidth + lineWidth / 2` outside the path and about `glowWidth` inside it (measured on a
+  4-point stroke with a glow of 10: zero at 12 points out and 10 in).
+
+Compared with `SKRenderer` (`spritekit_render`, 53 scenes in all, the label and shape scenes included; the last column is
+the limit the test enforces):
+
+| scenes | largest difference | mean difference | limit (largest, mean) |
+| --- | --- | --- | --- |
+| labels at 1x, default font (`HelveticaNeue-UltraLight`) | 245 | 0.92 | 255, 5 |
+| labels at 1x, Helvetica 40, centre and baseline, and the other alignments | 228 to 255 | 0.78 to 2.59 | 255, 5 |
+| labels, alpha 0.5 | 115 | 0.20 | 255, 5 |
+| labels scaled 1.5 by 0.75, and scaled 0.3 | 214 and 191 | 1.02 and 0.19 | 255, 5 |
+| labels at a 2x view (400 by 400 pixels for 200 points) | 255 | 0.78 | 255, 5 |
+| shape fill and stroke | 88 | 0.69 | 100, 1 |
+| shape default colours (circle) | 49 | 0.24 | 100, 1 |
+| shape glow 10 | 72 | 2.03 | 255, 3 |
+| shape glow 10 at a 2x view | 67 | 2.01 | 255, 3 |
+| textures over the GL limit (tiles of 16 pixels on the host) | 0 | 0 | 2, 2 |
+
+Before the raster changed, the same 1x label scenes measured 203 to 255 (largest) and 1.03 to 2.69 (mean), with the
+alpha-half label at 0.26, so the device-density snap changes the means by a few tenths either way and the largest
+differences stay at the glyph edges. At a 2x view, rasterising at one pixel per point (a scratch copy with the density
+forced to 1) leaves 7701 pixels over two levels, against 2871 with the device density; the glow does not change.
+
+The limits in `spritekit_render_test.lua` are these measured values, so a regression fails. They are not a claim that labels
+are pixel-exact.
+
+On the emulator (`spritekit_labels`, SwiftShader), the ink of `Hg` at 20 points is 94 pixels at one pixel per point and 378
+at a 2x view: a ratio of 4.02, which is the device density. The shape's fill is red at its centre, its stroke is white
+on its centre line, and the glow's pixel at x 14 (6 points outside the path) is 154, at x 10 is 59, and at x 3 is 0
+(`spritekit_labels`).
+
+Glow, measured on row 100 of the 4-point stroke with a glow of 10 (`render_main.m` profile, scratch): on the outside the
+framework's glow falls about 23 levels per point and reaches 0 at x 37; the backport falls 24 levels per point and reaches
+0 at about x 37.5, so the zero crossing is within half a point. Inside the box the framework falls 33 levels per point
+and the backport 24, so the interior differs most, and that is the mean difference of about 2. The two-point offset the
+review reported is not reproduced on this scene.
+
+Not built, or not matched:
+
+- The glow's interior falloff is a linear distance ramp; the framework's is steeper inside the path (33 levels per point
+  against 24). The mean difference of about 2 comes from that.
+- The re-rasterisation bound (four times per doubling) is by construction; no test runs an action that scales a label
+  through the bound and counts the rasters.
+- Multi-line labels, label wrapping, and fonts that the device does not have (they fall back to Helvetica) are not checked.
+- The device path (CoreText on the phone) is exercised on the emulator (`spritekit_labels`) and not on the phone.
+
+### Cost on the A5
+
+The steady state allocates no object per node per frame: the children array is cached and changes only when the tree
+changes, the draw list is a C array reused between frames, and the texture cache is a map table keyed by the token.
+The GL layer sends one vertex buffer per frame and one bind and one draw per run; the bound texture, the tile uniforms
+and the blend state are cached, so a run changes only what differs from the run before.
+
+Measured on an iPhone 4S (iOS 6.1.3) with `SpriteKitSpriteBenchmark` (`frameworks/Backports/tests/SpriteKit/sprite_benchmark.m`):
+the nodes move in a 320 by 480 scene at aspect fill for 10 seconds each, frames are counted in `update:`, and the process's
+CPU time per frame and resident memory are read at the end. The sprites alternate a 16-point textured sprite and a 12-point
+coloured one over seven z levels; the labels are 14-point `Hg` in sixteen hues.
+
+| nodes | before: fps, CPU ms per frame, MB after | after: fps, CPU ms per frame, MB after |
+| --- | --- | --- |
+| sprites 100 | 59.7, 4.77, 8.0 | 59.9, 4.46, 7.7 |
+| sprites 300 | 60.1, 8.53, 8.6 | 60.1, 7.34, 8.3 |
+| sprites 1000 | 38.1, 26.27, 10.0 | 48.7, 20.52, 9.3 |
+| labels 100 | 59.1, 6.13, 11.8 | 59.6, 5.55, 11.5 |
+| labels 300 | 58.8, 13.07, 17.5 | 58.8, 11.53, 17.0 |
+| labels 1000 | 20.7, 48.30, 42.1 | 24.1, 41.50, 40.7 |
+
+"Before" is this change without the GL state cache; "after" is with it. The committed HEAD was not run on the phone, because
+its view and raster paths are not the ones measured here. Each row is one run of the benchmark on the phone, with the same
+benchmark code.
+
+Where the time goes (temporary timers around the three parts, removed afterwards), at 1000 sprites: the scene step 5.0 ms,
+of which most is the benchmark's own `update:` (about a dozen messages per node), the draw-list build 7.4 ms, and the GL
+pass 13.3 ms before the cache and 7.1 ms after it. At 300 labels the first frame rasterises them and uploads their
+textures, about 190 ms in all; that is the 58.8 fps, and the steady state is 11.5 ms per frame with the frame budget at
+16.7 ms.
+
+The aim, 60 frames per second with a few hundred sprites, is met at 300 sprites (60.1 fps, 7.3 ms per frame). With 1000
+nodes the rate is 48.7 (sprites) and 24.1 (labels), so the next costs are the per-node property messages in the build and
+one texture bind per run: the benchmark alternates textures, so it has about one run per quad. An atlas, which merges
+runs of one texture, would remove most of the second.
+
+### Not checked
+
+- The GL layer runs on the emulator (`spritekit_view`, `spritekit_textures`, `spritekit_labels`: readback of the view's
+  state, of a texture across the GL limit, and of labels and shapes) and on the phone (a screenshot of the 1000-sprite run
+  shows the sprites drawn at the phone's 640 by 960 pixels). It is not compared pixel by pixel with the host rasteriser
+  on the phone.
+- The emulator's drawable does not follow the layer's `contentsScale`: with the scale at 1 the renderbuffer stayed at 640
+  by 960, so the drawable's size for a changed scale is not checked on the emulator. It is a phone check.
+- The placeholder texture and the physics bitmap check their allocations on the device only; the host does not compile them.
+- ResizeFill is not compared with the framework.

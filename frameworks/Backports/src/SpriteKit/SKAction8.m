@@ -68,7 +68,11 @@ static void revenant_builder_append(RevenantPathBuilder *builder, CGPoint point)
     }
     if (builder->count == builder->capacity) {
         builder->capacity = builder->capacity ? builder->capacity * 2 : 16;
-        builder->points = realloc(builder->points, builder->capacity * sizeof(CGPoint));
+        CGPoint *grown = realloc(builder->points, builder->capacity * sizeof(CGPoint));
+        if (grown == NULL) {
+            abort();
+        }
+        builder->points = grown;
     }
     builder->points[builder->count++] = point;
     builder->last = point;
@@ -915,6 +919,9 @@ static void revenant_step_children(RevenantSKStep *step)
         return;
     }
     step->children = calloc((size_t)count, sizeof(RevenantSKStep));
+    if (step->children == NULL) {
+        abort();
+    }
     step->childCount = (NSUInteger)count;
     for (CFIndex index = 0; index < count; index++) {
         step->children[index].action = (__bridge SKAction *)CFArrayGetValueAtIndex(children, index);

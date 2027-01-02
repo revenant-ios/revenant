@@ -559,12 +559,19 @@ static BIO_METHOD *RevenantCallbackMethod(void)
             SSL_CTX_set_private_key_method(_context, &kRevenantPrivateKeyMethod);
             SSL_CTX_set_signing_algorithm_prefs(_context, kRevenantSignaturePreferences, sizeof kRevenantSignaturePreferences / sizeof kRevenantSignaturePreferences[0]);
             CFRelease(identity);
+        } else if (options.ephemeralIdentity) {
+            NSString *why = nil;
+            if (!RevenantMakeEphemeralIdentity(_context, &why)) {
+                *reason = why;
+                *status = errSSLBadConfiguration;
+                return nil;
+            }
         } else if (options.preSharedKeys.count == 0) {
             *reason = @"a server needs a local identity or a pre-shared key";
             *status = errSSLBadConfiguration;
             return nil;
         }
-        if (_peerRequired || verifies) {
+        if (_peerRequired || verifies || options.requestsPeerCertificate) {
             int mode = _peerRequired ? SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT : SSL_VERIFY_PEER;
             SSL_CTX_set_custom_verify(_context, mode, RevenantVerifyChain);
         }
@@ -673,6 +680,7 @@ static BIO_METHOD *RevenantCallbackMethod(void)
 
 - (OSStatus)readInto:(void *)buffer capacity:(size_t)capacity count:(size_t *)count
 {
+    _wantsWrite = NO;
     int result = SSL_read(_ssl, buffer, (int)RevenantMinimum(capacity, (size_t)INT_MAX));
     if (result > 0) {
         *count = (size_t)result;
@@ -684,6 +692,7 @@ static BIO_METHOD *RevenantCallbackMethod(void)
 
 - (OSStatus)writeBytes:(const void *)bytes count:(size_t)count written:(size_t *)written
 {
+    _wantsWrite = NO;
     int result = SSL_write(_ssl, bytes, (int)RevenantMinimum(count, (size_t)INT_MAX));
     if (result > 0) {
         *written = (size_t)result;
@@ -731,6 +740,38 @@ static BIO_METHOD *RevenantCallbackMethod(void)
     default:
         return errSSLClosedAbort;
     }
+}
+
+static BOOL RevenantMakeEphemeralIdentity(SSL_CTX *context, NSString **reason)
+{
+    BOOL installed = NO;
+    EC_KEY *key = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1);
+    EVP_PKEY *pkey = EVP_PKEY_new();
+    X509 *certificate = X509_new();
+    X509_NAME *name = X509_NAME_new();
+    ASN1_INTEGER *serial = ASN1_INTEGER_new();
+    if (serial != NULL) {
+        ASN1_INTEGER_set(serial, 1);
+    }
+    if (key == NULL || pkey == NULL || certificate == NULL || name == NULL || serial == NULL || EC_KEY_generate_key(key) != 1 || EVP_PKEY_set1_EC_KEY(pkey, key) != 1) {
+        *reason = @"the ephemeral key could not be made";
+    } else if (X509_set_version(certificate, 2) != 1 || X509_set_serialNumber(certificate, serial) != 1 ||
+               X509_gmtime_adj(X509_getm_notBefore(certificate), -60) == NULL || X509_gmtime_adj(X509_getm_notAfter(certificate), 86400) == NULL ||
+               X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, (const unsigned char *)"revenant", -1, -1, 0) != 1 ||
+               X509_set_subject_name(certificate, name) != 1 || X509_set_issuer_name(certificate, name) != 1 ||
+               X509_set_pubkey(certificate, pkey) != 1 || X509_sign(certificate, pkey, EVP_sha256()) == 0) {
+        *reason = @"the ephemeral certificate could not be signed";
+    } else if (SSL_CTX_use_certificate(context, certificate) != 1 || SSL_CTX_use_PrivateKey(context, pkey) != 1) {
+        *reason = @"the ephemeral identity could not be installed";
+    } else {
+        installed = YES;
+    }
+    ASN1_INTEGER_free(serial);
+    X509_NAME_free(name);
+    X509_free(certificate);
+    EVP_PKEY_free(pkey);
+    EC_KEY_free(key);
+    return installed;
 }
 
 - (enum ssl_verify_result_t)verifyChain

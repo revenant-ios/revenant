@@ -1,12 +1,13 @@
 # Backports
 
-Lists every iOS SDK member that exists on iOS, emits a skeleton with a stub for each one `frameworks/Backports/src/` does not implement (a
-stub is used only where the system lacks the member), and counts how many are implemented and how many are unavailable
-on iOS. Paths are relative to the repository root.
+Lists every iOS SDK member that exists on iOS, emits a skeleton for the classes, C functions, globals and Swift symbols that the
+system lacks and `frameworks/Backports/src/` does not implement (an Objective-C method gets no stub, see Skeleton), and counts how
+many are implemented and how many are unavailable on iOS. Paths are relative to the repository root.
 
 ## Scope
 
-Every member of every iOS SDK framework is a candidate. The generator stubs a member when it exists on iOS. A member is
+Every member of every iOS SDK framework is a candidate. The generator stubs a class, C function, global or Swift symbol when it
+exists on iOS; an Objective-C method is never stubbed. A member is
 left out, counted as `unavailable on iOS` and never stubbed, when the header marks it unavailable on iOS
 (`API_UNAVAILABLE(ios)`), when its class is unavailable on iOS, or when its introduction is before the first iPhone OS
 release (2.0). No target release appears in the generator, its facts or its names. Whether the system's member or the
@@ -43,9 +44,6 @@ library's is used is decided at load or at first call, the same way on every rel
 functions are compiled as Objective-C with the rest of the framework, because their parameter types come from the
 umbrella header; there is no `<N>.c`.
 
-- Each member that exists on iOS gets a stub that aborts with its name, for example
-  `not implemented: -[NSUUID UUIDString]`. The skeleton does not read `frameworks/Backports/src/` for members: a stub is inert wherever
-  `frameworks/Backports/src/` implements its member.
 - Classes: each class that exists on iOS and that `frameworks/Backports/src/` does not implement gets `REVENANT_ALIAS_OF(X, Super)` in its
   framework's `<N>.m`, so `_OBJC_CLASS_$_X` and `_OBJC_METACLASS_$_X` are aliases of `RevenantX`
   (`frameworks/Backports/src/revenant_alias.h`). The proxy forwards to the system's `X` when there is one. `frameworks/Backports/src/` is
@@ -54,9 +52,12 @@ umbrella header; there is no `<N>.c`.
   `@implementation X`). A class is then never defined twice in a library. A name that is only passed to a macro is not
   seen; that class has no proxy, and `status.txt` shows it as not reachable. A class unavailable on iOS gets no proxy,
   and a proxy whose superclass is unavailable on iOS inherits from `NSObject`.
-- ObjC methods and properties are added by `revenant_backports_register` with `class_addMethod`, only when the class does
-  not already respond to the selector, so the system's implementation wins, as in `attach.c`. The class is `X` when the
-  runtime has it, otherwise `RevenantX`. No class is created at run time.
+- Objective-C methods and properties get no stub, and no constructor registers one. A method the system lacks is absent from
+  its class, so `respondsToSelector:` answers NO and a message raises `NSInvalidArgumentException` that names the selector, as
+  on iOS 6. A method that `frameworks/Backports/src/` writes is added by `attach.c` when a lookup first asks for it (see the
+  loading document). A stub registered by a constructor would answer `respondsToSelector:` YES for a method that only aborts, and would
+  take the place of a written method (#443). `frameworks/Backports/tests/method_stubs_test.lua` reads the built libraries for
+  the stub functions and for the registration, and fails when one holds either.
 - Protocols: each protocol that exists on iOS and is not marked `objc_non_runtime_protocol` is referenced with
   `@protocol` from the constructor, so the image registers it and `NSProtocolFromString` finds it. Clang gives every
   image a private copy of a header protocol (`weak private external`), so an app links an absent protocol without any
@@ -118,7 +119,7 @@ proxy inherits too.
   no `;` after the name. The rule reads the sources, not the objects, because clang gives every image a private copy of
   each protocol a translation unit references.
 - Reachable: a member is reachable when a library exports its symbol (a class's `_OBJC_CLASS_$_`, a C function, a global,
-  a Swift stub), or when a library's ObjC metadata has the method (a proxy's methods count for its class). A property
+  a Swift stub), or when a library's ObjC metadata has the method the sources implement (a proxy's methods count for its class). A property
   counts when its getter is reachable. Protocols are not counted in reachable: the libraries register them by name, which
   the export check cannot see.
 
@@ -127,7 +128,7 @@ proxy inherits too.
 - `xmake l -P . frameworks/Backports/tools/generate.lua`: the facts (cached per SDK content and the digest of the facts
   files) and the skeleton of every framework. The configure of the component runs it once; its last line counts the
   members that exist on iOS and are not stubbed (`unavailable on iOS`), the globals not copied and the C functions not
-  stubbed. It also generates the data classes of the Intents framework (`data_classes.lua`, see
+  stubbed. Objective-C methods are not stubbed at all. It also generates the data classes of the Intents framework (`data_classes.lua`, see
   [the Intents reference](../../docs/reference/backports/Intents/README.md#generated-data-classes)) and writes the classes it
   refused (`data-classes-refused.txt`) and the constants with no recorded value (`constants-without-value.txt`) beside the skeleton.
 - `grep 'timing:'` on the log of a configure, a build or a package install: one `timing: <phase>: <seconds> s` line per
