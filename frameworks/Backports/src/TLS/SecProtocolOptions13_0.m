@@ -33,7 +33,7 @@ static BOOL RevenantTLSVersionForSSLProtocol(SSLProtocol protocol, tls_protocol_
 @synthesize serverName = _serverName, applicationProtocols = _applicationProtocols;
 @synthesize peerAuthenticationRequired = _peerAuthenticationRequired, breaksOnServerAuth = _breaksOnServerAuth;
 @synthesize breaksOnCertificateRequest = _breaksOnCertificateRequest;
-@synthesize localIdentity = _localIdentity;
+@synthesize localIdentity = _localIdentity, ephemeralIdentity = _ephemeralIdentity, requestsPeerCertificate = _requestsPeerCertificate;
 @synthesize ticketsEnabled = _ticketsEnabled, fallbackAttempt = _fallbackAttempt;
 @synthesize resumptionEnabled = _resumptionEnabled, falseStartEnabled = _falseStartEnabled;
 @synthesize ocspEnabled = _ocspEnabled, sctEnabled = _sctEnabled, renegotiationEnabled = _renegotiationEnabled;

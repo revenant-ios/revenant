@@ -77,15 +77,6 @@ open class XCTestCase: XCTest {
     }
 }
 
-let _skipList: [String] = {
-    var names = (ProcessInfo.processInfo.environment["XCT_SKIP"] ?? "").split(separator: ",").map(String.init)
-    let dir = (CommandLine.arguments[0] as NSString).deletingLastPathComponent
-    if let text = try? String(contentsOfFile: dir + "/xct-skip.txt", encoding: .utf8) {
-        names += text.split(separator: "\n").map { String($0) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
-    }
-    return names
-}()
-
 var _resumeFrom: String? = {
     let dir = (CommandLine.arguments[0] as NSString).deletingLastPathComponent
     return (try? String(contentsOfFile: dir + "/xct-resume.txt", encoding: .utf8))?
@@ -99,12 +90,6 @@ public func _runTest<T: XCTestCase>(_ type: T.Type, _ testName: String, _ body: 
     if let r = _resumeFrom, !r.isEmpty {
         if full != r { return }
         _resumeFrom = nil
-    }
-    let className = String(describing: type)
-    if _skipList.contains(full) || _skipList.contains(className) {
-        _xctStats.skipped += 1
-        print("Test Case '\(full)' skipped (XCT_SKIP)")
-        return
     }
     _currentName = full
     _currentFailures = 0

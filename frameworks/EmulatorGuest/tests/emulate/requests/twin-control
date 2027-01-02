@@ -1,0 +1,4 @@
+Package: org.revenant.emulaterequeststwin
+Name: emulate requests twin
+Architecture: iphoneos-arm
+Description: A second UIKit application whose executable has the same name as the target, so a quit that matched processes by name would kill it too.

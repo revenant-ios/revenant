@@ -16,14 +16,6 @@ NSString *RevenantCKDatabaseRoot(CKDatabase *database)
                 ?: RevenantCKDevelopmentEnvironment, root];
 }
 
-NSString *RevenantCKZonePath(CKRecordZoneID *zoneID)
-{
-    if (!zoneID) {
-        return @"zones";
-    }
-    return [NSString stringWithFormat:@"zones/%@", [zoneID.zoneName stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding]];
-}
-
 NSDictionary *RevenantCKRecordIDDocument(CKRecordID *recordID)
 {
     NSMutableDictionary *document = [NSMutableDictionary dictionary];
@@ -34,7 +26,7 @@ NSDictionary *RevenantCKRecordIDDocument(CKRecordID *recordID)
 
 NSDictionary *RevenantCKZoneIDDocument(CKRecordZoneID *zoneID)
 {
-    return @{@"zoneName": zoneID.zoneName, @"ownerName": zoneID.ownerName};
+    return @{@"zoneName": zoneID.zoneName, @"ownerRecordName": zoneID.ownerName};
 }
 
 CKRecordZoneID *RevenantCKZoneIDFromDocument(NSDictionary *json)
@@ -43,9 +35,9 @@ CKRecordZoneID *RevenantCKZoneIDFromDocument(NSDictionary *json)
         || ![json[@"zoneName"] isKindOfClass:[NSString class]]) {
         return nil;
     }
-    NSString *owner = json[@"ownerName"];
+    NSString *owner = json[@"ownerRecordName"];
     return [[CKRecordZoneID alloc] initWithZoneName:json[@"zoneName"]
-                                         ownerName:[owner isKindOfClass:[NSString class]] ? owner : nil];
+                                         ownerName:[owner isKindOfClass:[NSString class]] ? owner : CKOwnerDefaultName];
 }
 
 CKRecordID *RevenantCKRecordIDFromDocument(NSDictionary *json)
@@ -53,10 +45,10 @@ CKRecordID *RevenantCKRecordIDFromDocument(NSDictionary *json)
     if (![json isKindOfClass:[NSDictionary class]] || ![json[@"recordName"] isKindOfClass:[NSString class]]) {
         return nil;
     }
-    NSDictionary *zone = json[@"zoneID"];
-    CKRecordZoneID *zoneID = [zone isKindOfClass:[NSDictionary class]]
-        ? [[CKRecordZoneID alloc] initWithZoneName:zone[@"zoneName"] ownerName:zone[@"ownerName"]]
-        : [[CKRecordZoneID alloc] initWithZoneName:CKRecordZoneDefaultName ownerName:CKOwnerDefaultName];
+    CKRecordZoneID *zoneID = RevenantCKZoneIDFromDocument(json[@"zoneID"]);
+    if (!zoneID) {
+        zoneID = [[CKRecordZoneID alloc] initWithZoneName:CKRecordZoneDefaultName ownerName:CKOwnerDefaultName];
+    }
     return [[CKRecordID alloc] initWithRecordName:json[@"recordName"] zoneID:zoneID];
 }
 
@@ -76,50 +68,12 @@ NSString *RevenantCKMD5Hex(NSData *data)
     return hex;
 }
 
-static NSString *RevenantCKDateString(NSDate *date)
-{
-    static NSDateFormatter *written, *plain;
-    if (!written) {
-        written = [[NSDateFormatter alloc] init];
-        written.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss.SSS'Z'";
-        written.timeZone = [NSTimeZone timeZoneWithName:@"UTC"];
-        written.locale = [[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
-        plain = [[NSDateFormatter alloc] init];
-        plain.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss'Z'";
-        plain.timeZone = [NSTimeZone timeZoneWithName:@"UTC"];
-        plain.locale = [[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
-    }
-    return [written stringFromDate:date];
-}
-
-static NSDate *RevenantCKDateFromString(NSString *text)
-{
-    static NSDateFormatter *written, *plain;
-    if (!written) {
-        written = [[NSDateFormatter alloc] init];
-        written.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss.SSSZZZZZ";
-        written.timeZone = [NSTimeZone timeZoneWithName:@"UTC"];
-        written.locale = [[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
-        plain = [[NSDateFormatter alloc] init];
-        plain.dateFormat = @"yyyy-MM-dd'T'HH:mm:ssZZZZZ";
-        plain.timeZone = [NSTimeZone timeZoneWithName:@"UTC"];
-        plain.locale = [[NSLocale alloc] initWithLocaleIdentifier:@"en_US_POSIX"];
-    }
-    return [written dateFromString:text] ?: [plain dateFromString:text];
-}
-
 NSDate *RevenantCKDateFromJSON(id json)
 {
-    if ([json isKindOfClass:[NSDate class]]) {
-        return json;
+    if (![json isKindOfClass:[NSNumber class]]) {
+        return nil;
     }
-    if ([json isKindOfClass:[NSString class]]) {
-        return RevenantCKDateFromString(json);
-    }
-    if ([json isKindOfClass:[NSNumber class]]) {
-        return [NSDate dateWithTimeIntervalSince1970:[json doubleValue] / 1000.0];
-    }
-    return nil;
+    return [NSDate dateWithTimeIntervalSince1970:[json doubleValue] / 1000.0];
 }
 
 @interface RevenantCKLocatedCoordinate : CLLocation
@@ -213,7 +167,7 @@ id RevenantCKValueFromJSON(id json, Class *kind)
         if (kind) {
             *kind = [CKAsset class];
         }
-        return nil;
+        return [[CKAsset alloc] initRevenantWithServerDocument:object];
     }
     NSMutableDictionary *out = [NSMutableDictionary dictionaryWithCapacity:object.count];
     for (id key in object) {
@@ -252,16 +206,6 @@ id RevenantCKValueToJSON(id value)
         NSMutableDictionary *document = [RevenantCKRecordIDDocument(reference.recordID) mutableCopy];
         document[@"action"] = reference.referenceAction == CKReferenceActionDeleteSelf ? @"DELETE_SELF" : @"NONE";
         return document;
-    }
-    if ([value isKindOfClass:[CKAsset class]]) {
-        NSURL *file = [value fileURL];
-        NSDictionary *attributes = file ? [[NSFileManager defaultManager] attributesOfItemAtPath:file.path error:NULL] : nil;
-        if (!file || !attributes) {
-            return @{@"fileChecksum": @"", @"size": @0, @"wrappingKey": @""};
-        }
-        return @{@"fileChecksum": RevenantCKMD5Hex([NSData dataWithContentsOfFile:file.path]),
-                 @"size": @([attributes fileSize]),
-                 @"wrappingKey": @""};
     }
     if ([value isKindOfClass:[NSArray class]]) {
         NSMutableArray *out = [NSMutableArray array];
@@ -311,175 +255,157 @@ NSDictionary *RevenantCKFieldsFromJSON(NSDictionary *json)
 
 CKRecordZone *RevenantCKZoneWithDocument(NSDictionary *document)
 {
-    NSDictionary *zone = [document[@"zoneID"] isKindOfClass:[NSDictionary class]] ? document[@"zoneID"] : nil;
-    if (!zone || !zone[@"zoneName"]) {
+    CKRecordZoneID *zoneID = RevenantCKZoneIDFromDocument(document[@"zoneID"]);
+    if (!zoneID) {
         return nil;
     }
-    return [[CKRecordZone alloc] initWithZoneID:[[CKRecordZoneID alloc] initWithZoneName:zone[@"zoneName"]
-                                                                               ownerName:zone[@"ownerName"] ?: CKOwnerDefaultName]];
+    CKRecordZone *zone = [[CKRecordZone alloc] initWithZoneID:zoneID];
+    [zone setValue:@([document[@"atomic"] boolValue] ? CKRecordZoneCapabilityAtomic : 0) forKey:@"capabilities"];
+    return zone;
 }
 
-static NSString *RevenantCKOparatorForPredicateOperator(NSPredicateOperatorType op)
+static NSDictionary *RevenantCKSystemFieldSelector(NSString *key)
 {
-    switch (op) {
-        case NSEqualToPredicateOperatorType: return @"equals";
-        case NSNotEqualToPredicateOperatorType: return @"notEquals";
-        case NSLessThanPredicateOperatorType: return @"lessThan";
-        case NSLessThanOrEqualToPredicateOperatorType: return @"lessThanOrEquals";
-        case NSGreaterThanPredicateOperatorType: return @"greaterThan";
-        case NSGreaterThanOrEqualToPredicateOperatorType: return @"greaterThanOrEquals";
-        case NSBeginsWithPredicateOperatorType: return @"beginsWith";
-        case NSContainsPredicateOperatorType: return @"contains";
-        case NSLikePredicateOperatorType: return @"like";
-        case NSMatchesPredicateOperatorType: return @"like";
+    static NSDictionary *systemNames;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        systemNames = @{@"recordID": @"recordName",
+                        @"creationDate": @"createdTimestamp",
+                        @"modificationDate": @"modifiedTimestamp",
+                        @"creatorUserRecordID": @"createdUserRecordName",
+                        @"lastModifiedUserRecordID": @"modifiedUserRecordName",
+                        @"parent": @"parent",
+                        @"share": @"share"};
+    });
+    NSString *name = systemNames[key];
+    return name ? @{@"systemFieldName": name} : @{@"fieldName": key};
+}
+
+static NSDictionary *RevenantCKFieldValueDocument(id value, NSString *systemName)
+{
+    if ([value isKindOfClass:[CKRecordID class]] && [systemName isEqualToString:@"recordName"]) {
+        return @{@"value": [(CKRecordID *)value recordName]};
+    }
+    if ([value isKindOfClass:[CKRecordID class]]) {
+        value = [[CKReference alloc] initWithRecordID:value action:CKReferenceActionNone];
+    }
+    if ([value isKindOfClass:[CKReference class]]) {
+        return @{@"value": RevenantCKValueToJSON(value), @"type": @"REFERENCE"};
+    }
+    BOOL plain = [value isKindOfClass:[NSString class]] || [value isKindOfClass:[NSNumber class]]
+        || [value isKindOfClass:[NSDate class]] || [value isKindOfClass:[CLLocation class]]
+        || [value isKindOfClass:[NSData class]] || [value isKindOfClass:[NSArray class]];
+    return plain ? @{@"value": RevenantCKValueToJSON(value)} : nil;
+}
+
+static NSString *RevenantCKComparatorFor(NSPredicateOperatorType operatorType)
+{
+    switch (operatorType) {
+        case NSEqualToPredicateOperatorType: return @"EQUALS";
+        case NSNotEqualToPredicateOperatorType: return @"NOT_EQUALS";
+        case NSLessThanPredicateOperatorType: return @"LESS_THAN";
+        case NSLessThanOrEqualToPredicateOperatorType: return @"LESS_THAN_OR_EQUALS";
+        case NSGreaterThanPredicateOperatorType: return @"GREATER_THAN";
+        case NSGreaterThanOrEqualToPredicateOperatorType: return @"GREATER_THAN_OR_EQUALS";
+        case NSBeginsWithPredicateOperatorType: return @"BEGINS_WITH";
+        case NSInPredicateOperatorType: return @"IN";
         default: return nil;
     }
 }
 
-static BOOL RevenantCKKeyChain(NSString *key, NSArray **chain)
+static BOOL RevenantCKRefuseQuery(NSError **error, NSString *message)
 {
-    NSMutableArray *parts = [[key componentsSeparatedByString:@"."] mutableCopy];
-    if (parts.count < 1 || [key hasPrefix:@"."] || [key hasSuffix:@"."]) {
-        return NO;
+    if (error) {
+        *error = RevenantCKError(CKErrorInvalidArguments, message, nil);
     }
-    for (NSString *part in parts) {
-        if (!part.length) {
-            return NO;
-        }
-    }
-    if (chain) {
-        *chain = parts;
-    }
-    return YES;
+    return NO;
 }
 
-static id RevenantCKQueryValue(id value)
-{
-    if ([value isKindOfClass:[NSDate class]]) {
-        return RevenantCKDateString(value);
-    }
-    if ([value isKindOfClass:[CLLocation class]]) {
-        return @{@"latitude": @([value coordinate].latitude), @"longitude": @([value coordinate].longitude)};
-    }
-    if ([value isKindOfClass:[NSData class]]) {
-        return [value base64EncodedStringWithOptions:0];
-    }
-    if ([value isKindOfClass:[NSString class]] || [value isKindOfClass:[NSNumber class]]) {
-        return value;
-    }
-    return nil;
-}
-
-static NSDictionary *RevenantCKPredicateDocument(NSPredicate *predicate, NSError **error)
+static BOOL RevenantCKAppendFilters(NSPredicate *predicate, NSMutableArray *filters, NSError **error)
 {
     if ([predicate isKindOfClass:[NSCompoundPredicate class]]) {
         NSCompoundPredicate *compound = (NSCompoundPredicate *)predicate;
-        if (compound.compoundPredicateType != NSAndPredicateType && compound.compoundPredicateType != NSOrPredicateType) {
-            if (error) {
-                *error = RevenantCKError(CKErrorInvalidArguments, @"A negated predicate has no form in a CloudKit query", nil);
-            }
-            return nil;
+        if (compound.compoundPredicateType != NSAndPredicateType) {
+            return RevenantCKRefuseQuery(error, @"Only AND has a form in a CloudKit query, as the reference's filterBy array");
         }
-        NSMutableArray *subs = [NSMutableArray array];
         for (NSPredicate *sub in compound.subpredicates) {
-            NSDictionary *document = RevenantCKPredicateDocument(sub, error);
-            if (!document) {
-                return nil;
+            if (!RevenantCKAppendFilters(sub, filters, error)) {
+                return NO;
             }
-            [subs addObject:document];
         }
-        return @{@"type": compound.compoundPredicateType == NSAndPredicateType ? @"and" : @"or",
-                 @"subs": subs};
+        return YES;
+    }
+    if ([predicate.predicateFormat isEqualToString:@"TRUEPREDICATE"]) {
+        return YES;
     }
     if (![predicate isKindOfClass:[NSComparisonPredicate class]]) {
-        if (error) {
-            *error = RevenantCKError(CKErrorInvalidArguments,
-                                  [NSString stringWithFormat:@"A predicate of the kind %@ has no form in a CloudKit query",
-                                   NSStringFromClass([predicate class])], nil);
-        }
-        return nil;
+        return RevenantCKRefuseQuery(error, [NSString stringWithFormat:@"A predicate of the kind %@ has no form in a CloudKit query",
+                                             NSStringFromClass([predicate class])]);
     }
     NSComparisonPredicate *comparison = (NSComparisonPredicate *)predicate;
-    if ([comparison.rightExpression isKindOfClass:[NSPredicate class]] ||
-        comparison.predicateOperatorType == NSInPredicateOperatorType ||
-        comparison.predicateOperatorType == NSBetweenPredicateOperatorType) {
-        if (error) {
-            *error = RevenantCKError(CKErrorInvalidArguments,
-                                  @"This comparison has no form in a CloudKit query", nil);
-        }
-        return nil;
+    NSString *format = comparison.predicateFormat;
+    if (comparison.options != 0 || [format hasPrefix:@"ANY "] || [format hasPrefix:@"ALL "] || [format hasPrefix:@"SOME "]) {
+        return RevenantCKRefuseQuery(error, @"A modified or case-insensitive comparison has no form in a CloudKit query");
     }
-    NSString *op = RevenantCKOparatorForPredicateOperator(comparison.predicateOperatorType);
-    if (!op) {
-        if (error) {
-            *error = RevenantCKError(CKErrorInvalidArguments,
-                                  @"This comparison has no form in a CloudKit query", nil);
-        }
-        return nil;
+    if (comparison.leftExpression.expressionType != NSKeyPathExpressionType
+        || comparison.rightExpression.expressionType != NSConstantValueExpressionType) {
+        return RevenantCKRefuseQuery(error, @"A CloudKit query compares a field with a constant value");
     }
-    id key = comparison.leftExpression;
-    if ([key isKindOfClass:[NSExpression class]]) {
-        NSExpression *expression = (NSExpression *)key;
-        if (expression.expressionType != NSKeyPathExpressionType) {
-            if (error) {
-                *error = RevenantCKError(CKErrorInvalidArguments, @"Only a field has a form in a CloudKit query", nil);
-            }
-            return nil;
-        }
-        NSString *path = expression.description;
-        if ([path hasPrefix:@"<"] && [path hasSuffix:@">"]) {
-            path = [path substringWithRange:NSMakeRange(1, path.length - 2)];
-        }
-        key = path;
-    }
-    if (![key isKindOfClass:[NSString class]] || !RevenantCKKeyChain(key, NULL)) {
-        if (error) {
-            *error = RevenantCKError(CKErrorInvalidArguments, @"A CloudKit query names a field, and this names nothing", nil);
-        }
-        return nil;
-    }
-    id comparator = RevenantCKQueryValue(comparison.rightExpression);
+    NSString *comparator = RevenantCKComparatorFor(comparison.predicateOperatorType);
     if (!comparator) {
-        if (error) {
-            *error = RevenantCKError(CKErrorInvalidArguments, @"A CloudKit query compares against a literal", nil);
-        }
-        return nil;
+        return RevenantCKRefuseQuery(error, @"This comparison has no form in the reference's comparator values");
     }
-    return @{@"operator": op, @"field": key, @"comparator": comparator, @"value": @1};
+    NSDictionary *selector = RevenantCKSystemFieldSelector(comparison.leftExpression.keyPath);
+    NSDictionary *fieldValue = RevenantCKFieldValueDocument(comparison.rightExpression.constantValue, selector[@"systemFieldName"]);
+    if (!fieldValue) {
+        return RevenantCKRefuseQuery(error, @"A CloudKit query compares against a value of a type the reference does not document");
+    }
+    NSMutableDictionary *filter = [selector mutableCopy];
+    filter[@"comparator"] = comparator;
+    filter[@"fieldValue"] = fieldValue;
+    [filters addObject:filter];
+    return YES;
+}
+
+static NSDictionary *RevenantCKSortDocument(NSSortDescriptor *descriptor)
+{
+    NSMutableDictionary *sort = [RevenantCKSystemFieldSelector(descriptor.key) mutableCopy];
+    sort[@"ascending"] = @(descriptor.ascending);
+    if ([descriptor isKindOfClass:[CKLocationSortDescriptor class]]) {
+        CLLocation *location = ((CKLocationSortDescriptor *)descriptor).relativeLocation;
+        sort[@"relativeLocation"] = @{@"value": RevenantCKValueToJSON(location)};
+    }
+    return sort;
 }
 
 NSDictionary *RevenantCKQueryDocument(CKQuery *query, NSString *zoneID, NSArray *desiredKeys,
                                     NSUInteger resultsLimit, NSError **error)
 {
     if (!query) {
-        if (error) {
-            *error = RevenantCKError(CKErrorInvalidArguments, @"No query", nil);
+        RevenantCKRefuseQuery(error, @"No query");
+        return nil;
+    }
+    NSMutableArray *filters = [NSMutableArray array];
+    if (!RevenantCKAppendFilters(query.predicate, filters, error)) {
+        return nil;
+    }
+    NSMutableDictionary *inner = [NSMutableDictionary dictionaryWithObject:query.recordType forKey:@"recordType"];
+    if (filters.count) {
+        inner[@"filterBy"] = filters;
+    }
+    if (query.sortDescriptors.count) {
+        NSMutableArray *sorts = [NSMutableArray array];
+        for (NSSortDescriptor *descriptor in query.sortDescriptors) {
+            [sorts addObject:RevenantCKSortDocument(descriptor)];
         }
-        return nil;
+        inner[@"sortBy"] = sorts;
     }
-    NSMutableDictionary *document = [NSMutableDictionary dictionary];
-    document[@"recordType"] = query.recordType;
+    NSMutableDictionary *document = [NSMutableDictionary dictionaryWithObject:inner forKey:@"query"];
     if (zoneID) {
-        document[@"zoneID"] = @{@"zoneName": zoneID, @"ownerName": CKOwnerDefaultName};
+        document[@"zoneID"] = @{@"zoneName": zoneID, @"ownerRecordName": CKOwnerDefaultName};
     }
-    NSDictionary *filter = RevenantCKPredicateDocument(query.predicate, error);
-    if (!filter) {
-        return nil;
-    }
-    document[@"filter"] = filter;
     if (desiredKeys.count) {
         document[@"desiredKeys"] = desiredKeys;
-    }
-    NSArray *sortDescriptors = query.sortDescriptors;
-    if (sortDescriptors.count) {
-        NSMutableArray *sorts = [NSMutableArray array];
-        for (NSSortDescriptor *descriptor in sortDescriptors) {
-            [sorts addObject:@{@"field": descriptor.key,
-                               @"ascending": @((int)descriptor.ascending),
-                               @"relativeLocation": RevenantCKValueToJSON([descriptor isKindOfClass:[CKLocationSortDescriptor class]]
-                                                                            ? ((CKLocationSortDescriptor *)descriptor).relativeLocation : nil)}];
-        }
-        document[@"sort"] = sorts;
     }
     if (resultsLimit) {
         document[@"resultsLimit"] = @(resultsLimit);
@@ -487,12 +413,23 @@ NSDictionary *RevenantCKQueryDocument(CKQuery *query, NSString *zoneID, NSArray 
     return document;
 }
 
-CKQueryCursor *RevenantCKCursorFromToken(NSData *token)
+NSData *RevenantCKQueryCursorToken(NSDictionary *body, NSString *continuationMarker)
 {
-    return token.length ? [[CKQueryCursor alloc] initWithToken:token] : nil;
+    NSMutableDictionary *token = [NSMutableDictionary dictionaryWithObject:body forKey:@"body"];
+    if (continuationMarker.length) {
+        token[@"continuationMarker"] = continuationMarker;
+    }
+    return [NSJSONSerialization dataWithJSONObject:token options:0 error:NULL];
 }
 
-NSData *RevenantCKTokenFromCursor(CKQueryCursor *cursor)
+NSDictionary *RevenantCKQueryCursorBody(CKQueryCursor *cursor, NSString **continuationMarker)
 {
-    return cursor.serverChangeToken;
+    id token = cursor.serverChangeToken.length ? [NSJSONSerialization JSONObjectWithData:cursor.serverChangeToken options:0 error:NULL] : nil;
+    if (![token isKindOfClass:[NSDictionary class]] || ![token[@"body"] isKindOfClass:[NSDictionary class]]) {
+        return nil;
+    }
+    if (continuationMarker) {
+        *continuationMarker = [token[@"continuationMarker"] isKindOfClass:[NSString class]] ? token[@"continuationMarker"] : nil;
+    }
+    return token[@"body"];
 }

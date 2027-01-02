@@ -34,53 +34,41 @@
 - (void)main
 {
     NSMutableDictionary *body = [NSMutableDictionary dictionary];
-    if (self.previousServerChangeToken) {
-        NSData *previous = RevenantCKSystemFieldsSnapshotToken(self.previousServerChangeToken);
-        if (previous.length) {
-            body[@"resultsLimit"] = @(self.resultsLimit ?: 0);
-            body[@"continuationMarker"] = [previous base64EncodedStringWithOptions:0];
-        }
+    NSData *previous = RevenantCKSystemFieldsSnapshotToken(self.previousServerChangeToken);
+    if (previous.length) {
+        body[@"syncToken"] = [[NSString alloc] initWithData:previous encoding:NSUTF8StringEncoding];
     }
-    if (self.fetchAllChanges) {
-        body[@"fetchAllChanges"] = @YES;
+    if (self.resultsLimit) {
+        body[@"resultsLimit"] = @(self.resultsLimit);
     }
-    __unsafe_unretained CKFetchDatabaseChangesOperation *weakSelf = self;
-    [self runMethod:@"POST" path:@"changes" body:body completion:^(id answer, NSError *error) {
-        CKFetchDatabaseChangesOperation *strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+    CKFetchDatabaseChangesOperation *retainedSelf = self;
+    [self runMethod:@"POST" path:@"changes/database" body:body completion:^(id answer, NSError *error) {
+        CKFetchDatabaseChangesOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.fetchDatabaseChangesCompletionBlock) {
                 strongSelf.fetchDatabaseChangesCompletionBlock(nil, NO, error);
             }
             return;
         }
-        for (NSString *name in answer[@"changedZones"]) {
-            CKRecordZoneID *zoneID = [[CKRecordZoneID alloc] initWithZoneName:name ownerName:CKOwnerDefaultName];
-            if (strongSelf.recordZoneWithIDChangedBlock) {
+        NSMutableDictionary *failures = [NSMutableDictionary dictionary];
+        for (NSDictionary *document in answer[@"zones"]) {
+            CKRecordZoneID *zoneID = RevenantCKZoneIDFromDocument(document[@"zoneID"]);
+            NSError *zoneError = RevenantCKItemError(document);
+            if (zoneError) {
+                if (zoneID) {
+                    failures[zoneID] = zoneError;
+                }
+                continue;
+            }
+            if (zoneID && strongSelf.recordZoneWithIDChangedBlock) {
                 strongSelf.recordZoneWithIDChangedBlock(zoneID);
             }
         }
-        for (NSString *name in answer[@"deletedZones"]) {
-            CKRecordZoneID *zoneID = [[CKRecordZoneID alloc] initWithZoneName:name ownerName:CKOwnerDefaultName];
-            if (strongSelf.recordZoneWithIDWasDeletedBlock) {
-                strongSelf.recordZoneWithIDWasDeletedBlock(zoneID);
-            }
-        }
-        for (NSString *name in answer[@"purgedZones"]) {
-            CKRecordZoneID *zoneID = [[CKRecordZoneID alloc] initWithZoneName:name ownerName:CKOwnerDefaultName];
-            if (strongSelf.recordZoneWithIDWasPurgedBlock) {
-                strongSelf.recordZoneWithIDWasPurgedBlock(zoneID);
-            }
-        }
-        NSString *marker = [answer[@"continuationMarker"] isKindOfClass:[NSString class]]
-            ? answer[@"continuationMarker"] : nil;
-        NSData *token = marker.length ? [[NSData alloc] initWithBase64EncodedString:marker
-                                                                      options:NSDataBase64DecodingIgnoreUnknownCharacters] : nil;
+        NSString *next = [answer[@"syncToken"] isKindOfClass:[NSString class]] ? answer[@"syncToken"] : nil;
+        CKServerChangeToken *token = next.length ? RevenantCKServerTokenFromData([next dataUsingEncoding:NSUTF8StringEncoding]) : nil;
         BOOL more = [answer[@"moreComing"] boolValue];
         if (strongSelf.fetchDatabaseChangesCompletionBlock) {
-            strongSelf.fetchDatabaseChangesCompletionBlock(RevenantCKServerTokenFromData(token), more, nil);
+            strongSelf.fetchDatabaseChangesCompletionBlock(token, more, [strongSelf partialFailureWithItems:failures]);
         }
     }];
 }
@@ -202,7 +190,14 @@ static void RevenantCKTakeZoneChanging(id entry, NSString **token, NSUInteger *l
         [self revenant_finish];
         return;
     }
-    NSMutableDictionary *body = [NSMutableDictionary dictionary];
+    if (self.fetchAllChanges) {
+        if (self.fetchRecordZoneChangesCompletionBlock) {
+            self.fetchRecordZoneChangesCompletionBlock(RevenantCKError(CKErrorInvalidArguments,
+                @"fetchAllChanges has no form in the CloudKit Web Services Reference", nil));
+        }
+        [self revenant_finish];
+        return;
+    }
     NSMutableArray *zones = [NSMutableArray array];
     for (CKRecordZoneID *zoneID in self.recordZoneIDs) {
         NSString *token = nil;
@@ -210,27 +205,21 @@ static void RevenantCKTakeZoneChanging(id entry, NSString **token, NSUInteger *l
         NSArray *keys = nil;
         RevenantCKTakeZoneChanging(self.configurationsByRecordZoneID[zoneID]
                                      ?: self.optionsByRecordZoneID[zoneID], &token, &limit, &keys);
-        NSMutableDictionary *half = [NSMutableDictionary dictionary];
-        half[@"zoneID"] = RevenantCKZoneIDDocument(zoneID);
+        NSMutableDictionary *half = [NSMutableDictionary dictionaryWithObject:RevenantCKZoneIDDocument(zoneID) forKey:@"zoneID"];
         if (token.length) {
+            half[@"syncToken"] = token;
+        }
+        if (limit) {
             half[@"resultsLimit"] = @(limit);
-            [half setObject:token forKey:@"continuationMarker"];
         }
         if (keys.count) {
             half[@"desiredKeys"] = keys;
         }
         [zones addObject:half];
     }
-    body[@"zones"] = zones;
-    if (self.fetchAllChanges) {
-        body[@"fetchAllChanges"] = @YES;
-    }
-    __unsafe_unretained CKFetchRecordZoneChangesOperation *weakSelf = self;
-    [self runMethod:@"POST" path:@"changes" body:body completion:^(id answer, NSError *error) {
-        CKFetchRecordZoneChangesOperation *strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+    CKFetchRecordZoneChangesOperation *retainedSelf = self;
+    [self runMethod:@"POST" path:@"changes/zone" body:@{@"zones": zones} completion:^(id answer, NSError *error) {
+        CKFetchRecordZoneChangesOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.fetchRecordZoneChangesCompletionBlock) {
                 strongSelf.fetchRecordZoneChangesCompletionBlock(error);
@@ -240,40 +229,38 @@ static void RevenantCKTakeZoneChanging(id entry, NSString **token, NSUInteger *l
         NSMutableDictionary *failures = [NSMutableDictionary dictionary];
         for (NSDictionary *document in answer[@"zones"]) {
             CKRecordZoneID *zoneID = RevenantCKZoneIDFromDocument(document[@"zoneID"]);
-            NSError *zoneError = [document[@"serverError"] isKindOfClass:[NSDictionary class]]
-                ? RevenantCKErrorFromPayload(document[@"serverError"], nil) : nil;
-            if (zoneID && zoneError) {
-                failures[zoneID.zoneName] = zoneError;
+            NSError *zoneError = RevenantCKItemError(document);
+            if (zoneError && zoneID) {
+                failures[zoneID] = zoneError;
             }
             for (NSDictionary *record in document[@"records"]) {
-                CKRecord *changed = RevenantCKRecordFromResult(record, nil);
-                CKRecordID *recordID = RevenantCKRecordIDFromDocument(record);
+                NSDictionary *placed = RevenantCKAnswerInZone(record, zoneID);
+                CKRecordID *recordID = RevenantCKRecordIDFromDocument(placed);
+                if ([record[@"deleted"] boolValue]) {
+                    NSString *type = [record[@"recordType"] isKindOfClass:[NSString class]] ? record[@"recordType"] : @"";
+                    if (recordID && strongSelf.recordWithIDWasDeletedBlock) {
+                        strongSelf.recordWithIDWasDeletedBlock(recordID, type);
+                    }
+                    continue;
+                }
+                CKRecord *changed = RevenantCKRecordFromResult(placed, nil);
                 if (changed && strongSelf.recordChangedBlock) {
                     strongSelf.recordChangedBlock(changed);
                 }
-                if (recordID && strongSelf.recordWasChangedBlock) {
-                    strongSelf.recordWasChangedBlock(recordID, changed, nil);
+                if (changed && strongSelf.recordWasChangedBlock) {
+                    strongSelf.recordWasChangedBlock(changed.recordID, changed, nil);
                 }
             }
-            for (NSDictionary *deleted in document[@"deletedRecordIDs"]) {
-                CKRecordID *recordID = RevenantCKRecordIDFromDocument(deleted);
-                NSString *type = [deleted[@"recordType"] isKindOfClass:[NSString class]] ? deleted[@"recordType"] : @"*";
-                if (recordID && strongSelf.recordWithIDWasDeletedBlock) {
-                    strongSelf.recordWithIDWasDeletedBlock(recordID, type);
-                }
+            if (zoneID && zoneError) {
+                continue;
             }
-            NSString *marker = [document[@"continuationMarker"] isKindOfClass:[NSString class]]
-                ? document[@"continuationMarker"] : nil;
-            NSData *token = marker.length ? [[NSData alloc] initWithBase64EncodedString:marker
-                                                                      options:NSDataBase64DecodingIgnoreUnknownCharacters] : nil;
+            NSString *next = [document[@"syncToken"] isKindOfClass:[NSString class]] ? document[@"syncToken"] : nil;
+            CKServerChangeToken *token = next.length ? RevenantCKServerTokenFromData([next dataUsingEncoding:NSUTF8StringEncoding]) : nil;
             if (zoneID && strongSelf.recordZoneChangeTokensUpdatedBlock) {
-                strongSelf.recordZoneChangeTokensUpdatedBlock(zoneID, RevenantCKServerTokenFromData(token),
-                                                              document[@"clientChangeToken"]);
+                strongSelf.recordZoneChangeTokensUpdatedBlock(zoneID, token, nil);
             }
             if (zoneID && strongSelf.recordZoneFetchCompletionBlock) {
-                strongSelf.recordZoneFetchCompletionBlock(zoneID, RevenantCKServerTokenFromData(token),
-                                                         document[@"clientChangeToken"],
-                                                         [document[@"moreComing"] boolValue], zoneError);
+                strongSelf.recordZoneFetchCompletionBlock(zoneID, token, nil, [document[@"moreComing"] boolValue], nil);
             }
         }
         NSError *overall = [strongSelf partialFailureWithItems:failures];
