@@ -32,13 +32,10 @@
         [self revenant_finish];
         return;
     }
-    __unsafe_unretained CKFetchWebAuthTokenOperation *weakSelf = self;
+    CKFetchWebAuthTokenOperation *retainedSelf = self;
     [self runMethod:@"POST" path:@"users/login" body:@{@"apiToken": self.APIToken}
        completion:^(id answer, NSError *error) {
-        CKFetchWebAuthTokenOperation *strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+        CKFetchWebAuthTokenOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.fetchWebAuthTokenCompletionBlock) {
                 strongSelf.fetchWebAuthTokenCompletionBlock(nil, error);

@@ -1,0 +1,4 @@
+Package: org.revenant.emulaterequests
+Name: emulate requests driver
+Architecture: iphoneos-arm
+Description: A UIKit application that sends the installer its requests from inside the device (state, launch, quit, delete and apps), checks each answer and exits with its verdict.

@@ -451,7 +451,7 @@ if is_plat("iphoneos") and not SELECTED then
     for _, library in ipairs(LIBRARIES) do
         table.insert(built, library.name)
     end
-    backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua"}, built)
+    backports_tests("backports_libraries", {alias_adoption = "alias_adoption_test.lua", device_reads = "device_reads_test.lua", method_stubs = "method_stubs_test.lua"}, built)
 else
     backports_tests("backports", {
         archived_settings = "archived_settings_test.lua",
@@ -468,6 +468,7 @@ else
         avfoundation_content_information = "avfoundation_content_information_test.lua",
         avfoundation_legible_output = "avfoundation_legible_output_test.lua",
         avfoundation_legible_tracks = "avfoundation_legible_tracks_test.lua",
+        avfoundation_legible_read = "avfoundation_legible_read_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
         compression = "compression_roundtrip_test.lua",
@@ -500,7 +501,10 @@ else
         mediaaccessibility_captions = "mediaaccessibility_captions_test.lua",
         mediatoolbox_names = "mediatoolbox_names_test.lua",
         missing_report = "missing_report_test.lua",
+        multipeer_api = "multipeerconnectivity_api_test.lua",
+        multipeer_session = "multipeerconnectivity_session_test.lua",
         multipeer_peer = "multipeerconnectivity_peer_test.lua",
+        multipeer_protocol = "multipeerconnectivity_protocol_test.lua",
         naturallanguage = "nl_test.lua",
         naturallanguageoverlay = "natural_language_overlay_test.lua",
         nested_project = "nested_project_test.lua",
@@ -581,13 +585,18 @@ local RUNTIME_DIRECT = {
     "HealthKitBackports",
     "IOSurfaceBackports",
     "ImageCaptureCoreBackports",
+    "MetalBackports",
+    "MultipeerConnectivityBackports",
     "OpenGLESBackports",
+    "PassKitBackports",
     "PhotosBackports",
     "SceneKitBackports",
     "SpriteKitBackports",
     "SecurityBackports",
     "SocialBackports",
+    "SystemBackports",
     "UIKitBackports",
+    "UserNotificationsBackports",
     "VideoSubscriberAccountBackports",
     "VideoToolboxBackports",
     "WatchConnectivityBackports"
@@ -616,7 +625,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenGLES", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData", "CoreLocation")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenGLES", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData", "CoreLocation", "PassKit")
         add_syslinks("objc", "sqlite3")
     target_end()
 
@@ -698,6 +707,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("screenshot_notification")
         add_tests("directory_attributes")
         add_tests("photos_assets")
+        add_tests("multipeer_session")
+        add_tests("multipeer_ui")
         add_tests("weak_class_binding")
         add_tests("missing_class_binding")
         add_tests("keybag_lock_state")
@@ -714,8 +725,10 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("spritekit_crop")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
+        add_tests("written_methods")
         add_tests("libsystem_simd")
         add_tests("cf_mutable_cast")
+        add_tests("cf_validated_format")
         add_tests("gesture_failure")
         add_tests("popover_controller_background_color")
         add_tests("uitextfield_alignment")
@@ -724,11 +737,13 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("coregraphics_image_type")
         add_tests("metal_buffer_texture")
         add_tests("metal_narrow_textures")
+        add_tests("metal_shared_event_device")
         add_tests("backport_impl_video_toolbox")
         add_tests("backport_impl_video_toolbox_h264")
         add_tests("coretext_baseline_offset")
         add_tests("backport_impl_shadowed")
         add_tests("avfoundation_display_layer")
+        add_tests("avfoundation_audio_converter")
         add_tests("avfoundation_system_display_layer")
         add_tests("avfoundation_class_reexport")
         add_tests("avfoundation_timebase_probe")
@@ -764,6 +779,9 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("photos_live_photo_view")
         add_tests("healthkit_activity_ring")
         add_tests("coreaudiokit_screens")
+        add_tests("passkit_wallet")
+        add_tests("user_notifications_delivered")
+        add_tests("passkit_chain_hierarchy")
         on_test(function (target, opt)
             local case = path.filename(opt.name)
             local failures = import("driver", {rootdir = RUNTIME, anonymous = true}).failures(case, target)
@@ -929,7 +947,8 @@ local function host_tests(folder, tests, library, frameworks, options)
                 add_files(path.join(TESTS, source))
             end
             for _, source in ipairs(sources) do
-                add_files(path.join(SRC, library or folder, source))
+                local defines = options.file_defines and options.file_defines[source]
+                add_files(path.join(SRC, library or folder, source), defines and {defines = defines} or nil)
             end
             add_includedirs(TESTS, path.join(os.scriptdir(), "tests", "Foundation"), path.join(SRC, "Foundation"), path.join(SRC, library or folder))
             add_mflags("-fobjc-arc")
@@ -967,6 +986,8 @@ if not is_plat("iphoneos") then
     host_tests("CoreFoundation", {validated_format = {"CFStringCreateStringWithValidatedFormat.m", "CFStringCreateStringWithValidatedFormatAndArguments.m", "../Foundation/NSString+ValidatedFormat.m"}}, nil, {"Foundation", "CoreFoundation"})
     host_tests("AVFoundation", {qr_decoder ={"RevenantQRCode.c", "RevenantQRECI.c"}, audio_preset = {"RevenantAudioUnitPreset.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "AudioToolbox"})
     host_tests("AVFoundation", {track_frame_duration = {"AVAssetTrackFrameDuration7.m"}}, nil, {"Foundation", "AVFoundation", "CoreMedia", "CoreVideo"})
+    host_tests("AVFoundation", {audio_converter = {"AVAudioConverter.m"}}, nil, {"Foundation", "AVFAudio", "AudioToolbox"}, {file_defines = {["AVAudioConverter.m"] = "AVAudioConverter=RevenantUnderTestAVAudioConverter"}})
+    host_tests("AVFoundation", {compressed_buffer = {"AVAudioCompressedBuffer8.m", "AVAudioBuffer8.m"}}, nil, {"Foundation", "AVFAudio", "AudioToolbox"}, {file_defines = {["AVAudioCompressedBuffer8.m"] = "AVAudioCompressedBuffer=RevenantUnderTestAVAudioCompressedBuffer"}})
     if is_arch("arm64", "x86_64") then
         host_tests("Vision", {barcode = {"VNBarcodeDecoderCore.cpp", "VNBarcodeDecoder.mm", "VNGrayscale.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "CoreVideo"}, {extension = "mm", packages = {"zxing-cpp"}, cxxflags = {"-std=c++20", "-Wno-deprecated-declarations"}})
         host_tests("Vision", {text = {"VNTextRecognizerCore.cpp", "VNTextRecognizer.mm", "VNGrayscale.m"}}, nil, {"Foundation", "Vision", "CoreImage", "CoreGraphics", "CoreVideo", "ImageIO"}, {extension = "mm", packages = {"tesseract", "leptonica", "tessdata"}, cxxflags = {"-std=c++20", "-Wno-deprecated-declarations"}, arguments = function (target, tests) return {path.join(tests, "data", "text"), path.join(target:pkg("tessdata"):installdir(), "share", "tessdata")} end})

@@ -45,13 +45,10 @@
     for (NSURL *url in self.shareURLs) {
         [urls addObject:url.absoluteString];
     }
-    __unsafe_unretained CKShareRequestAccessOperation *weakSelf = self;
+    CKShareRequestAccessOperation *retainedSelf = self;
     [self runMethod:@"POST" path:@"shares/requestAccess" body:@{@"shareURLs": urls}
        completion:^(id answer, NSError *error) {
-        CKShareRequestAccessOperation *strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+        CKShareRequestAccessOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.shareRequestAccessCompletionBlock) {
                 strongSelf.shareRequestAccessCompletionBlock(error);
