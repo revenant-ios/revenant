@@ -10,9 +10,11 @@
 
 static NSError *RevenantCKEmptyRequestError(CKContainer *container)
 {
-    NSError *error = nil;
-    [[RevenantCKCredentials shared] tokenForContainer:container.containerIdentifier error:&error];
-    return error;
+    NSString *identifier = container.containerIdentifier;
+    if (!identifier.length) {
+        return RevenantCKBadContainer(nil);
+    }
+    return [[RevenantCKCredentials shared] apiTokenForContainer:identifier] ? nil : RevenantCKNotAuthenticated();
 }
 
 #pragma mark - CKOperation

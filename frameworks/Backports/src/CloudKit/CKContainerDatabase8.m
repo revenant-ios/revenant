@@ -121,7 +121,10 @@
         completionHandler(CKAccountStatusNoAccount, RevenantCKBadContainer(nil));
         return;
     }
-    completionHandler(self.currentUserRecordID ? CKAccountStatusAvailable : CKAccountStatusNoAccount, nil);
+    NSString *environment = [[RevenantCKTransport shared] environmentForContainer:self];
+    NSString *webAuthToken = [[RevenantCKCredentials shared] webAuthTokenForContainer:self.containerIdentifier
+                                                                          environment:environment];
+    completionHandler(webAuthToken ? CKAccountStatusAvailable : CKAccountStatusNoAccount, nil);
 }
 
 - (void)fetchUserRecordIDWithCompletionHandler:(void (^)(CKRecordID *recordID, NSError *error))completionHandler

@@ -16,19 +16,18 @@ extern NSError *RevenantCKNotAuthenticated(void);
 extern NSError *RevenantCKBadContainer(NSString *_Nullable containerIdentifier);
 extern NSError *RevenantCKTransportError(NSError *underlying);
 
+extern NSString *const RevenantCKRedirectURLKey;
+
 @interface RevenantCKCredentials : NSObject
 + (instancetype)shared;
-- (nullable NSString *)tokenForContainer:(NSString *)containerIdentifier error:(NSError **)error;
-- (void)setDeveloperToken:(nullable NSString *)token;
-- (void)setSigningKey:(nullable NSString *)pem forContainer:(NSString *)containerIdentifier;
-- (nullable NSString *)signingKeyForContainer:(NSString *)containerIdentifier;
+- (nullable NSString *)apiTokenForContainer:(NSString *)containerIdentifier;
+- (nullable NSString *)webAuthTokenForContainer:(NSString *)containerIdentifier environment:(NSString *)environment;
+- (int32_t)setWebAuthToken:(nullable NSString *)token forContainer:(NSString *)containerIdentifier environment:(NSString *)environment;
 - (nullable NSString *)userRecordIDForContainer:(NSString *)containerIdentifier;
 - (void)setUserRecordID:(nullable NSString *)userRecordID forContainer:(NSString *)containerIdentifier;
 @end
 
-extern NSString *RevenantCKWebAuthToken(NSString *keyID, NSString *teamID, NSDate *now);
-extern NSString *RevenantCKBase64URL(NSData *data);
-extern NSData *_Nullable RevenantCKPEMPrivateKey(NSString *pem);
+extern NSString *RevenantCKQueryEscape(NSString *value);
 
 typedef void (^RevenantCKCompletion)(id _Nullable body, NSError *_Nullable error);
 
