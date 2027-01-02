@@ -18,35 +18,60 @@ static void expect(BOOL ok, const char *name)
 - (CKDatabase *)revenant_requestDatabase;
 @end
 
-static void printScalar(NSString *name, NSData *scalar)
+static NSString *const TestContainer = @"iCloud.org.revenant.test";
+
+static void checkEscaping(void)
 {
-    NSMutableString *hex = [NSMutableString string];
-    const uint8_t *bytes = scalar.bytes;
-    for (NSUInteger index = 0; index < scalar.length; index++) {
-        [hex appendFormat:@"%02x", bytes[index]];
-    }
-    printf("SCALAR %s %s\n", [name UTF8String], [hex UTF8String]);
+    expect([RevenantCKQueryEscape(@"ab+cd/ef==") isEqualToString:@"ab%2Bcd%2Fef%3D%3D"],
+           "a web auth token escapes +, / and = as %2B, %2F and %3D");
+    expect([RevenantCKQueryEscape(@"Az09-._~") isEqualToString:@"Az09-._~"],
+           "letters, digits and -._~ are not escaped");
 }
 
-static void readKey(NSString *folder, NSString *name, BOOL accepted)
+static void checkKeychain(void)
 {
-    NSString *pem = [NSString stringWithContentsOfFile:[folder stringByAppendingPathComponent:name]
-                                              encoding:NSUTF8StringEncoding error:NULL];
-    NSData *scalar = pem ? RevenantCKPEMPrivateKey(pem) : nil;
-    if (!accepted) {
-        expect(scalar == nil, [[NSString stringWithFormat:@"%@ is refused", name] UTF8String]);
-        printf("REFUSED %s %s\n", [name UTF8String], scalar ? "accepted" : "refused");
-        return;
-    }
-    expect(scalar.length == 32, [[NSString stringWithFormat:@"%@ yields a 32-byte scalar", name] UTF8String]);
-    if (scalar.length == 32) {
-        printScalar(name, scalar);
-    }
+    [[RevenantCKCredentials shared] setWebAuthToken:nil forContainer:TestContainer environment:@"development"];
+    expect([[RevenantCKCredentials shared] webAuthTokenForContainer:TestContainer environment:@"development"] == nil,
+           "no web auth token is stored before the test");
+    int32_t stored = [[RevenantCKCredentials shared] setWebAuthToken:@"first+token/1=" forContainer:TestContainer
+                                                         environment:@"development"];
+    expect(stored == 0, "a web auth token is stored in the keychain");
+    expect([[[RevenantCKCredentials shared] webAuthTokenForContainer:TestContainer environment:@"development"]
+            isEqualToString:@"first+token/1="], "the stored web auth token reads back unchanged");
+    expect([[RevenantCKCredentials shared] webAuthTokenForContainer:TestContainer environment:@"production"] == nil,
+           "a web auth token is kept per environment");
+    stored = [[RevenantCKCredentials shared] setWebAuthToken:@"second" forContainer:TestContainer environment:@"development"];
+    expect(stored == 0 && [[[RevenantCKCredentials shared] webAuthTokenForContainer:TestContainer environment:@"development"]
+           isEqualToString:@"second"], "storing again replaces the web auth token");
+    [[RevenantCKCredentials shared] setWebAuthToken:nil forContainer:TestContainer environment:@"development"];
+    expect([[RevenantCKCredentials shared] webAuthTokenForContainer:TestContainer environment:@"development"] == nil,
+           "clearing the web auth token removes it");
+}
+
+static void checkAPIToken(void)
+{
+    expect([[RevenantCKCredentials shared] apiTokenForContainer:TestContainer] == nil,
+           "the test bundle declares no API token, so none is used");
+}
+
+static void checkErrors(void)
+{
+    NSError *auth = RevenantCKErrorFromPayload(@{@"serverErrorCode": @"AUTHENTICATION_REQUIRED",
+                                                 @"reason": @"request needs authorization",
+                                                 @"redirectURL": @"https://example.invalid/signin"}, nil);
+    expect(auth.domain == CKErrorDomain && auth.code == CKErrorNotAuthenticated,
+           "AUTHENTICATION_REQUIRED is CKErrorNotAuthenticated");
+    expect([auth.userInfo[RevenantCKRedirectURLKey] isEqualToString:@"https://example.invalid/signin"],
+           "the error keeps the redirectURL of the answer");
+    NSError *throttled = RevenantCKErrorFromPayload(@{@"serverErrorCode": @"THROTTLED"}, nil);
+    expect(throttled.code == CKErrorRequestRateLimited, "THROTTLED is CKErrorRequestRateLimited");
+    NSError *failed = RevenantCKErrorFromPayload(@{@"serverErrorCode": @"AUTHENTICATION_FAILED"}, nil);
+    expect(failed.code == CKErrorNotAuthenticated, "AUTHENTICATION_FAILED is CKErrorNotAuthenticated");
 }
 
 static void checkDefaultDatabase(void)
 {
-    CKContainer *container = [CKContainer containerWithIdentifier:@"iCloud.org.revenant.test"];
+    CKContainer *container = [CKContainer containerWithIdentifier:TestContainer];
     CKFetchRecordsOperation *fetch = [[CKFetchRecordsOperation alloc] init];
     CKOperationConfiguration *configuration = [[CKOperationConfiguration alloc] init];
     configuration.container = container;
@@ -55,7 +80,7 @@ static void checkDefaultDatabase(void)
     expect(defaulted != nil, "an operation without a database and with a container has a database");
     expect([defaulted databaseScope] == CKDatabaseScopePrivate,
            "an operation without a database uses the private database of its container");
-    expect([[defaulted ck_container].containerIdentifier isEqualToString:@"iCloud.org.revenant.test"],
+    expect([[defaulted ck_container].containerIdentifier isEqualToString:TestContainer],
            "the private database of an operation without a database is the container's");
 
     CKDatabase *publicDatabase = [container publicCloudDatabase];
@@ -66,15 +91,10 @@ static void checkDefaultDatabase(void)
 int main(int argc, char *argv[])
 {
     @autoreleasepool {
-        NSString *folder = [NSString stringWithUTF8String:argv[1]];
-        readKey(folder, @"standard.p8", YES);
-        readKey(folder, @"sec1.pem", YES);
-        readKey(folder, @"crlf.p8", YES);
-        readKey(folder, @"preamble.p8", YES);
-        readKey(folder, @"truncated.p8", NO);
-        readKey(folder, @"wrong-length.p8", NO);
-        readKey(folder, @"no-footer.p8", NO);
-        readKey(folder, @"empty.p8", NO);
+        checkEscaping();
+        checkKeychain();
+        checkAPIToken();
+        checkErrors();
         checkDefaultDatabase();
         printf("CREDENTIALS checks=%d failures=%d\n", checks, failures);
     }
