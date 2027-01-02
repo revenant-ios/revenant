@@ -654,7 +654,7 @@ static NSString *RevenantZoneText(CKRecordZoneID *zone)
 
 @end
 
-@interface CKRecord (RevenantKeyValueSetting) <CKRecordKeyValueSetting>
+@interface CKRecord () <CKRecordKeyValueSetting>
 @end
 
 @implementation CKRecord

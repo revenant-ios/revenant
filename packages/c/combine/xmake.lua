@@ -1,11 +1,11 @@
 package("combine")
     set_homepage("https://github.com/kern0x1b/revenant/tree/main/frameworks/Combine")
-    set_description("Combine, Combine for legacy Apple platforms: OpenCombine at a commit with our patches, its core, Dispatch and Foundation sources compiled against the revenant@swift-runtime into one module named Combine, a static library with its module, so a port writes `import Combine`. The URLSession data task publisher is declared from iOS 7, and the run loop timer's tolerance is read and set behind #available")
+    set_description("Combine, Combine for legacy Apple platforms: OpenCombine at a commit with our patches, its core, Dispatch and Foundation sources compiled against the revenant@swift-runtime into one module named Combine, a static library with its module, so a port writes `import Combine`. The URLSession data task publisher is declared from iOS 7, its subscription answers a non-URL error with URLError.unknown, resumes on each request and reflects and names itself as Apple's does, and the run loop timer's tolerance is read and set behind #available")
     set_license("MIT")
     set_policy("package.strict_compatibility", true)
 
-    add_urls("https://github.com/revenant-ios/OpenCombine/archive/ffe10596a700cc2c65bf8de083fc425473d5dbf8.tar.gz")
-    add_versions("2026.10.19", "c4611f7648b87ce1a9f01809ddb5f79946adfa7cba9e85905df4068cca76f558")
+    add_urls("https://github.com/revenant-ios/OpenCombine/archive/bb0e5c2d98ebfb8f7afe2f7ec83a72d8f4074ab9.tar.gz")
+    add_versions("2026.10.19", "b18c3f6c07085ca4cfc6fb97be66115bb62bf292a82be639f67b8e2ad21fe182")
 
     add_configs("sources", {description = "Install only the patched sources, laid out as the one module (src/Combine, src/CombineHelpers) beside the upstream tests (src/Tests) and the gyb header with the module its templates import (src/utils), for a project that compiles them itself.", default = false, type = "boolean"})
 

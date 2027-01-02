@@ -229,6 +229,7 @@ end
 function main()
     local boringssl = os.getenv("REVENANT_BORINGSSL") or raise("REVENANT_BORINGSSL is unset; run this through xmake test")
     local work = workspace.fresh("multipeer-session")
+    os.setenv("REVENANT_SERVICE_TYPE", "rvs-" .. hash.uuid4():sub(1, 8):lower())
     local identity = identity_fixture.write(work)
     local flags = {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-framework", "Foundation", "-framework", "Security", "-framework", "MultipeerConnectivity"}
     local objects = {}

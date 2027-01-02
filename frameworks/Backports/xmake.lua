@@ -377,6 +377,43 @@ if is_plat("iphoneos") and not SELECTED then
         set_values("app.plist-file", "tests/SpriteKit/sprite-benchmark-Info.plist")
     target_end()
 
+    target("SpriteKitCropPhone")
+        set_kind("binary")
+        set_default(false)
+        set_group("device")
+        add_rules("revenant::apple-ios")
+        add_files("tests/SpriteKit/crop_phone_main.m")
+        add_files("src/SpriteKit/SKAction8.m")
+        add_files("src/SpriteKit/SKActionEngine8.m")
+        add_files("src/SpriteKit/SKCamera8.m")
+        add_files("src/SpriteKit/SKConstraint8.m")
+        add_files("src/SpriteKit/SKGL8.m")
+        add_files("src/SpriteKit/SKKeyframeSequence8.m")
+        add_files("src/SpriteKit/SKNodeTransform8.m")
+        add_files("src/SpriteKit/SKRange8.m")
+        add_files("src/SpriteKit/SKRaster8.m")
+        add_files("src/SpriteKit/SKReachConstraints8.m")
+        add_files("src/SpriteKit/SKRegion8.m")
+        add_files("src/SpriteKit/SKRender8.m")
+        add_files("src/SpriteKit/SpriteKit7.m")
+        add_files("src/SpriteKit/SpriteKit8.m")
+        add_files("src/SpriteKit/SpriteKit9.m")
+        add_files("src/SpriteKit/SpriteKitCamera7.m")
+        add_files("src/SpriteKit/SpriteKitCrop7.m")
+        add_files("src/SpriteKit/SpriteKitEffect7.m")
+        add_files("src/SpriteKit/SpriteKitLabel7.m")
+        add_files("src/SpriteKit/SpriteKitScene7.m")
+        add_files("src/SpriteKit/SpriteKitScene8.m")
+        add_files("src/SpriteKit/SpriteKitShape7.m")
+        add_files("src/SpriteKit/SpriteKitSprite7.m")
+        add_files("src/SpriteKit/SpriteKitTexture7.m")
+        add_files("src/SpriteKit/SpriteKitView7.m")
+        add_mflags("-fobjc-arc")
+        add_includedirs("src/SpriteKit")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics", "CoreText", "OpenGLES")
+        add_ldflags("-Wl,-undefined,dynamic_lookup", {force = true})
+    target_end()
+
     target("SpriteKitPhysicsBenchmark")
         add_rules("revenant::app")
         set_default(false)
@@ -431,6 +468,7 @@ else
         avfoundation_content_information = "avfoundation_content_information_test.lua",
         avfoundation_legible_output = "avfoundation_legible_output_test.lua",
         avfoundation_legible_tracks = "avfoundation_legible_tracks_test.lua",
+        avfoundation_legible_read = "avfoundation_legible_read_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
         compression = "compression_roundtrip_test.lua",
@@ -490,6 +528,7 @@ else
         securetransport = "security_ssl_test.lua",
         setup_phases = "setup_phase_test.lua",
         sincospi_header = "sincospi_header_test.lua",
+        spritekit_camera = "spritekit_camera_test.lua",
         spritekit_actions = "spritekit_actions_test.lua",
         spritekit_actions_more = "spritekit_actions_more_test.lua",
         spritekit_actions_variants = "spritekit_actions_variants_test.lua",
@@ -497,6 +536,7 @@ else
         spritekit_physics = "spritekit_physics_test.lua",
         spritekit_keyframes = "spritekit_keyframes_test.lua",
         spritekit_render = "spritekit_render_test.lua",
+        spritekit_crop_asan = "spritekit_crop_asan_test.lua",
         spritekit_values = "spritekit_values_test.lua",
         storekit = "storekit_test.lua",
         translationbehaviour = "translation_behaviour_test.lua",
@@ -556,6 +596,7 @@ local RUNTIME_DIRECT = {
     "SocialBackports",
     "SystemBackports",
     "UIKitBackports",
+    "UserNotificationsBackports",
     "VideoSubscriberAccountBackports",
     "VideoToolboxBackports",
     "WatchConnectivityBackports"
@@ -584,7 +625,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenGLES", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData", "CoreLocation")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenGLES", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData", "CoreLocation", "PassKit")
         add_syslinks("objc", "sqlite3")
     target_end()
 
@@ -680,11 +721,14 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("spritekit_view")
         add_tests("spritekit_textures")
         add_tests("spritekit_labels")
+        add_tests("spritekit_camera")
+        add_tests("spritekit_crop")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
         add_tests("written_methods")
         add_tests("libsystem_simd")
         add_tests("cf_mutable_cast")
+        add_tests("cf_validated_format")
         add_tests("gesture_failure")
         add_tests("popover_controller_background_color")
         add_tests("uitextfield_alignment")
@@ -735,6 +779,9 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("photos_live_photo_view")
         add_tests("healthkit_activity_ring")
         add_tests("coreaudiokit_screens")
+        add_tests("passkit_wallet")
+        add_tests("user_notifications_delivered")
+        add_tests("passkit_chain_hierarchy")
         on_test(function (target, opt)
             local case = path.filename(opt.name)
             local failures = import("driver", {rootdir = RUNTIME, anonymous = true}).failures(case, target)
