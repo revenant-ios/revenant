@@ -22,7 +22,7 @@ in the same process. The two outputs must agree line for line, except the lines 
 | `gameplaykit_tree` | learned answers, value, predicate and weighted branches, count errors, root answers | 18 lines agree |
 | `gameplaykit_strategist` | minmax best move and value on a Nim game, nil cases, live model unchanged, no-score model, Monte Carlo's winning move | 23 lines agree |
 | `gameplaykit_minmax` | minmax root values at depths 4, 6 and 8 on take-1-to-3 games from 1 to 9 stones | 27 lines agree |
-| `gameplaykit_tree_numeric` | numeric threshold and equality layouts, non-number answers, plain-object actions, archive round trip | 9 lines agree, 14 known differences |
+| `gameplaykit_tree_numeric` | untied numeric layouts value by value; tied layouts by their examples; non-number answers, plain-object actions, archive round trip | all lines agree |
 | `gameplaykit_noise` | constant, checkerboard, cylinders and spheres samples; transforms and arithmetic; noise map grid, interpolation, set and clamp; gradient noise properties; seeds | 32 agree, 2 known differences (see Noise) |
 | `gameplaykit_components` | the node components, their copies and coding, entity lookup, scene containers, a missing scene file | 25 lines agree |
 
@@ -65,9 +65,10 @@ Measured on macOS, and the reason the learner is not a reproduction:
   across processes. Within one process, 200 trees were identical.
 - With two distinct values macOS took the equality test on the lower value, and with more values it often took a threshold.
 
-The comparison test (`gameplaykit_tree_numeric`) holds the untied layouts and the non-number answers to macOS, and lists
-the fourteen tied or otherwise different lines as known differences. The macOS outcomes for those layouts are stable
-across processes for most layouts, so the list is exact for this backport's tie rule, not a description of Apple's.
+The comparison test (`gameplaykit_tree_numeric`) holds the untied layouts and the non-number answers to macOS value by
+value. For a tied layout macOS itself can answer differently in two runs, so the test asks both for what every such tree
+must give: each example is answered with its own action, and any other value with one of the learned actions. Between two
+examples of a tied layout the backport can answer with another action than macOS.
 
 Secure coding: the branch and node decode with `decodeObjectOfClasses:forKey:`. The classes allowed are NSString,
 NSNumber, NSData, NSDate, NSNull, NSArray, NSDictionary, NSSet, NSURL and NSPredicate. A value of another class in an
