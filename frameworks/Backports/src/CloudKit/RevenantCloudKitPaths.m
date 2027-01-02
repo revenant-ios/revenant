@@ -167,7 +167,7 @@ id RevenantCKValueFromJSON(id json, Class *kind)
         if (kind) {
             *kind = [CKAsset class];
         }
-        return nil;
+        return [[CKAsset alloc] initRevenantWithServerDocument:object];
     }
     NSMutableDictionary *out = [NSMutableDictionary dictionaryWithCapacity:object.count];
     for (id key in object) {

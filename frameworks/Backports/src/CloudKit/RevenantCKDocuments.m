@@ -354,7 +354,7 @@ CKShareMetadata *RevenantCKShareMetadataWithDocument(NSDictionary *document, CKC
     return metadata;
 }
 
-static NSDictionary *RevenantCKRecordFieldsDocument(CKRecord *record, NSDictionary *uploaded, NSError **error)
+static NSDictionary *RevenantCKRecordFieldsDocument(CKRecord *record, CKRecordSavePolicy policy, NSDictionary *uploaded, NSError **error)
 {
     NSArray *assetKeys = RevenantCKRecordAssetKeys(record, error);
     if (!assetKeys) {
@@ -368,27 +368,36 @@ static NSDictionary *RevenantCKRecordFieldsDocument(CKRecord *record, NSDictiona
         }
     }
     NSMutableDictionary *all = [RevenantCKFieldsToJSON(plain) mutableCopy];
+    BOOL sendsAll = RevenantCKRecordSendsAllKeys(record, policy);
     for (NSString *key in assetKeys) {
+        BOOL changed = [record.changedKeys containsObject:key];
+        if (!sendsAll && !changed) {
+            continue;
+        }
         NSDictionary *singleFile = uploaded[record.recordID][key];
-        if (!singleFile) {
+        NSDictionary *serverDocument = RevenantCKAssetServerDocument(snapshot[key]);
+        if (singleFile) {
+            all[key] = @{@"value": singleFile};
+        } else if (!changed && serverDocument) {
+            continue;
+        } else {
             if (error) {
                 *error = RevenantCKError(CKErrorInvalidArguments,
                                          [NSString stringWithFormat:@"The asset %@ of %@ is not uploaded", key, record.recordID.recordName], nil);
             }
             return nil;
         }
-        all[key] = @{@"value": singleFile};
     }
     return all;
 }
 
 static NSDictionary *RevenantCKSentFields(CKRecord *record, CKRecordSavePolicy policy, NSDictionary *uploaded, NSError **error)
 {
-    NSDictionary *all = RevenantCKRecordFieldsDocument(record, uploaded, error);
+    NSDictionary *all = RevenantCKRecordFieldsDocument(record, policy, uploaded, error);
     if (!all) {
         return nil;
     }
-    NSMutableDictionary *sent = policy == CKRecordSaveAllKeys || !record.recordChangeTag ? [all mutableCopy] : [NSMutableDictionary dictionary];
+    NSMutableDictionary *sent = RevenantCKRecordSendsAllKeys(record, policy) ? [all mutableCopy] : [NSMutableDictionary dictionary];
     for (NSString *key in record.changedKeys) {
         sent[key] = all[key] ?: @{@"value": [NSNull null]};
     }

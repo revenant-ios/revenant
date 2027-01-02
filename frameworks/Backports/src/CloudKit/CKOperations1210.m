@@ -41,12 +41,9 @@
     if (self.resultsLimit) {
         body[@"resultsLimit"] = @(self.resultsLimit);
     }
-    __unsafe_unretained CKFetchDatabaseChangesOperation *weakSelf = self;
+    CKFetchDatabaseChangesOperation *retainedSelf = self;
     [self runMethod:@"POST" path:@"changes/database" body:body completion:^(id answer, NSError *error) {
-        CKFetchDatabaseChangesOperation *strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+        CKFetchDatabaseChangesOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.fetchDatabaseChangesCompletionBlock) {
                 strongSelf.fetchDatabaseChangesCompletionBlock(nil, NO, error);
@@ -220,12 +217,9 @@ static void RevenantCKTakeZoneChanging(id entry, NSString **token, NSUInteger *l
         }
         [zones addObject:half];
     }
-    __unsafe_unretained CKFetchRecordZoneChangesOperation *weakSelf = self;
+    CKFetchRecordZoneChangesOperation *retainedSelf = self;
     [self runMethod:@"POST" path:@"changes/zone" body:@{@"zones": zones} completion:^(id answer, NSError *error) {
-        CKFetchRecordZoneChangesOperation *strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+        CKFetchRecordZoneChangesOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.fetchRecordZoneChangesCompletionBlock) {
                 strongSelf.fetchRecordZoneChangesCompletionBlock(error);

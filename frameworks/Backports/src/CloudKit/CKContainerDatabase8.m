@@ -225,7 +225,9 @@
 - (void)saveRecord:(CKRecord *)record
  completionHandler:(void (^)(CKRecord *record, NSError *error))completionHandler
 {
-    RevenantCKUploadAssets(self.ck_container, self, @[record], ^(NSDictionary *uploaded, NSError *uploadError) {
+    RevenantCKUploadAssets(self.ck_container, self, @[record], CKRecordSaveIfServerRecordUnchanged, nil,
+                           ^(NSDictionary *uploaded, NSDictionary *failures, NSError *cancelled) {
+        NSError *uploadError = failures[record.recordID];
         if (uploadError) {
             completionHandler(nil, uploadError);
             return;

@@ -132,28 +132,61 @@ requests themselves are not sent to Apple's service.
 
 ## Assets
 
-An asset is uploaded in the three steps of the reference's "Uploading Assets" page, and the backport runs them for each save
-of a record with a `CKAsset` field, before the `records/modify` of the save:
+A save uploads the assets it sends, in the steps of the reference's "Uploading Assets" page:
 
-1. `assets/upload` with `zoneID` and `tokens`, one token per asset field: `{recordName, recordType, fieldName}`. The records
-   of each zone get their own request, with that zone's `zoneID`. The answer gives `tokens`, each with the `url` to upload to.
+1. `assets/upload` with `zoneID` and `tokens`, one token per asset field: `{recordName, recordType, fieldName}`. Records of
+   each zone get their own request, with that zone's `zoneID`. The answer gives `tokens`, each with the `url` to upload to.
    Uploads are keyed by the record's `CKRecordID`, so two records of one name in two zones keep their own assets.
-2. The file is sent to that URL as a `POST` whose body is the file itself. The body is streamed from the file on disk with
-   an input stream and a `Content-Length` of the file's size, so the file is not read into memory. The `Content-Type` is
+2. The file is sent to that URL as a `POST` whose body is the file itself, streamed from the file on disk with an input
+   stream and a `Content-Length` of the file's size, so the file is not read into memory. The `Content-Type` is
    `application/x-www-form-urlencoded`, which the reference's `curl -d@file` example sends. The answer holds `singleFile`,
    with `wrappingKey`, `fileChecksum`, `receipt`, `referenceChecksum` and `size`.
 3. The `singleFile` dictionary is the `value` of the asset's field in `records/modify`, without the `singleFile` wrapper,
    as the reference's example shows.
 
+Which assets are uploaded follows the save policy. The backport sends the fields the policy sends (all of them for
+`CKRecordSaveAllKeys` and for a new record, the changed ones otherwise), and uploads a sent asset only when its field has
+changed or the record was never fetched. An asset of a fetched record that is not changed is not uploaded, and it is not
+sent either: the reference says `update` and `forceUpdate` change only the fields they send, so the server keeps it. The
+reference's `assets/rereference` page is for using an asset in another record and describes no re-save of an unchanged
+asset, so the backport does not send a fetched asset's dictionary back. A fetched asset has no local file, so a changed
+fetched asset without a new file fails its record with `CKErrorAssetFileNotFound`.
+
+An asset that cannot be uploaded fails only its record, with the error of that step: `CKErrorAssetFileNotFound` for a file
+that is missing or not set, or the error the step answered. Without `atomic`, the other records of the zone are saved. With
+`atomic` (a custom zone), the batch of the zone is not sent, and each of its other records fails with
+`CKErrorBatchRequestFailed`, as the SDK documents for an atomic batch with a failed item. The operation reports
+`CKErrorPartialFailure` with every record's error under `CKPartialErrorsByItemIDKey`.
+
 The reference says an upload URL is valid for 15 minutes and that a file is at most 15 MB. The backport does not check the
 size itself: the SDK has no error for a file that is too large, and the server's answer is returned as it is.
 
 A list of assets has no upload step in the reference that the backport can follow, so a record with one is refused with
-`CKErrorInvalidArguments`. An asset that is read back from an answer is not downloaded; the reference's `downloadURL` is not read.
+`CKErrorInvalidArguments`. An asset that is read back from an answer is not downloaded: the reference's `downloadURL` is not
+read.
 
 Tested on the host: the upload runs against a local HTTP server, in-process, that checks the method, the `Content-Length` and
-the MD5 of the bytes it receives. A 64 MB file is uploaded, and the test fails if the peak memory grows by 32 MB or more. No
-upload has been made to Apple's service.
+the MD5 of the bytes it receives. A 64 MB file is uploaded, and the test fails if the peak memory grows by 32 MB or more. The
+save path is tested with a test transport that replaces the requests: an unchanged fetched asset is not uploaded, an
+unreadable asset fails only its record, and each kind of failure releases the records and the assets. No upload has been
+made to Apple's service.
+
+## Cancel and completion
+
+A `CKOperation` is a concurrent `NSOperation`: it is executing until it finishes with its own completion, not when its
+`main` returns. Before, the system took it as finished when `main` returned, so `-cancel` had no effect on a request in
+flight. A modify operation checks for cancellation before it uploads each asset and before it sends `records/modify`. A
+cancelled operation finishes with `CKErrorOperationCancelled` and sends no later request. A request that is already in
+flight is not aborted: its answer is delivered as it arrives.
+
+An operation keeps a strong reference to itself until it finishes, so an operation started without a queue, and released
+before its answer, still reports the answer.
+
+## Item callbacks
+
+A successful deletion calls `perRecordDeleteBlock` with no error, and a failed deletion calls it with its error. A deletion
+does not call `perRecordSaveBlock`. Zone and subscription deletions call their per-item blocks with the answer for each
+item.
 
 ## Transport
 

@@ -60,12 +60,9 @@ static NSDictionary *RevenantCKLookupDocument(CKUserIdentityLookupInfo *lookupIn
             [lookups addObject:document];
         }
     }
-    __unsafe_unretained CKDiscoverUserIdentitiesOperation *weakSelf = self;
+    CKDiscoverUserIdentitiesOperation *retainedSelf = self;
     [self runMethod:@"POST" path:@"users/discover" body:@{@"users": lookups} completion:^(id answer, NSError *error) {
-        CKDiscoverUserIdentitiesOperation *strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+        CKDiscoverUserIdentitiesOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.discoverUserIdentitiesCompletionBlock) {
                 strongSelf.discoverUserIdentitiesCompletionBlock(error);
@@ -114,12 +111,9 @@ static NSDictionary *RevenantCKLookupDocument(CKUserIdentityLookupInfo *lookupIn
 
 - (void)main
 {
-    __unsafe_unretained CKDiscoverAllUserIdentitiesOperation *weakSelf = self;
+    CKDiscoverAllUserIdentitiesOperation *retainedSelf = self;
     [self runMethod:@"POST" path:@"users/lookup" body:@{} completion:^(id answer, NSError *error) {
-        CKDiscoverAllUserIdentitiesOperation *strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+        CKDiscoverAllUserIdentitiesOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.discoverAllUserIdentitiesCompletionBlock) {
                 strongSelf.discoverAllUserIdentitiesCompletionBlock(error);
@@ -189,12 +183,9 @@ static NSDictionary *RevenantCKLookupDocument(CKUserIdentityLookupInfo *lookupIn
             body[@"rootRecordDesiredKeys"] = self.rootRecordDesiredKeys;
         }
     }
-    __unsafe_unretained CKFetchShareMetadataOperation *weakSelf = self;
+    CKFetchShareMetadataOperation *retainedSelf = self;
     [self runMethod:@"POST" path:@"shares/metadata" body:body completion:^(id answer, NSError *error) {
-        CKFetchShareMetadataOperation *strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+        CKFetchShareMetadataOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.fetchShareMetadataCompletionBlock) {
                 strongSelf.fetchShareMetadataCompletionBlock(error);
@@ -271,12 +262,9 @@ static NSDictionary *RevenantCKLookupDocument(CKUserIdentityLookupInfo *lookupIn
             [lookups addObject:document];
         }
     }
-    __unsafe_unretained CKFetchShareParticipantsOperation *weakSelf = self;
+    CKFetchShareParticipantsOperation *retainedSelf = self;
     [self runMethod:@"POST" path:@"users/lookup" body:@{@"users": lookups} completion:^(id answer, NSError *error) {
-        CKFetchShareParticipantsOperation *strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+        CKFetchShareParticipantsOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.fetchShareParticipantsCompletionBlock) {
                 strongSelf.fetchShareParticipantsCompletionBlock(error);

@@ -1,6 +1,147 @@
 #import "RevenantCloudKit.h"
 #import "RevenantCKConstants.h"
 
+@interface RevenantCKAssetEntry : NSObject
+@property (nonatomic, strong) CKRecord *record;
+@property (nonatomic, copy) NSString *fieldName;
+@property (nonatomic, strong) CKRecordZoneID *zoneID;
+@property (nonatomic, copy) NSString *url;
+@property (nonatomic, copy) NSDictionary *singleFile;
+@end
+
+@implementation RevenantCKAssetEntry
+@end
+
+@interface RevenantCKAssetUpload : NSObject
+@property (nonatomic, strong) CKContainer *container;
+@property (nonatomic, strong) CKDatabase *database;
+@property (nonatomic, strong) CKOperation *operation;
+@property (nonatomic, strong) NSArray<RevenantCKAssetEntry *> *entries;
+@property (nonatomic, strong) NSArray<CKRecordZoneID *> *zones;
+@property (nonatomic, strong) NSMutableDictionary *failures;
+@property (nonatomic, copy) void (^completion)(NSDictionary *uploaded, NSDictionary *failures, NSError *cancelled);
+- (void)start;
+@end
+
+@implementation RevenantCKAssetUpload
+
+- (void)start
+{
+    [self requestZone:0];
+}
+
+- (void)failEntry:(RevenantCKAssetEntry *)entry error:(NSError *)error
+{
+    if (!self.failures[entry.record.recordID]) {
+        self.failures[entry.record.recordID] = error;
+    }
+    entry.url = nil;
+    entry.singleFile = nil;
+}
+
+- (void)requestZone:(NSUInteger)index
+{
+    if (self.operation.isCancelled) {
+        [self finishCancelled];
+        return;
+    }
+    if (index == self.zones.count) {
+        [self uploadEntry:0];
+        return;
+    }
+    CKRecordZoneID *zone = self.zones[index];
+    NSMutableArray<RevenantCKAssetEntry *> *group = [NSMutableArray array];
+    NSMutableArray *tokens = [NSMutableArray array];
+    for (RevenantCKAssetEntry *entry in self.entries) {
+        if ([entry.zoneID isEqual:zone]) {
+            [group addObject:entry];
+            [tokens addObject:RevenantCKAssetToken(entry.record, entry.fieldName)];
+        }
+    }
+    NSDictionary *body = @{@"zoneID": RevenantCKZoneIDDocument(zone), @"tokens": tokens};
+    RevenantCKTransport *transport = [RevenantCKTransport shared];
+    [transport performContainer:self.container database:self.database environment:[transport environmentForContainer:self.container]
+                         method:@"POST" path:@"assets/upload" body:body
+                     completion:^(id answer, NSError *error) {
+        for (RevenantCKAssetEntry *entry in group) {
+            if (error) {
+                [self failEntry:entry error:error];
+                continue;
+            }
+            NSString *url = RevenantCKAssetUploadURL(answer, entry.record.recordID.recordName, entry.fieldName);
+            if (url) {
+                entry.url = url;
+            } else {
+                [self failEntry:entry error:RevenantCKError(CKErrorInternalError, @"The upload answered no URL for an asset", nil)];
+            }
+        }
+        [self requestZone:index + 1];
+    }];
+}
+
+- (void)uploadEntry:(NSUInteger)index
+{
+    if (self.operation.isCancelled) {
+        [self finishCancelled];
+        return;
+    }
+    if (index == self.entries.count) {
+        [self finish];
+        return;
+    }
+    RevenantCKAssetEntry *entry = self.entries[index];
+    if (!entry.url) {
+        [self uploadEntry:index + 1];
+        return;
+    }
+    CKAsset *asset = [entry.record objectForKey:entry.fieldName];
+    if (!asset.fileURL || ![[NSFileManager defaultManager] fileExistsAtPath:asset.fileURL.path]) {
+        [self failEntry:entry error:RevenantCKError(CKErrorAssetFileNotFound,
+                                                    [NSString stringWithFormat:@"The asset %@ of %@ has no file to upload", entry.fieldName,
+                                                     entry.record.recordID.recordName], nil)];
+        [self uploadEntry:index + 1];
+        return;
+    }
+    RevenantCKUploadAssetFile(asset.fileURL, [NSURL URLWithString:entry.url], ^(NSDictionary *singleFile, NSError *error) {
+        if (error) {
+            [self failEntry:entry error:error];
+        } else {
+            entry.singleFile = singleFile;
+        }
+        [self uploadEntry:index + 1];
+    });
+}
+
+- (void)finish
+{
+    NSMutableDictionary *uploaded = [NSMutableDictionary dictionary];
+    for (RevenantCKAssetEntry *entry in self.entries) {
+        if (!entry.singleFile || self.failures[entry.record.recordID]) {
+            continue;
+        }
+        NSMutableDictionary *byField = uploaded[entry.record.recordID] ?: [NSMutableDictionary dictionary];
+        byField[entry.fieldName] = entry.singleFile;
+        uploaded[entry.record.recordID] = byField;
+    }
+    void (^completion)(NSDictionary *, NSDictionary *, NSError *) = self.completion;
+    self.completion = nil;
+    completion(uploaded, self.failures, nil);
+}
+
+- (void)finishCancelled
+{
+    void (^completion)(NSDictionary *, NSDictionary *, NSError *) = self.completion;
+    self.completion = nil;
+    completion(nil, nil, RevenantCKError(CKErrorOperationCancelled, @"The operation was cancelled before its assets were uploaded", nil));
+}
+
+@end
+
+BOOL RevenantCKRecordSendsAllKeys(CKRecord *record, CKRecordSavePolicy policy)
+{
+    return policy == CKRecordSaveAllKeys || !record.recordChangeTag;
+}
+
 NSArray<NSString *> *RevenantCKRecordAssetKeys(CKRecord *record, NSError **error)
 {
     NSMutableArray *keys = [NSMutableArray array];
@@ -27,20 +168,33 @@ NSArray<NSString *> *RevenantCKRecordAssetKeys(CKRecord *record, NSError **error
     return keys;
 }
 
+NSArray<NSString *> *RevenantCKRecordAssetUploadKeys(CKRecord *record, CKRecordSavePolicy policy)
+{
+    NSMutableArray *keys = [NSMutableArray array];
+    BOOL sendsAll = RevenantCKRecordSendsAllKeys(record, policy);
+    for (NSString *key in RevenantCKRecordAssetKeys(record, NULL) ?: @[]) {
+        BOOL sent = sendsAll || [record.changedKeys containsObject:key];
+        BOOL changed = [record.changedKeys containsObject:key];
+        if (sent && (changed || !RevenantCKAssetServerDocument([record objectForKey:key]))) {
+            [keys addObject:key];
+        }
+    }
+    return keys;
+}
+
 NSDictionary *RevenantCKAssetToken(CKRecord *record, NSString *fieldName)
 {
     return @{@"recordName": record.recordID.recordName, @"recordType": record.recordType, @"fieldName": fieldName};
 }
 
-NSArray *RevenantCKAssetTokens(NSArray<CKRecord *> *records, NSError **error)
+NSArray *RevenantCKAssetTokens(NSArray<CKRecord *> *records, CKRecordSavePolicy policy, NSError **error)
 {
     NSMutableArray *tokens = [NSMutableArray array];
     for (CKRecord *record in records) {
-        NSArray *keys = RevenantCKRecordAssetKeys(record, error);
-        if (!keys) {
+        if (!RevenantCKRecordAssetKeys(record, error)) {
             return nil;
         }
-        for (NSString *key in keys) {
+        for (NSString *key in RevenantCKRecordAssetUploadKeys(record, policy)) {
             [tokens addObject:RevenantCKAssetToken(record, key)];
         }
     }
@@ -63,7 +217,7 @@ void RevenantCKUploadAssetFile(NSURL *file, NSURL *destination, void (^completio
     NSError *attributesError = nil;
     NSDictionary *attributes = file.path ? [[NSFileManager defaultManager] attributesOfItemAtPath:file.path error:&attributesError] : nil;
     if (!attributes) {
-        completion(nil, attributesError ?: RevenantCKError(CKErrorInvalidArguments, @"The asset names no file", nil));
+        completion(nil, attributesError ?: RevenantCKError(CKErrorAssetFileNotFound, @"The asset names no file", nil));
         return;
     }
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:destination];
@@ -85,94 +239,43 @@ void RevenantCKUploadAssetFile(NSURL *file, NSURL *destination, void (^completio
     }];
 }
 
-void RevenantCKUploadAssets(CKContainer *container, CKDatabase *database, NSArray<CKRecord *> *records,
-                            void (^completion)(NSDictionary *uploaded, NSError *error))
+void RevenantCKUploadAssets(CKContainer *container, CKDatabase *database, NSArray<CKRecord *> *records, CKRecordSavePolicy policy,
+                            CKOperation *operation,
+                            void (^completion)(NSDictionary *uploaded, NSDictionary *failures, NSError *cancelled))
 {
-    NSMutableArray *pending = [NSMutableArray array];
+    NSMutableArray<RevenantCKAssetEntry *> *entries = [NSMutableArray array];
     NSMutableArray<CKRecordZoneID *> *zones = [NSMutableArray array];
+    NSMutableDictionary *failures = [NSMutableDictionary dictionary];
     for (CKRecord *record in records) {
-        NSError *keysError = nil;
-        NSArray *keys = RevenantCKRecordAssetKeys(record, &keysError);
-        if (!keys) {
-            completion(nil, keysError);
-            return;
-        }
-        CKRecordZoneID *zone = record.recordID.zoneID;
-        for (NSString *key in keys) {
-            if (![zones containsObject:zone]) {
-                [zones addObject:zone];
+        for (NSString *key in RevenantCKRecordAssetUploadKeys(record, policy)) {
+            RevenantCKAssetEntry *entry = [[RevenantCKAssetEntry alloc] init];
+            entry.record = record;
+            entry.fieldName = key;
+            entry.zoneID = record.recordID.zoneID;
+            [entries addObject:entry];
+            if (![zones containsObject:entry.zoneID]) {
+                [zones addObject:entry.zoneID];
             }
-            [pending addObject:[NSMutableDictionary dictionaryWithObjectsAndKeys:record, @"record", key, @"fieldName", zone, @"zoneID", nil]];
         }
     }
-    if (!pending.count) {
-        completion(@{}, nil);
+    if (!entries.count) {
+        completion(@{}, @{}, nil);
         return;
     }
     if (!container || !database) {
-        completion(nil, RevenantCKError(CKErrorInvalidArguments, @"The assets name no database", nil));
+        for (RevenantCKAssetEntry *entry in entries) {
+            failures[entry.record.recordID] = RevenantCKError(CKErrorInvalidArguments, @"The assets name no database", nil);
+        }
+        completion(@{}, failures, nil);
         return;
     }
-    RevenantCKTransport *transport = [RevenantCKTransport shared];
-    NSString *environment = [transport environmentForContainer:container];
-    __block void (^requestZone)(NSUInteger);
-    __block void (^uploadItem)(NSUInteger);
-    requestZone = ^(NSUInteger zoneIndex) {
-        if (zoneIndex == zones.count) {
-            uploadItem(0);
-            return;
-        }
-        CKRecordZoneID *zone = zones[zoneIndex];
-        NSMutableArray *tokens = [NSMutableArray array];
-        NSMutableArray *entries = [NSMutableArray array];
-        for (NSMutableDictionary *entry in pending) {
-            if ([entry[@"zoneID"] isEqual:zone]) {
-                [entries addObject:entry];
-                [tokens addObject:RevenantCKAssetToken(entry[@"record"], entry[@"fieldName"])];
-            }
-        }
-        NSDictionary *body = @{@"zoneID": RevenantCKZoneIDDocument(zone), @"tokens": tokens};
-        [transport performContainer:container database:database environment:environment method:@"POST" path:@"assets/upload" body:body
-                         completion:^(id answer, NSError *error) {
-            if (error) {
-                completion(nil, error);
-                return;
-            }
-            for (NSMutableDictionary *entry in entries) {
-                NSString *url = RevenantCKAssetUploadURL(answer, [entry[@"record"] recordID].recordName, entry[@"fieldName"]);
-                if (!url) {
-                    completion(nil, RevenantCKError(CKErrorInternalError, @"The upload answered no URL for an asset", nil));
-                    return;
-                }
-                entry[@"url"] = url;
-            }
-            requestZone(zoneIndex + 1);
-        }];
-    };
-    uploadItem = ^(NSUInteger index) {
-        if (index == pending.count) {
-            requestZone = nil;
-            uploadItem = nil;
-            NSMutableDictionary *uploaded = [NSMutableDictionary dictionary];
-            for (NSDictionary *entry in pending) {
-                CKRecordID *recordID = [entry[@"record"] recordID];
-                NSMutableDictionary *byField = uploaded[recordID] ?: [NSMutableDictionary dictionary];
-                byField[entry[@"fieldName"]] = entry[@"singleFile"];
-                uploaded[recordID] = byField;
-            }
-            completion(uploaded, nil);
-            return;
-        }
-        NSMutableDictionary *entry = pending[index];
-        CKAsset *asset = [entry[@"record"] objectForKey:entry[@"fieldName"]];
-        RevenantCKUploadAssetFile(asset.fileURL, [NSURL URLWithString:entry[@"url"]], ^(NSDictionary *singleFile, NSError *uploadError) {
-            if (uploadError) {
-                completion(nil, uploadError);
-                return;
-            }
-            entry[@"singleFile"] = singleFile;
-            uploadItem(index + 1);
-        });
-    };
-    requestZone(0);
+    RevenantCKAssetUpload *upload = [[RevenantCKAssetUpload alloc] init];
+    upload.container = container;
+    upload.database = database;
+    upload.operation = operation;
+    upload.entries = entries;
+    upload.zones = zones;
+    upload.failures = failures;
+    upload.completion = completion;
+    [upload start];
 }

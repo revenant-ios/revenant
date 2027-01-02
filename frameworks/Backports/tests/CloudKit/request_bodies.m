@@ -10,6 +10,7 @@
 #import <sys/socket.h>
 #import <unistd.h>
 #import <string.h>
+#import <objc/runtime.h>
 
 static int failures;
 static int checks;
@@ -295,7 +296,7 @@ static void checkAssetDocuments(void)
     CKAsset *image = [[CKAsset alloc] initWithFileURL:[NSURL fileURLWithPath:@"asset.bin"]];
     photo[@"image"] = image;
     NSError *error = nil;
-    NSArray *tokens = RevenantCKAssetTokens(@[photo], &error);
+    NSArray *tokens = RevenantCKAssetTokens(@[photo], CKRecordSaveAllKeys, &error);
     expect(tokens.count == 1 && [tokens[0][@"fieldName"] isEqualToString:@"image"] && [tokens[0][@"recordName"] isEqualToString:@"photo"]
            && [tokens[0][@"recordType"] isEqualToString:@"Note"], "an asset field is one upload token, with its record name, type and field");
     expect([RevenantCKAssetUploadURL(@{@"tokens": @[@{@"recordName": @"photo", @"fieldName": @"image", @"url": @"https://upload.example/1"}]},
@@ -315,7 +316,7 @@ static void checkAssetDocuments(void)
     CKRecord *album = recordNamed(@"album", @"Notes");
     album[@"photos"] = @[image];
     NSError *listError = nil;
-    expect(RevenantCKAssetTokens(@[album], &listError) == nil && listError.code == CKErrorInvalidArguments,
+    expect(RevenantCKAssetTokens(@[album], CKRecordSaveAllKeys, &listError) == nil && listError.code == CKErrorInvalidArguments,
            "a list of assets is refused, as the upload steps of the reference do not describe it");
 }
 
@@ -427,8 +428,382 @@ static void checkSeveralZones(void)
            "each refused record is reported with its own CKErrorInvalidArguments");
 }
 
+static NSString *gDirectory;
+static NSMutableArray *gPaths;
+static NSMutableArray *gUploads;
+static void (^gRequest)(NSString *path, NSDictionary *body, RevenantCKCompletion completion);
+static void (^gUpload)(NSURLRequest *request, RevenantCKCompletion completion);
+static IMP gRealPerform;
+static IMP gRealSend;
+
+static void awaitFlag(BOOL *flag)
+{
+    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:30];
+    while (!__atomic_load_n(flag, __ATOMIC_SEQ_CST) && [limit timeIntervalSinceNow] > 0) {
+        [NSThread sleepForTimeInterval:0.002];
+    }
+}
+
+static void answerSaves(NSDictionary *body, RevenantCKCompletion completion)
+{
+    NSMutableArray *answers = [NSMutableArray array];
+    for (NSDictionary *operation in body[@"operations"]) {
+        NSDictionary *record = operation[@"record"];
+        if ([operation[@"operationType"] isEqualToString:@"forceDelete"]) {
+            [answers addObject:@{@"recordName": record[@"recordName"], @"deleted": @YES}];
+        } else {
+            [answers addObject:@{@"recordName": record[@"recordName"], @"recordType": @"Note", @"recordChangeTag": @"after"}];
+        }
+    }
+    completion(@{@"records": answers}, nil);
+}
+
+static void answerTokens(NSDictionary *body, RevenantCKCompletion completion)
+{
+    NSMutableArray *tokens = [NSMutableArray array];
+    for (NSDictionary *token in body[@"tokens"]) {
+        [tokens addObject:@{@"recordName": token[@"recordName"], @"fieldName": token[@"fieldName"],
+                            @"url": [NSString stringWithFormat:@"https://upload.test/%@/%@", token[@"recordName"], token[@"fieldName"]]}];
+    }
+    completion(@{@"tokens": tokens}, nil);
+}
+
+static void resetFakes(void)
+{
+    gRequest = ^(NSString *path, NSDictionary *body, RevenantCKCompletion completion) {
+        if ([path isEqualToString:@"records/modify"]) {
+            answerSaves(body, completion);
+        } else if ([path isEqualToString:@"assets/upload"]) {
+            answerTokens(body, completion);
+        } else {
+            completion(nil, RevenantCKError(CKErrorInternalError, @"the fake transport answers no such path", nil));
+        }
+    };
+    gUpload = ^(NSURLRequest *request, RevenantCKCompletion completion) {
+        completion(@{@"singleFile": @{@"wrappingKey": @"wk", @"fileChecksum": @"sum", @"receipt": @"receipt",
+                                      @"referenceChecksum": @"ref", @"size": @1}}, nil);
+    };
+    [gPaths removeAllObjects];
+    [gUploads removeAllObjects];
+}
+
+static void installFakeTransport(void)
+{
+    Method perform = class_getInstanceMethod([RevenantCKTransport class],
+                                             @selector(performContainer:database:environment:method:path:body:completion:));
+    Method send = class_getInstanceMethod([RevenantCKTransport class], @selector(send:completion:));
+    gRealPerform = method_getImplementation(perform);
+    gRealSend = method_getImplementation(send);
+    method_setImplementation(perform, imp_implementationWithBlock(^(id transport, CKContainer *container, CKDatabase *database,
+                                                                    NSString *environment, NSString *method, NSString *path,
+                                                                    NSDictionary *body, RevenantCKCompletion completion) {
+        [gPaths addObject:path];
+        gRequest(path, body, completion);
+    }));
+    method_setImplementation(send, imp_implementationWithBlock(^(id transport, NSURLRequest *request, RevenantCKCompletion completion) {
+        [gUploads addObject:request.URL.absoluteString];
+        gUpload(request, completion);
+    }));
+    resetFakes();
+}
+
+static void uninstallFakeTransport(void)
+{
+    Method perform = class_getInstanceMethod([RevenantCKTransport class],
+                                             @selector(performContainer:database:environment:method:path:body:completion:));
+    Method send = class_getInstanceMethod([RevenantCKTransport class], @selector(send:completion:));
+    method_setImplementation(perform, gRealPerform);
+    method_setImplementation(send, gRealSend);
+}
+
+static CKDatabase *testDatabase(void)
+{
+    return [[CKContainer containerWithIdentifier:@"iCloud.example.app"] privateCloudDatabase];
+}
+
+static BOOL sentPath(NSString *path)
+{
+    return [gPaths containsObject:path];
+}
+
+static NSURL *localFile(NSString *name, NSUInteger bytes)
+{
+    NSString *path = [gDirectory stringByAppendingPathComponent:name];
+    NSMutableData *data = [NSMutableData dataWithLength:bytes];
+    [data writeToFile:path atomically:NO];
+    return [NSURL fileURLWithPath:path];
+}
+
+static CKRecord *assetRecord(NSString *name, NSURL *file)
+{
+    CKRecord *record = recordNamed(name, @"Notes");
+    record[@"title"] = name;
+    record[@"image"] = [[CKAsset alloc] initWithFileURL:file];
+    return record;
+}
+
+static void checkUnchangedAssets(void)
+{
+    NSDictionary *answer = @{@"recordName": @"fetched", @"recordType": @"Note",
+                             @"zoneID": @{@"zoneName": @"Notes", @"ownerRecordName": CKOwnerDefaultName},
+                             @"fields": @{@"title": @{@"value": @"Milk"},
+                                          @"image": @{@"value": @{@"fileChecksum": @"sum", @"size": @5, @"receipt": @"rc",
+                                                                  @"referenceChecksum": @"ref", @"wrappingKey": @"wk",
+                                                                  @"downloadURL": @"https://download.test/x"}}},
+                             @"recordChangeTag": @"t1"};
+    resetFakes();
+    CKRecord *fetched = RevenantCKRecordFromResult(answer, nil);
+    expect([fetched[@"image"] isKindOfClass:[CKAsset class]], "a fetched asset is a CKAsset on the record");
+    fetched[@"title"] = @"Bread";
+    CKModifyRecordsOperation *changed = [[CKModifyRecordsOperation alloc] initWithRecordsToSave:@[fetched] recordIDsToDelete:nil];
+    changed.savePolicy = CKRecordSaveChangedKeys;
+    changed.database = testDatabase();
+    __block NSError *changedError = nil;
+    __block BOOL changedDone = NO;
+    changed.modifyRecordsCompletionBlock = ^(NSArray *saved, NSArray *deleted, NSError *error) {
+        changedDone = YES;
+        changedError = error;
+    };
+    [changed start];
+    awaitFlag(&changedDone);
+    expect(changedDone && changedError == nil, "a fetched record with one text field changed is saved, the asset being unchanged");
+    expect(!sentPath(@"assets/upload") && gUploads.count == 0,
+           "an unchanged fetched asset is not uploaded again: no assets/upload request and no upload");
+    resetFakes();
+    CKRecord *again = RevenantCKRecordFromResult(answer, nil);
+    again[@"title"] = @"Bread";
+    CKModifyRecordsOperation *all = [[CKModifyRecordsOperation alloc] initWithRecordsToSave:@[again] recordIDsToDelete:nil];
+    all.savePolicy = CKRecordSaveAllKeys;
+    all.database = testDatabase();
+    __block BOOL allDone = NO;
+    all.modifyRecordsCompletionBlock = ^(NSArray *saved, NSArray *deleted, NSError *error) {
+        allDone = YES;
+    };
+    __block NSDictionary *sentFields = nil;
+    gRequest = ^(NSString *path, NSDictionary *body, RevenantCKCompletion completion) {
+        if ([path isEqualToString:@"records/modify"]) {
+            sentFields = body[@"operations"][0][@"record"][@"fields"];
+        }
+        [gPaths addObject:path];
+        completion(@{@"records": @[@{@"recordName": @"fetched", @"recordType": @"Note", @"recordChangeTag": @"after"}]}, nil);
+    };
+    [all start];
+    awaitFlag(&allDone);
+    expect(!sentPath(@"assets/upload") && gUploads.count == 0, "an all-keys save of an unchanged fetched asset uploads nothing");
+    expect(sentFields[@"image"] == nil && [sentFields[@"title"][@"value"] isEqualToString:@"Bread"],
+           "an all-keys save leaves out an unchanged fetched asset: update and forceUpdate change only the fields sent, so the server keeps it");
+}
+
+static void checkAssetFailureIsPerRecord(void)
+{
+    NSURL *missing = [NSURL fileURLWithPath:[gDirectory stringByAppendingPathComponent:@"missing.bin"]];
+    CKRecord *broken = assetRecord(@"broken", missing);
+    CKRecord *fine = recordNamed(@"fine", @"Notes");
+    fine[@"title"] = @"Fine";
+    for (int atomicRun = 0; atomicRun < 2; atomicRun++) {
+        resetFakes();
+        CKModifyRecordsOperation *op = [[CKModifyRecordsOperation alloc] initWithRecordsToSave:@[broken, fine] recordIDsToDelete:nil];
+        op.atomic = atomicRun == 0 ? NO : YES;
+        op.database = testDatabase();
+        __block NSError *opError = nil;
+        __block NSArray *savedRecords = nil;
+        __block BOOL finished = NO;
+        op.modifyRecordsCompletionBlock = ^(NSArray *saved, NSArray *deleted, NSError *error) {
+            finished = YES;
+            savedRecords = saved;
+            opError = error;
+        };
+        [op start];
+        awaitFlag(&finished);
+        NSDictionary *items = opError.userInfo[CKPartialErrorsByItemIDKey];
+        expect(finished && opError.code == CKErrorPartialFailure, atomicRun == 0
+               ? "an unreadable asset fails its own record with a partial failure, not the operation"
+               : "an unreadable asset fails the operation as a partial failure when atomic too");
+        expect([items[broken.recordID] code] == CKErrorAssetFileNotFound,
+               "the record with the unreadable asset reports CKErrorAssetFileNotFound for it");
+        if (atomicRun == 0) {
+            expect(sentPath(@"records/modify") && savedRecords.count == 1, "without atomic, records/modify is sent for the other record");
+            expect(items[fine.recordID] == nil, "without atomic, the other record of the zone has no error");
+        } else {
+            expect(!sentPath(@"records/modify"), "atomic, records/modify is not sent when an asset of its zone cannot be read");
+            expect([items[fine.recordID] code] == CKErrorBatchRequestFailed,
+                   "atomic, the other record of the zone reports CKErrorBatchRequestFailed");
+        }
+    }
+}
+
+static void checkOperationStartedAndReleased(void)
+{
+    resetFakes();
+    __block NSDictionary *held = nil;
+    __block RevenantCKCompletion heldCompletion = nil;
+    gRequest = ^(NSString *path, NSDictionary *body, RevenantCKCompletion completion) {
+        [gPaths addObject:path];
+        if ([path isEqualToString:@"records/modify"]) {
+            heldCompletion = completion;
+            held = body;
+        }
+    };
+    __block BOOL completed = NO;
+    @autoreleasepool {
+        CKModifyRecordsOperation *op = [[CKModifyRecordsOperation alloc] initWithRecordsToSave:@[recordNamed(@"released", @"Notes")]
+                                                                             recordIDsToDelete:nil];
+        op.database = testDatabase();
+        op.modifyRecordsCompletionBlock = ^(NSArray *saved, NSArray *deleted, NSError *error) {
+            completed = saved.count == 1 && error == nil;
+        };
+        [op start];
+    }
+    expect(held != nil && heldCompletion != nil, "the operation sent its request and waits for the answer");
+    if (heldCompletion) {
+        heldCompletion(@{@"records": @[@{@"recordName": @"released", @"recordType": @"Note", @"recordChangeTag": @"after"}]}, nil);
+    }
+    awaitFlag(&completed);
+    expect(completed, "an operation started without a queue, released before its answer, still reports the answer");
+}
+
+static void checkDeleteBlocks(void)
+{
+    CKRecordID *gone = [[CKRecordID alloc] initWithRecordName:@"gone" zoneID:zoneNamed(@"Notes")];
+    resetFakes();
+    __block NSUInteger deleteCalls = 0;
+    __block NSError *deleteError = [NSError errorWithDomain:@"unset" code:1 userInfo:nil];
+    __block NSUInteger saveCalls = 0;
+    CKModifyRecordsOperation *op = [[CKModifyRecordsOperation alloc] initWithRecordsToSave:@[] recordIDsToDelete:@[gone]];
+    op.database = testDatabase();
+    op.perRecordDeleteBlock = ^(CKRecordID *recordID, NSError *error) {
+        deleteCalls++;
+        deleteError = error;
+    };
+    op.perRecordSaveBlock = ^(CKRecordID *recordID, CKRecord *record, NSError *error) {
+        saveCalls++;
+    };
+    [op start];
+    awaitFlag(&deleteCalls);
+    expect(deleteCalls == 1 && deleteError == nil, "a successful delete calls perRecordDeleteBlock with no error");
+    expect(saveCalls == 0, "a delete does not call perRecordSaveBlock");
+
+    resetFakes();
+    deleteCalls = 0;
+    deleteError = nil;
+    gRequest = ^(NSString *path, NSDictionary *body, RevenantCKCompletion completion) {
+        completion(nil, RevenantCKError(CKErrorServiceUnavailable, @"down", nil));
+    };
+    CKModifyRecordsOperation *failing = [[CKModifyRecordsOperation alloc] initWithRecordsToSave:@[] recordIDsToDelete:@[gone]];
+    failing.database = testDatabase();
+    failing.perRecordDeleteBlock = ^(CKRecordID *recordID, NSError *error) {
+        deleteCalls++;
+        deleteError = error;
+    };
+    [failing start];
+    awaitFlag(&deleteCalls);
+    expect(deleteCalls == 1 && deleteError.code == CKErrorServiceUnavailable,
+           "a failed delete calls perRecordDeleteBlock with its error");
+}
+
+static void checkCancelBeforeRecordsModify(void)
+{
+    resetFakes();
+    __block RevenantCKCompletion heldTokens = nil;
+    gRequest = ^(NSString *path, NSDictionary *body, RevenantCKCompletion completion) {
+        [gPaths addObject:path];
+        if ([path isEqualToString:@"assets/upload"]) {
+            heldTokens = ^(id answer, NSError *error) {
+                answerTokens(body, completion);
+            };
+        } else {
+            answerSaves(body, completion);
+        }
+    };
+    CKRecord *record = assetRecord(@"cancelled", localFile(@"cancel.bin", 64));
+    __block NSError *opError = nil;
+    __block BOOL finished = NO;
+    CKModifyRecordsOperation *op = [[CKModifyRecordsOperation alloc] initWithRecordsToSave:@[record] recordIDsToDelete:nil];
+    op.database = testDatabase();
+    op.modifyRecordsCompletionBlock = ^(NSArray *saved, NSArray *deleted, NSError *error) {
+        finished = YES;
+        opError = error;
+    };
+    [op start];
+    [op cancel];
+    if (heldTokens) {
+        heldTokens(nil, nil);
+    }
+    awaitFlag(&finished);
+    expect(finished && opError.code == CKErrorOperationCancelled, "a cancelled operation finishes with CKErrorOperationCancelled");
+    expect(!sentPath(@"records/modify") && gUploads.count == 0,
+           "a cancelled operation neither uploads nor sends records/modify");
+}
+
+static void checkLeaks(void)
+{
+    struct LeakCase {
+        const char *name;
+        BOOL missingFile;
+        int failure;
+    };
+    struct LeakCase cases[] = {
+        {"success", NO, 0}, {"token request", NO, 1}, {"upload", NO, 2}, {"missing file", YES, 0}, {"no singleFile", NO, 3},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        resetFakes();
+        __weak CKRecord *weakRecord = nil;
+        __weak CKAsset *weakAsset = nil;
+        __block BOOL finished = NO;
+        @autoreleasepool {
+            NSURL *file = cases[index].missingFile ? [NSURL fileURLWithPath:[gDirectory stringByAppendingPathComponent:@"absent.bin"]]
+                                                   : localFile([NSString stringWithFormat:@"leak%zu.bin", index], 32);
+            CKRecord *record = assetRecord([NSString stringWithFormat:@"leak%zu", index], file);
+            weakRecord = record;
+            weakAsset = record[@"image"];
+            if (cases[index].failure == 1) {
+                gRequest = ^(NSString *path, NSDictionary *body, RevenantCKCompletion completion) {
+                    completion(nil, RevenantCKError(CKErrorServiceUnavailable, @"down", nil));
+                };
+            } else if (cases[index].failure == 2) {
+                gUpload = ^(NSURLRequest *request, RevenantCKCompletion completion) {
+                    completion(nil, RevenantCKError(CKErrorNetworkFailure, @"no network", nil));
+                };
+            } else if (cases[index].failure == 3) {
+                gUpload = ^(NSURLRequest *request, RevenantCKCompletion completion) {
+                    completion(@{}, nil);
+                };
+            }
+            CKModifyRecordsOperation *op = [[CKModifyRecordsOperation alloc] initWithRecordsToSave:@[record] recordIDsToDelete:nil];
+            op.database = testDatabase();
+            op.modifyRecordsCompletionBlock = ^(NSArray *saved, NSArray *deleted, NSError *error) {
+                finished = YES;
+            };
+            [op start];
+        }
+        awaitFlag(&finished);
+        expect(finished, cases[index].name);
+        NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:5];
+        while ((weakRecord || weakAsset) && [limit timeIntervalSinceNow] > 0) {
+            [NSThread sleepForTimeInterval:0.002];
+        }
+        expect(weakRecord == nil && weakAsset == nil, "the records and the assets are released after the operation finished");
+    }
+}
+
+static void checkOperationFlows(void)
+{
+    gPaths = [NSMutableArray array];
+    gUploads = [NSMutableArray array];
+    installFakeTransport();
+    checkUnchangedAssets();
+    checkAssetFailureIsPerRecord();
+    checkOperationStartedAndReleased();
+    checkDeleteBlocks();
+    checkCancelBeforeRecordsModify();
+    checkLeaks();
+    uninstallFakeTransport();
+    resetFakes();
+}
+
 int main(int argc, const char *argv[])
 {
+    setvbuf(stdout, NULL, _IONBF, 0);
     if (argc < 2) {
         printf("REQUEST-BODIES checks=0 failures=1\n");
         return 1;
@@ -542,6 +917,8 @@ int main(int argc, const char *argv[])
     checkAssetDocuments();
     checkAssetUpload(argv[1]);
     checkSeveralZones();
+    gDirectory = [NSString stringWithUTF8String:argv[1]];
+    checkOperationFlows();
 
     printf("REQUEST-BODIES checks=%d failures=%d\n", checks, failures);
     return 0;
