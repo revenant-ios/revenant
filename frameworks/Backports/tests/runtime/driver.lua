@@ -18,6 +18,8 @@ local BINARY = BUNDLE .. "/RevenantBackportsRuntime"
 local PRIVACY = "private/var/mobile/Library/TCC"
 local SECONDS_TO_START, SECONDS_FOR_A_CASE = 90, 5
 local INSTALL = layout.lib("org.revenant.backports"):sub(2)
+local TEAM = "REVTEST001"
+local KEY_FILE = "iCloud.org.revenant.operations.p8"
 
 local shared = {}
 
@@ -217,6 +219,17 @@ local function case_names()
     return names
 end
 
+local function place_container_key(rootfs, folder)
+    local keys = path.join(folder, "keys")
+    os.mkdir(keys)
+    local ec = path.join(keys, "ec.pem")
+    local key = path.join(keys, KEY_FILE)
+    os.vrunv("openssl", {"ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", ec})
+    os.vrunv("openssl", {"pkcs8", "-topk8", "-nocrypt", "-in", ec, "-out", key})
+    os.cp(key, emulator.guest_path(rootfs, BUNDLE .. "/" .. KEY_FILE))
+    os.rm(keys)
+end
+
 local function grant_photos(rootfs)
     local folder = emulator.guest_path(rootfs, PRIVACY)
     os.mkdir(folder)
@@ -253,7 +266,9 @@ local function execute(program, firmware, libraries, app, guest, folder, saved, 
     os.vrunv("chmod", {"0755", binary})
     bundle.write_plist(emulator.guest_path(rootfs, BUNDLE .. "/Info.plist"), {
         CFBundleIdentifier = IDENTIFIER, CFBundleExecutable = path.filename(BINARY), CFBundleName = path.filename(BINARY),
-        CFBundleDisplayName = path.filename(BINARY), CFBundlePackageType = "APPL", CFBundleVersion = "1"})
+        CFBundleDisplayName = path.filename(BINARY), CFBundlePackageType = "APPL", CFBundleVersion = "1",
+        CKWebServicesTeamIdentifier = TEAM})
+    place_container_key(rootfs, folder)
     emulator.register_application(rootfs, BUNDLE)
     grant_photos(rootfs)
     local arguments = {"/" .. BINARY}

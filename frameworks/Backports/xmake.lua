@@ -720,6 +720,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("cloudkit_record")
         add_tests("cloudkit_no_account")
         add_tests("cloudkit_token_archive")
+        add_tests("cloudkit_operations")
         add_tests("secure_collections")
         add_tests("coredata_model_cache")
         add_tests("contacts_ui")
