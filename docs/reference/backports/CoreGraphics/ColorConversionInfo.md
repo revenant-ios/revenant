@@ -21,14 +21,16 @@ are provided on iOS 6.1.3 by these files:
   transform.
 - Colour: the matrix from the colorants to the D50 profile connection space, with the colorants already adapted to D50.
   A conversion is the destination's inverse matrix times the source's matrix, in double precision.
-- The 8-bit pixel path: for three-channel profiles, with 8-bit components that are not premultiplied on input and 8-bit output, a
-  conversion reads each input byte through the 256-entry table, multiplies by a single-precision copy of the matrix,
-  and encodes each output with a table of the destination curve, built once per conversion object: 2561 entries per
-  channel, 16 bits each, on a grid that is uniform within each power-of-two octave from 2^-20 to 1 (128 entries per
-  octave), interpolated between entries. The table is built from the same inverse the general path uses, and agrees
-  with it to 0.003 of an 8-bit step at the worst point. Every other layout and every grey or premultiplied input
-  keeps the general path. The memory is 15408 bytes more per conversion object (three tables of 2561 16-bit entries
-  and the matrix), from 126464 bytes to 141872 bytes.
+- The 8-bit pixel path: for three-channel profiles, with 8-bit components and 8-bit output, a conversion reads each
+  input byte through the 256-entry table (premultiplied input is unpremultiplied first, then looked up in a float forward
+  table of the source curve), multiplies by a single-precision copy of the matrix, and encodes each output with a table
+  of the destination curve. The tables are built once per conversion object: 2561 entries per channel on a grid that is
+  uniform within each power-of-two octave from 2^-20 to 1 (128 entries per octave), interpolated between entries. The
+  output table is 16-bit and built from the same inverse the general path uses; it agrees with it to 0.003 of an 8-bit
+  step at the worst point. The forward table is float, because a 16-bit one is coarser than the dark region of the
+  profile's curve. Grey input and layouts other than 8-bit keep the general path. The conversion object is 172600 bytes,
+  from 126464 before the pixel path: 46136 bytes more (three output tables of 16-bit entries, three float forward tables,
+  and the matrix).
 - Table profiles (`A2B0` and `B2A0` lookup tables) are not implemented: a profile with them gives NULL. The published
   spaces do not have them.
 - Rendering intent is not used: the profiles have no perceptual table, and the Apple answers for them do not change with
@@ -240,8 +242,16 @@ Where the time went, on the phone, per pixel, from the profiling program that in
 | The source lookups | 0.03 us | 0.02 us |
 | The whole conversion | 0.84 us | 0.25 us |
 
-The remaining cost is the loop's stores and its flags for alpha and premultiplication. A NEON version of the matrix and
-the encoding is not written; it is the next step, if the frame rate needs it.
+The remaining cost is the loop's stores and its flags for alpha and premultiplication.
+
+Premultiplied input, which UIKit images with alpha nearly always are, was at the general path's speed before the last
+round: 383 ms for the 320 by 480 image (2.45 us a pixel), against 88 ms now (0.57 us a pixel), 4.4 times faster. The
+output of that image differs from the general path's in 600 of 614400 bytes, always by one step.
+
+A NEON version of the matrix, the clamp and the table index, for eight pixels at a time with a single vector load and
+store, was written and measured on the phone, and dropped: 0.30 us a pixel against 0.24 us for the scalar loop, so it is
+a quarter slower. The table lookups are scalar in either form, since NEON has no gather, and the conversions between
+vector and scalar lanes cost more than the arithmetic saves.
 
 ## Not done
 
