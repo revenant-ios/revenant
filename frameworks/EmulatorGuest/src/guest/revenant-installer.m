@@ -32,7 +32,7 @@ extern char **environ;
 #define APPLICATION_UNINSTALLED "com.apple.mobile.application_uninstalled"
 #define APPLICATIONS_RECORD @"/private/var/revenant/install/applications"
 #define TERMINATE_WAIT_ATTEMPTS 120
-#define GRACEFUL_WAIT_ATTEMPTS 40
+#define GRACEFUL_WAIT_ATTEMPTS 12
 #define GRACEFUL_REASON 1
 
 static void report(NSString *text)
@@ -210,7 +210,6 @@ static NSDictionary *lookup_applications(NSString *type, NSMutableArray *problem
 typedef void (*TerminateFunction)(NSString *, int, BOOL, NSString *);
 typedef BOOL (*GracefulFunction)(int);
 typedef int (*UninstallFunction)(CFStringRef, CFDictionaryRef, int (*)(CFDictionaryRef, void *), void *);
-
 
 static NSSet *recorded_applications(void)
 {
