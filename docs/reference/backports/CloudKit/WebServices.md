@@ -180,14 +180,33 @@ is delivered:
 - **The checksum is not verified.** The reference calls `fileChecksum` "Signature of the file returned from the file upload
   step" and names no algorithm, so the backport does not check it. The name of the cached file is the SHA-256 of the
   `fileChecksum`, and that is the only use the backport makes of it.
-- **Progress and results.** `perRecordProgressBlock` reports a fraction for a record with an asset while its asset downloads,
-  and 1.0 for every record before its `perRecordCompletionBlock`, as `CKFetchRecordsOperation.h` documents. A record whose asset
-  fails is delivered to `perRecordCompletionBlock` with the error, and it is not delivered as a success, and the operation
-  reports `CKErrorPartialFailure`. A query reports the same through `recordMatchedBlock`. `fetchRecordWithID` answers the
-  error. `CKFetchRecordChangesOperation` does not download: its `recordChangedBlock` has no error, so a failed download would
-  be silent. A changed record's asset has no `fileURL` there. This is a limit, not proved otherwise.
-- **Cancellation.** Cancelling the operation cancels the running transfer, and it answers `CKErrorOperationCancelled`, which
-  the host test and the device case each check for a large file, which must stop well before its end.
+- **Progress and results.** `perRecordProgressBlock` reports fractions below 1.0 for a record with an asset while its asset
+  downloads; the transfer never reports 1.0 itself. Each record gets exactly one 1.0, before its `perRecordCompletionBlock`,
+  as `CKFetchRecordsOperation.h` documents. A record whose asset fails is delivered to `perRecordCompletionBlock` with the
+  error and is not delivered as a success. The fetch's operation error is `CKErrorPartialFailure`, with the error under
+  `CKPartialErrorsByItemIDKey`. A query reports the same through `recordMatchedBlock`, and `fetchRecordWithID` answers the error.
+- **Application callbacks** run on a serial queue of their own operation, never inside a transfer. A transfer has a queue of
+  its own, so a slow callback holds up neither another operation's transfer nor another operation's callbacks, and an
+  application may wait in a completion for another fetch. Each transfer writes to a file named for it, so two operations that
+  fetch the same asset at once each have their own partial file; a file that is already complete at the end is kept, and the
+  other transfer's partial file is removed.
+- **Changes.** The library has two operations that return records. `CKFetchRecordChangesOperation` has a `recordChangedBlock`
+  with no error, so a record whose download fails is not delivered, and the failure is the operation's error. The newer
+  `CKFetchRecordZoneChangesOperation` has `recordWasChangedBlock(recordID, record, error)`, which reports a failed record with
+  its error, and a `recordZoneFetchCompletionBlock` per zone with an error. Its header says a token returned before an error
+  "along with the record changes that preceded it, are valid", which is why a token is not taken further than that: a zone or
+  changes answer with a failed download is given the token it was requested with, not the new one, so the next fetch brings
+  the batch again. Records already delivered come again, and a record whose download succeeded is not skipped. The headers do
+  not say what an application should do; this is the backport's choice. The operation's top-level error is
+  `CKErrorPartialFailure` for the zone operation and the download's error for the older one. Not proved against Apple.
+- **Cancellation.** Cancelling the operation cancels the running transfer. The record whose download was running, and each
+  record not yet downloaded, gets `CKErrorOperationCancelled`, and a fetch's operation error is also `CKErrorOperationCancelled`
+  rather than a partial failure. The headers do not document this, and Apple's pages for `CKErrorOperationCancelled` and
+  `CKOperation` render no text in our fetch, so the choice is the backport's and not checked against Apple. The host test and
+  the device case each check a 64 MB transfer that must stop well before its end.
+- **Plain http.** A `downloadURL` with the `http` scheme is refused unless the configured service itself is `http`. The service
+  is `https` in every build, so no download over plain http is made; the host case `cloudkit_assets` checks the refusal with a
+  record whose `downloadURL` names the loopback server over `http`.
 - **Where the files live, and who removes them.** The files are in `Library/Caches/org.revenant.cloudkit/assets`, which iOS may
   purge under storage pressure, as it does every Caches folder. The backport does not bound the folder's size and does not
   delete a finished file except to replace it with one of the same name. An application that needs a bound removes the files it
@@ -195,9 +214,18 @@ is delivered:
 - **Items of a fetched list** are downloaded like single assets, since the Asset Dictionary in the reference is the same for
   either.
 
-Proved: on the host by `cloudkit_assets` (a streamed file with its bytes, a short, refused and cancelled download that leaves
-no file, a cached file not downloaded again, a list's items downloaded, and a list refused on save), and on iOS 6.1.3 by the
-runtime case `cloudkit_assets`, with memory sampled during an 8 MB download.
+Proved on the host by `cloudkit_assets` (38 checks). Before this change, these checks failed: one progress 1.0 per record; plain
+http refused; a cancelled fetch's operation error; a second fetch awaited inside a completion; two fetches of one asset at once
+(both succeed, and each holds the whole file); a cancel at any moment ending within 3 s; 6000 records on a 512 KB thread (the
+recursion overflowed the stack); the changes download, its error and its token, for both changes operations. The other checks
+passed before and after: the streamed bytes, the short, refused and cancelled downloads leaving no file, the cached file, a
+list's items, a list refused on save, and forty assets fetched at once. The shared-set defect is not shown by a test: forty
+concurrent downloads did not fail on the old code, so it is removed by the code's structure, not by a failing check.
+
+Proved on iOS 6.1.3 by the runtime case `cloudkit_assets`, with its negative control, and memory sampled during the download
+(resident size, sampled every 5 ms): an 8 MB asset grows it by 3.3 MB and a 32 MB asset by 5.5 MB, so the file is streamed.
+The growth does not scale with the size, as a file held in memory would (a whole-file buffer would add about 24 MB for the
+32 MB file). Earlier runs measured 4.5 MB and 5.6 MB for the same sizes.
 
 Tested on the host: the upload runs against a local HTTP server, in-process, that checks the method, the `Content-Length` and
 the MD5 of the bytes it receives. A 64 MB file is uploaded, and the test fails if the peak memory grows by 32 MB or more. The
