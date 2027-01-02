@@ -50,7 +50,8 @@ REVENANT_CASE(colour_conversion)
     revenant_check(@"the ITU-R 2020 name makes a colour space", itu2020 != NULL, negative, @"NULL");
     CGColorConversionInfoRef toITU709 = CGColorConversionInfoCreate(srgb, itu709);
     revenant_check(@"sRGB to ITU-R 709 is created", toITU709 != NULL, negative, @"NULL");
-    CFRelease(toITU709);
+    if (toITU709)
+        CFRelease(toITU709);
     revenant_check(@"the sRGB name makes a colour space", srgb != NULL, negative, @"NULL");
     revenant_check(@"the Display P3 name makes a colour space", p3 != NULL, negative, @"NULL");
     revenant_check(@"the Adobe RGB name makes a colour space", adobe != NULL, negative, @"NULL");
@@ -147,7 +148,8 @@ REVENANT_CASE(colour_conversion)
     for (size_t i = 0; i < rowBytes * height; i++)
         frame[i] = (uint8_t)(i * 7 + (i >> 9));
     CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
-    BOOL frameOK = toP3 && CGColorConversionInfoConvertData(toP3, width, height, out, revenant_rgba8, frame, revenant_rgba8, NULL);
+    CGColorBufferFormat frameFormat = {0, kCGImageAlphaLast, 8, 32, (uint32_t)rowBytes};
+    BOOL frameOK = toP3 && CGColorConversionInfoConvertData(toP3, width, height, out, frameFormat, frame, frameFormat, NULL);
     NSLog(@"revenant colour: ConvertData of a 1280x720 RGBA frame took %.3f s", CFAbsoluteTimeGetCurrent() - started);
     revenant_check(@"a 1280x720 frame converts", frameOK, negative, @"refused");
     uint8_t first[4] = {0, 0, 0, 0};
