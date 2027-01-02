@@ -907,6 +907,150 @@ static void mode_disconnect(void)
     [advertiser stopAdvertisingPeer];
 }
 
+static void mode_large(void)
+{
+    MCPeerID *hostPeer = [[MCPeerID alloc] initWithDisplayName:@"large-host"];
+    MCPeerID *guestPeer = [[MCPeerID alloc] initWithDisplayName:@"large-guest"];
+    Recorder *hostRecorder = [[Recorder alloc] init];
+    Recorder *guestRecorder = [[Recorder alloc] init];
+    Acceptor *acceptor = [[Acceptor alloc] init];
+    uint16_t port = 0;
+    MCNearbyServiceAdvertiser *advertiser = advertise(hostPeer, acceptor, &port);
+    MCSession *host = plainSession(hostPeer, hostRecorder);
+    acceptor.session = host;
+    MCSession *guest = plainSession(guestPeer, guestRecorder);
+    invite(guest, guestPeer, hostPeer, port);
+    check(until(15, ^BOOL {
+        return [hostRecorder isConnectedTo:@"large-guest"] && [guestRecorder isConnectedTo:@"large-host"];
+    }), @"large: the pair connects");
+    NSMutableData *body = [NSMutableData dataWithLength:1024 * 1024 + 7];
+    arc4random_buf(body.mutableBytes, body.length);
+    NSArray *directions = @[@[guest, hostPeer, hostRecorder], @[host, guestPeer, guestRecorder]];
+    for (NSArray *direction in directions) {
+        MCSession *from = direction[0];
+        Recorder *receiver = direction[2];
+        [from sendData:body toPeers:@[direction[1]] withMode:MCSessionSendDataReliable error:NULL];
+        check(until(15, ^BOOL {
+            return [receiver messageCount] == 1;
+        }), @"large: a message of more than 1 MiB arrives");
+        @synchronized (receiver) {
+            check([receiver.messages[0] isEqual:body], @"large: the message arrives unchanged");
+        }
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+        [body writeToFile:path atomically:YES];
+        __block BOOL completed = NO;
+        __block NSError *completion = nil;
+        [from sendResourceAtURL:[NSURL fileURLWithPath:path] withName:@"large" toPeer:direction[1] withCompletionHandler:^(NSError *error) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion = error;
+                completed = YES;
+            });
+        }];
+        BOOL arrived = until(15, ^BOOL {
+            return completed;
+        });
+        [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+        check(arrived && completion == nil, @"large: a resource of more than 1 MiB is acknowledged");
+        @synchronized (receiver) {
+            NSURL *url = [receiver.resources.lastObject objectForKey:@"url"];
+            check([url isKindOfClass:[NSURL class]] && [[NSData dataWithContentsOfURL:url] isEqual:body], @"large: the resource arrives unchanged");
+            [[NSFileManager defaultManager] removeItemAtURL:[url URLByDeletingLastPathComponent] error:NULL];
+        }
+    }
+    [advertiser stopAdvertisingPeer];
+}
+
+static void mode_resource_refused(void)
+{
+    MCPeerID *hostPeer = [[MCPeerID alloc] initWithDisplayName:@"refuse-host"];
+    Recorder *recorder = [[Recorder alloc] init];
+    Acceptor *acceptor = [[Acceptor alloc] init];
+    uint16_t port = 0;
+    MCNearbyServiceAdvertiser *advertiser = advertise(hostPeer, acceptor, &port);
+    MCSession *host = plainSession(hostPeer, recorder);
+    acceptor.session = host;
+    RevenantMCConnection *raw = dial(port);
+    check(offMain(^BOOL {
+        return introduceRaw(raw, hello(@"refuser", @"refuser-id", 0), plist(@{@"context": [NSData data], @"mesh": @0}), NO);
+    }) && until(10, ^BOOL {
+        return [recorder isConnectedTo:@"refuser"];
+    }), @"resource-refused: the raw peer connects");
+    [raw setDeadline:[NSDate dateWithTimeIntervalSinceNow:10]];
+    [raw writeFrameType:RevenantMCFrameResourceBegin payload:plist(@{@"id": @9, @"name": @"short", @"size": @10})];
+    [raw writeFrameType:RevenantMCFrameResourceEnd payload:plist(@{@"id": @9})];
+    __block NSDictionary *answer = nil;
+    offMain(^BOOL {
+        uint8_t type = 0;
+        NSData *payload = nil;
+        while ([raw readFrameType:&type payload:&payload]) {
+            if (type == RevenantMCFrameResourceAck) {
+                answer = RevenantMCDecodePropertyList(payload);
+                return YES;
+            }
+        }
+        return NO;
+    });
+    check([answer[@"id"] integerValue] == 9 && [answer[@"failed"] boolValue], @"resource-refused: the sender of a resource that did not arrive whole is told");
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+    [text(@"refused") writeToFile:path atomically:YES];
+    __block BOOL completed = NO;
+    __block NSError *completion = nil;
+    [host sendResourceAtURL:[NSURL fileURLWithPath:path] withName:@"refused" toPeer:host.connectedPeers.firstObject withCompletionHandler:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion = error;
+            completed = YES;
+        });
+    }];
+    [raw setDeadline:[NSDate dateWithTimeIntervalSinceNow:10]];
+    offMain(^BOOL {
+        uint8_t type = 0;
+        NSData *payload = nil;
+        while ([raw readFrameType:&type payload:&payload]) {
+            if (type == RevenantMCFrameResourceEnd) {
+                NSNumber *identifier = [RevenantMCDecodePropertyList(payload) objectForKey:@"id"];
+                return [raw writeFrameType:RevenantMCFrameResourceAck payload:plist(@{@"id": identifier, @"failed": @YES})];
+            }
+        }
+        return NO;
+    });
+    until(10, ^BOOL {
+        return completed;
+    });
+    [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
+    check(completed && completion != nil, @"resource-refused: a transfer the receiver could not store completes with an error");
+    [raw close];
+    [advertiser stopAdvertisingPeer];
+}
+
+static void mode_vanished(void)
+{
+    MCPeerID *hostPeer = [[MCPeerID alloc] initWithDisplayName:@"van-host"];
+    MCPeerID *guestPeer = [[MCPeerID alloc] initWithDisplayName:@"van-guest"];
+    Recorder *recorder = [[Recorder alloc] init];
+    Recorder *guestRecorder = [[Recorder alloc] init];
+    Acceptor *acceptor = [[Acceptor alloc] init];
+    uint16_t port = 0;
+    MCNearbyServiceAdvertiser *advertiser = advertise(hostPeer, acceptor, &port);
+    MCSession *host = plainSession(hostPeer, recorder);
+    acceptor.session = host;
+    MCSession *guest = plainSession(guestPeer, guestRecorder);
+    invite(guest, guestPeer, hostPeer, port);
+    RevenantMCConnection *raw = dial(port);
+    check(offMain(^BOOL {
+        return introduceRaw(raw, hello(@"vanisher", @"vanisher-id", 0), plist(@{@"context": [NSData data], @"mesh": @0}), NO);
+    }) && until(10, ^BOOL {
+        return [recorder isConnectedTo:@"vanisher"] && [recorder isConnectedTo:@"van-guest"];
+    }), @"vanished: a quiet pair and a peer that goes silent connect");
+    check(until(40, ^BOOL {
+        return [recorder isDisconnectedFrom:@"vanisher"];
+    }), @"vanished: a peer that stops answering is reported as not connected");
+    spin(5);
+    check(![recorder isDisconnectedFrom:@"van-guest"] && ![guestRecorder isDisconnectedFrom:@"van-host"] && guest.connectedPeers.count == 1,
+          @"vanished: a quiet peer that is still there stays connected");
+    [raw close];
+    [advertiser stopAdvertisingPeer];
+}
+
 int main(int argc, const char **argv)
 {
     @autoreleasepool {
@@ -934,6 +1078,12 @@ int main(int argc, const char **argv)
             mode_streams();
         } else if ([mode isEqualToString:@"disconnect"]) {
             mode_disconnect();
+        } else if ([mode isEqualToString:@"large"]) {
+            mode_large();
+        } else if ([mode isEqualToString:@"resource-refused"]) {
+            mode_resource_refused();
+        } else if ([mode isEqualToString:@"vanished"]) {
+            mode_vanished();
         } else {
             fail([NSString stringWithFormat:@"unknown mode %@", mode]);
         }

@@ -93,9 +93,10 @@ close that connection and nothing else.
 - Goodbye (13).
 - Introduce (14): up to 8 members, each with an identifier, a name, a host (0 to 64 bytes, empty allowed), a mesh port and
   an introduction secret (32 to 128 bytes).
-- Resource acknowledgement (15): identifier.
+- Resource acknowledgement (15): identifier, and the flag `failed` when the receiver does not have the resource whole.
 - Stream acknowledgement (16): identifier, then a count. The count is the number of bytes the receiving app has taken from
   the stream; the value 4294967295 means the app has closed its end (see Streams).
+- Heartbeat (17): empty. It says only that the sender is still there (see Connections and lifetimes).
 
 A stream close for an unknown stream and a resource acknowledgement for an unknown transfer are ignored.
 
@@ -164,7 +165,8 @@ The limits on this path: 32 remembered introductions per session, 120 seconds ea
 chunk only when less than 1 MiB is queued for the connection. The progress's total is the file size, and its completed count
 is the bytes the socket has accepted, so it does not run ahead of the network. The completion handler runs when the receiver
 has written the whole file and acknowledged it. The name must be from 1 to 255 bytes; any other name gets
-`MCErrorInvalidParameter`.
+`MCErrorInvalidParameter`. When the receiver could not store the file, or it arrived short, the receiver says so and the
+handler gets `MCErrorUnknown`.
 
 Cancelling the progress cancels the transfer: the completion handler gets `MCErrorCancelled` (code 5), and the receiver is
 told, so it deletes what it has. If the peer leaves before the acknowledgement, the handler gets `MCErrorNotConnected`. If
@@ -209,6 +211,9 @@ bound. The unchanged code closed at once and lost most of 200 such messages.
   reused while a user still holds the connection.
 - Deadlines are enforced with `poll`, not with `SO_RCVTIMEO`. A write that makes no progress for 30 seconds fails its
   connection, so a stalled peer cannot block a writer or a resource sender forever.
+- A connected side with nothing to send sends a heartbeat every 5 seconds. A side that receives nothing for 20 seconds closes
+  the connection and reports the peer as not connected. Without it a phone that leaves the network without closing its
+  connections would stay connected for as long as nothing is sent to it. The time Apple's framework takes is not measured.
 - A session that is released closes its links and its mesh listener. An advertiser that is stopped or released closes its
   listener; the listener's accept loop checks for a stop every 200 ms and closes its descriptor when it returns.
 - Frames are handed to the session queue one at a time, with the reader waiting for each to be handled. A peer cannot
@@ -301,12 +306,15 @@ then the invitation waits.
     and cancelling the progress gives `MCErrorCancelled`.
   - `streams`: a message is delivered while a stream the app does not read is full; the app then reads all 2 MiB; a
     sender that ignores the window is disconnected.
+  - `large`: a message and a resource of more than 1 MiB arrive unchanged, in both directions.
+  - `resource-refused`: the sender of a resource that did not arrive whole is told, and its completion handler gets an error.
+  - `vanished`: a peer that goes silent is reported as not connected, and a quiet peer that is still there stays connected.
 
 ## Verified, and where
 
 - Host, macOS: the API oracle against Apple's framework (45 lines), the `MCPeerID` oracle (45 lines), the session suite
   (plain, default encrypted with the wire check, identities on both sides, rejected, refused, IPv6, a peer that leaves with
-  a resource pending, the connect deadline, and the three-process mesh), and the protocol suite (the eleven modes above) on
+  a resource pending, the connect deadline, and the three-process mesh), and the protocol suite (the modes above) on
   the test host.
 - Sanitizers on the host: the lifetime mode under AddressSanitizer reports the crash that the unchanged code had, a read at
   address 0x20 in the reader's block in `finishLink` (a nil session), and the changed code runs it without a report. The

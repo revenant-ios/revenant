@@ -77,10 +77,23 @@
 
 - (void)stopBrowsingForPeers
 {
+    _browser.delegate = nil;
     [_browser stop];
     _browser = nil;
+    for (NSNetService *service in _resolving) {
+        service.delegate = nil;
+        [service stop];
+    }
+    for (RevenantMCFoundPeer *found in _found.allValues) {
+        found.service.delegate = nil;
+    }
     [_resolving removeAllObjects];
     [_found removeAllObjects];
+}
+
+- (void)dealloc
+{
+    [self stopBrowsingForPeers];
 }
 
 - (void)netServiceBrowser:(NSNetServiceBrowser *)browser didFindService:(NSNetService *)service moreComing:(BOOL)moreComing

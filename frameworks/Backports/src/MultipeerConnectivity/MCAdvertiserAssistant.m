@@ -27,6 +27,15 @@
     return self;
 }
 
+- (void)dealloc
+{
+    _alert.delegate = nil;
+    [_alert dismissWithClickedButtonIndex:_alert.cancelButtonIndex animated:NO];
+    if (_answer) {
+        _answer(NO, nil);
+    }
+}
+
 - (MCSession *)session
 {
     return _session;

@@ -43,6 +43,8 @@ static const NSTimeInterval kRevenantBrowserInvitationTimeout = 30;
 - (void)dealloc
 {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _table.delegate = nil;
+    _table.dataSource = nil;
 }
 
 - (MCNearbyServiceBrowser *)browser

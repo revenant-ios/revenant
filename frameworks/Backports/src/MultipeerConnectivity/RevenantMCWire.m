@@ -205,16 +205,6 @@ NSDictionary *RevenantMCParseResourceEnd(NSData *payload)
     return @{@"id": @(identifier), @"cancelled": @(cancelled), @"failed": @(failed)};
 }
 
-NSDictionary *RevenantMCParseIdentifier(NSData *payload)
-{
-    NSDictionary *fields = revenant_dictionary(payload);
-    long long identifier = 0;
-    if (fields == nil || !revenant_integer(fields, @"id", 0, UINT32_MAX, YES, &identifier)) {
-        return nil;
-    }
-    return @{@"id": @(identifier)};
-}
-
 NSArray *RevenantMCParseIntroduction(NSData *payload)
 {
     NSDictionary *fields = revenant_dictionary(payload);

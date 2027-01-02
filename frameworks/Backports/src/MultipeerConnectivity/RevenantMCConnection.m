@@ -108,9 +108,12 @@ NSString *RevenantMCRemoteHost(int descriptor)
     BOOL _paused;
     BOOL _closed;
     NSUInteger _queued;
+    NSUInteger _frameCount;
     RevenantMCFrameHandler _frames;
     RevenantMCCloseHandler _closedHandler;
     NSUInteger _payloadLimit;
+    NSTimeInterval _silence;
+    dispatch_source_t _heartbeat;
 }
 
 - (instancetype)initWithSocket:(int)descriptor
@@ -159,8 +162,10 @@ NSString *RevenantMCRemoteHost(int descriptor)
 - (BOOL)waitFor:(short)events stall:(BOOL)stall
 {
     NSDate *deadline;
+    NSTimeInterval patience;
     @synchronized (self) {
         deadline = _deadline;
+        patience = stall ? kRevenantWriteStall : _silence;
     }
     while (YES) {
         int milliseconds = -1;
@@ -170,8 +175,8 @@ NSString *RevenantMCRemoteHost(int descriptor)
                 return NO;
             }
             milliseconds = (int)(remaining * 1000) + 1;
-        } else if (stall) {
-            milliseconds = (int)(kRevenantWriteStall * 1000);
+        } else if (patience > 0) {
+            milliseconds = (int)(patience * 1000);
         }
         struct pollfd entry = {.fd = _descriptor, .events = events, .revents = 0};
         int ready = poll(&entry, 1, milliseconds);
@@ -298,12 +303,14 @@ NSString *RevenantMCRemoteHost(int descriptor)
 {
     [_state lock];
     _queued += payload.length;
+    _frameCount++;
     [_state unlock];
     NSUInteger size = payload.length;
     dispatch_async(_writes, ^{
         BOOL sent = [self writeFrameType:type payload:payload];
         [_state lock];
         _queued -= size;
+        _frameCount--;
         [_state broadcast];
         [_state unlock];
         if (sent) {
@@ -439,8 +446,44 @@ NSString *RevenantMCRemoteHost(int descriptor)
     _frames = [frames copy];
     _closedHandler = [closed copy];
     [_state unlock];
+    @synchronized (self) {
+        _silence = REVENANT_MC_SILENCE_SECONDS;
+    }
+    [self startHeartbeat];
     NSThread *reader = [[NSThread alloc] initWithTarget:self selector:@selector(readLoop) object:nil];
     [reader start];
+}
+
+- (void)startHeartbeat
+{
+    dispatch_source_t heartbeat = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0));
+    uint64_t interval = REVENANT_MC_HEARTBEAT_SECONDS * NSEC_PER_SEC;
+    dispatch_source_set_timer(heartbeat, dispatch_time(DISPATCH_TIME_NOW, (int64_t)interval), interval, NSEC_PER_SEC);
+    __weak RevenantMCConnection *weakSelf = self;
+    dispatch_source_set_event_handler(heartbeat, ^{
+        RevenantMCConnection *connection = weakSelf;
+        if ([connection isIdle]) {
+            [connection queueFrameType:RevenantMCFrameHeartbeat payload:[NSData data]];
+        }
+    });
+    [_state lock];
+    BOOL open = !_closed;
+    if (open) {
+        _heartbeat = heartbeat;
+    }
+    [_state unlock];
+    dispatch_resume(heartbeat);
+    if (!open) {
+        dispatch_source_cancel(heartbeat);
+    }
+}
+
+- (BOOL)isIdle
+{
+    [_state lock];
+    BOOL idle = _frameCount == 0 && !_closed;
+    [_state unlock];
+    return idle;
 }
 
 - (void)readLoop
@@ -470,8 +513,13 @@ NSString *RevenantMCRemoteHost(int descriptor)
     RevenantMCCloseHandler closedHandler = _closedHandler;
     _closedHandler = nil;
     _frames = nil;
+    dispatch_source_t heartbeat = _heartbeat;
+    _heartbeat = nil;
     [_state broadcast];
     [_state unlock];
+    if (heartbeat) {
+        dispatch_source_cancel(heartbeat);
+    }
     if (!first) {
         return;
     }

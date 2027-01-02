@@ -816,6 +816,7 @@ static NSData *revenant_stream_ack(uint32_t identifier, uint32_t count)
         return;
     }
     [link.connection clearDeadline];
+    [link.connection setPayloadLimit:REVENANT_MC_MAX_FRAME_PAYLOAD];
     __weak MCSession *weakSelf = self;
     dispatch_queue_t queue = _queue;
     [link.connection startReadingWithFrames:^(uint8_t type, NSData *payload) {
@@ -1022,7 +1023,7 @@ static NSData *revenant_stream_ack(uint32_t identifier, uint32_t count)
             valid = fields != nil;
             break;
         case RevenantMCFrameResourceAck:
-            fields = RevenantMCParseIdentifier(payload);
+            fields = RevenantMCParseResourceEnd(payload);
             valid = fields != nil;
             break;
         case RevenantMCFrameIntroduce: {
@@ -1036,6 +1037,8 @@ static NSData *revenant_stream_ack(uint32_t identifier, uint32_t count)
         }
         case RevenantMCFrameGoodbye:
             [link.connection close];
+            return;
+        case RevenantMCFrameHeartbeat:
             return;
         case RevenantMCFrameStreamAck: {
             NSData *rest = nil;
@@ -1347,7 +1350,8 @@ static NSData *revenant_stream_ack(uint32_t identifier, uint32_t count)
     RevenantMCOutboundResource *outbound = [self takeOutboundResource:fields[@"id"] onLink:link];
     if (outbound) {
         [outbound closeWith:nil];
-        outbound.completion(nil);
+        BOOL refused = [fields[@"failed"] integerValue] != 0;
+        outbound.completion(refused ? revenant_error(MCErrorUnknown, @"The peer did not receive the resource whole.") : nil);
     }
 }
 
@@ -1434,6 +1438,7 @@ static NSData *revenant_stream_ack(uint32_t identifier, uint32_t count)
         return;
     }
     [self abandonInboundResource:resource];
+    [link.connection queueFrameType:RevenantMCFrameResourceAck payload:RevenantMCEncodePropertyList(@{@"id": fields[@"id"], @"failed": @YES})];
     NSError *error = cancelled ? revenant_error(MCErrorCancelled, @"The transfer was cancelled.") : revenant_error(MCErrorUnknown, @"The resource did not arrive whole.");
     [self.delegate session:self didFinishReceivingResourceWithName:resource.name fromPeer:link.peer atURL:nil withError:error];
 }

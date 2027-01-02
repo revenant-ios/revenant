@@ -242,6 +242,7 @@
 
 - (void)stopAdvertisingPeer
 {
+    _service.delegate = nil;
     [_service stop];
     _service = nil;
     [_listener stop];

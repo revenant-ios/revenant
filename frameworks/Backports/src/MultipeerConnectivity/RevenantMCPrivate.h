@@ -36,6 +36,8 @@
 #define REVENANT_MC_INTRODUCTION_SECONDS 120
 #define REVENANT_MC_INTRODUCTION_LIMIT 32
 #define REVENANT_MC_CERTIFICATION_SECONDS 60
+#define REVENANT_MC_HEARTBEAT_SECONDS 5
+#define REVENANT_MC_SILENCE_SECONDS 20
 #define REVENANT_MC_TXT_KEY_DISPLAY_NAME @"_d"
 #define REVENANT_MC_TXT_KEY_IDENTIFIER @"_rvid"
 #define REVENANT_MC_TXT_KEY_VERSION @"_rvv"
@@ -57,6 +59,7 @@ typedef NS_ENUM(uint8_t, RevenantMCFrameType) {
     RevenantMCFrameIntroduce = 14,
     RevenantMCFrameResourceAck = 15,
     RevenantMCFrameStreamAck = 16,
+    RevenantMCFrameHeartbeat = 17,
 };
 
 typedef NS_ENUM(NSInteger, RevenantMCSecurity) {
@@ -77,7 +80,6 @@ NSDictionary *RevenantMCParseAccept(NSData *payload);
 NSDictionary *RevenantMCParseStreamOpen(NSData *payload);
 NSDictionary *RevenantMCParseResourceBegin(NSData *payload);
 NSDictionary *RevenantMCParseResourceEnd(NSData *payload);
-NSDictionary *RevenantMCParseIdentifier(NSData *payload);
 NSArray *RevenantMCParseIntroduction(NSData *payload);
 BOOL RevenantMCSplitIdentified(NSData *payload, uint32_t *identifier, NSData **body);
 NSString *RevenantMCRandomInstanceName(void);
