@@ -477,6 +477,8 @@ else
         coretelephony = "coretelephony_test.lua",
         cloudkit_record = "cloudkit_record_oracle_test.lua",
         cloudkit_request_bodies = "cloudkit_request_bodies_test.lua",
+        cloudkit_credentials = "cloudkit_credentials_test.lua",
+        cloudkit_transport = "cloudkit_transport_test.lua",
         cryptotokenkit_tlv_atr = "cryptotokenkit_tlv_atr_test.lua",
         data_classes = "data_classes_test.lua",
         facts_folder = "facts_folder_test.lua",
@@ -772,6 +774,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("cloudkit_record")
         add_tests("cloudkit_no_account")
         add_tests("cloudkit_token_archive")
+        add_tests("cloudkit_operations")
         add_tests("secure_collections")
         add_tests("coredata_model_cache")
         add_tests("contacts_ui")
