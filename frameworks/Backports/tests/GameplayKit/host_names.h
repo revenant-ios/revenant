@@ -1,0 +1,63 @@
+#ifndef REVENANT_GAMEPLAYKIT_HOST_NAMES_H
+#define REVENANT_GAMEPLAYKIT_HOST_NAMES_H
+
+#define GKARC4RandomSource RevenantGKARC4RandomSource
+#define GKAgent RevenantGKAgent
+#define GKAgent2D RevenantGKAgent2D
+#define GKAgent3D RevenantGKAgent3D
+#define GKBehavior RevenantGKBehavior
+#define GKBillowNoiseSource RevenantGKBillowNoiseSource
+#define GKCheckerboardNoiseSource RevenantGKCheckerboardNoiseSource
+#define GKCircleObstacle RevenantGKCircleObstacle
+#define GKCoherentNoiseSource RevenantGKCoherentNoiseSource
+#define GKComponent RevenantGKComponent
+#define GKComponentSystem RevenantGKComponentSystem
+#define GKCompositeBehavior RevenantGKCompositeBehavior
+#define GKConstantNoiseSource RevenantGKConstantNoiseSource
+#define GKCylindersNoiseSource RevenantGKCylindersNoiseSource
+#define GKDecisionNode RevenantGKDecisionNode
+#define GKDecisionTree RevenantGKDecisionTree
+#define GKEntity RevenantGKEntity
+#define GKGaussianDistribution RevenantGKGaussianDistribution
+#define GKGoal RevenantGKGoal
+#define GKGraph RevenantGKGraph
+#define GKGraphNode RevenantGKGraphNode
+#define GKGraphNode2D RevenantGKGraphNode2D
+#define GKGraphNode3D RevenantGKGraphNode3D
+#define GKGridGraph RevenantGKGridGraph
+#define GKGridGraphNode RevenantGKGridGraphNode
+#define GKLinearCongruentialRandomSource RevenantGKLinearCongruentialRandomSource
+#define GKMersenneTwisterRandomSource RevenantGKMersenneTwisterRandomSource
+#define GKMeshGraph RevenantGKMeshGraph
+#define GKMinmaxStrategist RevenantGKMinmaxStrategist
+#define GKMonteCarloStrategist RevenantGKMonteCarloStrategist
+#define GKNSPredicateRule RevenantGKNSPredicateRule
+#define GKNoise RevenantGKNoise
+#define GKNoiseMap RevenantGKNoiseMap
+#define GKNoiseSource RevenantGKNoiseSource
+#define GKObstacle RevenantGKObstacle
+#define GKObstacleGraph RevenantGKObstacleGraph
+#define GKOctree RevenantGKOctree
+#define GKOctreeNode RevenantGKOctreeNode
+#define GKPath RevenantGKPath
+#define GKPerlinNoiseSource RevenantGKPerlinNoiseSource
+#define GKPolygonObstacle RevenantGKPolygonObstacle
+#define GKQuadtree RevenantGKQuadtree
+#define GKQuadtreeNode RevenantGKQuadtreeNode
+#define GKRTree RevenantGKRTree
+#define GKRandomDistribution RevenantGKRandomDistribution
+#define GKRandomSource RevenantGKRandomSource
+#define GKRidgedNoiseSource RevenantGKRidgedNoiseSource
+#define GKRule RevenantGKRule
+#define GKRuleSystem RevenantGKRuleSystem
+#define GKSCNNodeComponent RevenantGKSCNNodeComponent
+#define GKSKNodeComponent RevenantGKSKNodeComponent
+#define GKScene RevenantGKScene
+#define GKShuffledDistribution RevenantGKShuffledDistribution
+#define GKSphereObstacle RevenantGKSphereObstacle
+#define GKSpheresNoiseSource RevenantGKSpheresNoiseSource
+#define GKState RevenantGKState
+#define GKStateMachine RevenantGKStateMachine
+#define GKVoronoiNoiseSource RevenantGKVoronoiNoiseSource
+
+#endif
