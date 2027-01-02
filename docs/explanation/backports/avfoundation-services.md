@@ -195,8 +195,8 @@ not show the picture unprocessed; the layers' `hidden` values are left to the ap
 
 Cost, measured on the iPhone 4S with the lock, for a 30 fps clip: the compositor path holds 29.5 to 30.0 frames a second at 640x360
 and at 1280x720 for a copy, for a 4:2:0 copy and for a 4:2:0 per-pixel inversion. CPU rises from 11 % (no compositor) to 24 to 28 % at
-640x360 and to 34 to 57 % at 1280x720. The 32BGRA per-pixel inversion at 1280x720 does not hold the rate: 7.8 frames a second at 105 %
-CPU, where the synchronous version held 29.6 at 57 %. Its cause is not isolated; the figures and the probe are in the reference page.
+640x360 and to 34 to 57 % at 1280x720. The 32BGRA per-pixel inversion at 1280x720 holds about 28 frames a second at 91 % CPU, where the synchronous
+version held 29.5 at 84 %; the rest of the table holds the rate. The figures, the stage times and the probe are in the reference page.
 
 Not done: a compositor on a player item that a composition of two sources needs, and the emulator's video playback, which the emulator
 cannot decode.
