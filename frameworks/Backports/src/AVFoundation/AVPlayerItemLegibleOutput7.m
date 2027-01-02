@@ -5,13 +5,8 @@
 
 static const NSTimeInterval RevenantLegiblePausedCheck = 0.5;
 static const NSTimeInterval RevenantLegibleSelectionCheck = 2.0;
-static const NSTimeInterval RevenantLegibleReadRetry = 0.5;
-static RevenantLegibleReadFunction RevenantReadFunction = RevenantReadLegibleCues;
-
-void RevenantSetLegibleReadFunction(RevenantLegibleReadFunction function)
-{
-    RevenantReadFunction = function ?: RevenantReadLegibleCues;
-}
+static const NSTimeInterval RevenantLegibleFirstRetry = 0.5;
+static const NSTimeInterval RevenantLegibleLongestRetry = 32.0;
 
 @implementation RevenantLegibleCue
 
@@ -51,6 +46,7 @@ void RevenantSetLegibleReadFunction(RevenantLegibleReadFunction function)
     BOOL _justLoaded;
     BOOL _reading;
     NSUInteger _generation;
+    NSTimeInterval _retryDelay;
     NSUInteger _next;
     dispatch_source_t _timer;
     CMTime _lastTime;
@@ -122,11 +118,7 @@ void RevenantSetLegibleReadFunction(RevenantLegibleReadFunction function)
         self->_attached = YES;
         self->_lastTime = kCMTimeInvalid;
         self->_cueTrack = kCMPersistentTrackID_Invalid;
-        self->_cues = nil;
-        self->_cuesLoaded = NO;
-        self->_justLoaded = NO;
-        self->_reading = NO;
-        self->_generation++;
+        [self revenant_forgetCues];
         dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, self->_queue);
         __weak AVPlayerItemLegibleOutput *weakSelf = self;
         dispatch_source_set_event_handler(timer, ^{
@@ -152,7 +144,7 @@ void RevenantSetLegibleReadFunction(RevenantLegibleReadFunction function)
             self->_timer = NULL;
         }
         self->_item = nil;
-        self->_cues = nil;
+        [self revenant_forgetCues];
     });
 }
 
@@ -199,32 +191,43 @@ void RevenantSetLegibleReadFunction(RevenantLegibleReadFunction function)
         });
 }
 
+- (void)revenant_forgetCues
+{
+    _cues = nil;
+    _cuesLoaded = NO;
+    _justLoaded = NO;
+    _reading = NO;
+    _generation++;
+    _next = 0;
+    _retryDelay = RevenantLegibleFirstRetry;
+}
+
 - (void)revenant_startReadForTrack:(CMPersistentTrackID)track asset:(AVAsset *)asset
 {
     if (_reading)
         return;
     _reading = YES;
     NSUInteger generation = _generation;
-    RevenantLegibleReadFunction read = RevenantReadFunction;
     __weak AVPlayerItemLegibleOutput *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSArray *cues = read(asset, track);
+        NSArray *cues = RevenantReadLegibleCues(asset, track);
         AVPlayerItemLegibleOutput *output = weakSelf;
         if (!output)
             return;
         dispatch_async(output->_queue, ^{
-            [output revenant_readFinished:cues track:track generation:generation];
+            [output revenant_readFinished:cues generation:generation];
         });
     });
 }
 
-- (void)revenant_readFinished:(NSArray *)cues track:(CMPersistentTrackID)track generation:(NSUInteger)generation
+- (void)revenant_readFinished:(NSArray *)cues generation:(NSUInteger)generation
 {
-    _reading = NO;
-    if (generation != _generation || track != _cueTrack)
+    if (generation != _generation)
         return;
+    _reading = NO;
     if (!cues) {
-        [self revenant_arm:RevenantLegibleReadRetry];
+        [self revenant_arm:_retryDelay];
+        _retryDelay = MIN(_retryDelay * 2, RevenantLegibleLongestRetry);
         return;
     }
     _cues = cues;
@@ -242,12 +245,8 @@ void RevenantSetLegibleReadFunction(RevenantLegibleReadFunction function)
     CMPersistentTrackID track = [self revenant_selectedTrackID:item];
     if (track != _cueTrack) {
         _cueTrack = track;
-        _generation++;
-        _cuesLoaded = NO;
-        _justLoaded = NO;
-        _next = 0;
         _lastTime = kCMTimeInvalid;
-        _cues = nil;
+        [self revenant_forgetCues];
     }
     if (!_cuesLoaded) {
         if (track == kCMPersistentTrackID_Invalid) {

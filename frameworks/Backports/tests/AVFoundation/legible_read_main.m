@@ -127,17 +127,21 @@ static void pump(NSTimeInterval seconds)
 }
 
 static NSMutableArray *deliveries;
-static int RevenantFailuresLeft;
-static dispatch_semaphore_t RevenantGate;
 
 #ifdef REVENANT_BACKPORT
-static NSArray *RevenantTestRead(AVAsset *asset, CMPersistentTrackID trackID)
+static int RevenantFailuresLeft;
+static dispatch_semaphore_t RevenantGate;
+static int RevenantHeldReads;
+static int RevenantReadsStarted;
+
+NSArray *RevenantTestReadLegibleCues(AVAsset *asset, CMPersistentTrackID trackID)
 {
+    RevenantReadsStarted++;
     if (RevenantFailuresLeft > 0) {
         RevenantFailuresLeft--;
         return nil;
     }
-    if (RevenantGate)
+    if (RevenantHeldReads > 0 && RevenantHeldReads--)
         dispatch_semaphore_wait(RevenantGate, DISPATCH_TIME_FOREVER);
     return RevenantReadLegibleCues(asset, trackID);
 }
@@ -190,9 +194,6 @@ int main(int argc, char **argv)
 {
     setlinebuf(stdout);
     deliveries = [NSMutableArray array];
-#ifdef REVENANT_BACKPORT
-    RevenantSetLegibleReadFunction(RevenantTestRead);
-#endif
     NSString *directory = [NSString stringWithUTF8String:argv[1]];
     const Sample one[] = {{"", 500}, {"Cue", 1000}, {"", 2500}};
     NSURL *url = writeMovie(directory, @"read.mov", one, 3);
@@ -207,7 +208,9 @@ int main(int argc, char **argv)
     AVMediaSelectionGroup *group = [asset mediaSelectionGroupForMediaCharacteristic:AVMediaCharacteristicLegible];
     AVMediaSelectionOption *option = group.options.firstObject;
 
+#ifdef REVENANT_BACKPORT
     RevenantFailuresLeft = 1;
+#endif
     [item selectMediaOption:option inMediaSelectionGroup:group];
     [player play];
     pump(3.5);
@@ -222,16 +225,42 @@ int main(int argc, char **argv)
         pump(0.01);
     output = attach(item);
     pump(0.5);
-    RevenantFailuresLeft = 0;
+#ifdef REVENANT_BACKPORT
     RevenantGate = dispatch_semaphore_create(0);
+    RevenantHeldReads = 1;
+#endif
     seekAndWait(player, 0.8);
     [item selectMediaOption:option inMediaSelectionGroup:group];
     pump(1.5);
+#ifdef REVENANT_BACKPORT
     dispatch_semaphore_signal(RevenantGate);
+#endif
     pump(1.5);
-    RevenantGate = NULL;
     [player pause];
     finish("late_read_select_inside_cue");
+#ifdef REVENANT_BACKPORT
+    [item selectMediaOption:nil inMediaSelectionGroup:group];
+    pump(0.5);
+    [deliveries removeAllObjects];
+    RevenantHeldReads = 1;
+    [item selectMediaOption:option inMediaSelectionGroup:group];
+    pump(0.5);
+    [item selectMediaOption:nil inMediaSelectionGroup:group];
+    pump(0.5);
+    [item selectMediaOption:option inMediaSelectionGroup:group];
+    pump(1.0);
+    printf("SWITCH before the held read ends %lu\n", (unsigned long)deliveries.count);
+    dispatch_semaphore_signal(RevenantGate);
+    pump(1.0);
+    printf("SWITCH after the held read ends %lu\n", (unsigned long)deliveries.count);
+    [item selectMediaOption:nil inMediaSelectionGroup:group];
+    pump(0.5);
+    RevenantFailuresLeft = 1000;
+    RevenantReadsStarted = 0;
+    [item selectMediaOption:option inMediaSelectionGroup:group];
+    pump(5.0);
+    printf("UNREADABLE reads in five seconds %d\n", RevenantReadsStarted);
+#endif
     [item removeOutput:output];
     return 0;
 }

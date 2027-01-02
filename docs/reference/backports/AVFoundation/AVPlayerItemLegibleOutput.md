@@ -35,8 +35,9 @@ delivers the text of its own track.
 - A backward jump of the item's time (a seek) moves the next cue to the first one that starts after the new time.
 
 - The cues of the selected track are read on a background queue, never in the tick that delivers them. A read that fails (the
-  reader cannot be created or started, or ends with an error) is not taken for a track without cues: the output retries it every
-  0.5 s. A track without cues delivers nothing.
+  reader cannot be created or started, or ends with an error) is not taken for a track without cues: the output retries it after
+  0.5 s, then after twice the last delay, up to 32 s, so a movie the reader can never open (a remote one) costs little. A track
+  without cues delivers nothing. A track selected while an older read still runs is read at once, and the older read is dropped.
 - When the cues arrive after the item has passed some of them, the output delivers the cue active at the moment the cues arrive,
   once, as it does for a selection made at that time. The cues that already ended are not delivered. Measured on macOS: a selection at
   0.8 s inside a cue that starts at 0.5 s delivers that cue at 0.500; the backport does the same when the read is delayed.
@@ -65,8 +66,8 @@ selection is checked on the device (see the explanation page).
 ## Host suite
 
 `frameworks/Backports/tests/avfoundation_legible_read_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_read_main.m`
-natively on macOS and with the backport, where a test hook makes the first read fail and holds a later read until the test releases
-it. The deliveries of the two runs must be identical: a failed read is retried, and a late read delivers the cue active at its selection.
+natively on macOS and with the backport, whose read is replaced at compile time by one that fails the first time and holds a later read until the test
+releases it. The deliveries of the two runs must be identical: a failed read is retried, and a late read delivers the cue active at its selection.
 
 `frameworks/Backports/tests/avfoundation_legible_tracks_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_tracks_main.m`
 with three subtitle tracks (`deu`, `eng`, `fra`), each with a normal and a forced option, and checks the option-to-track mapping.
