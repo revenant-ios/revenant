@@ -1,34 +1,29 @@
 #import "RevenantCloudKit.h"
 #import "RevenantCKConstants.h"
 
-extern int RevenantCKSignES256(const unsigned char *privateKey, const unsigned char *message,
-                           size_t messageLength, unsigned char *der, size_t derLength);
-
-#import <CommonCrypto/CommonDigest.h>
 #import <CoreFoundation/CoreFoundation.h>
 
 NSString *const RevenantCKHost = @"https://api.apple-cloudkit.com";
 NSString *const RevenantCKDevelopmentEnvironment = @"development";
 NSString *const RevenantCKProductionEnvironment = @"production";
-
-static NSString *const RevenantCKTokenKey = @"RevenantCKToken";
-static NSString *const RevenantCKTokenExpiryKey = @"RevenantCKTokenExpiry";
-static NSString *const RevenantCKUserRecordIDKey = @"RevenantCKUserRecordID";
+NSString *const RevenantCKRedirectURLKey = @"redirectURL";
 
 static CKErrorCode RevenantCKCodeForServerError(NSString *server)
 {
     static NSDictionary *codes;
     if (!codes) {
         codes = @{@"ACCESS_DENIED": @(CKErrorPermissionFailure),
+                  @"ATOMIC_ERROR": @(CKErrorBatchRequestFailed),
+                  @"AUTHENTICATION_FAILED": @(CKErrorNotAuthenticated),
                   @"AUTHENTICATION_REQUIRED": @(CKErrorNotAuthenticated),
                   @"BAD_REQUEST": @(CKErrorInvalidArguments),
                   @"CONFLICT": @(CKErrorServerRecordChanged),
                   @"INTERNAL_ERROR": @(CKErrorInternalError),
                   @"NOT_FOUND": @(CKErrorUnknownItem),
-                  @"NOT_IMPLEMENTED": @(CKErrorInternalError),
                   @"QUOTA_EXCEEDED": @(CKErrorQuotaExceeded),
-                  @"RATE_LIMIT": @(CKErrorRequestRateLimited),
-                  @"SERVICE_UNAVAILABLE": @(CKErrorServiceUnavailable),
+                  @"THROTTLED": @(CKErrorRequestRateLimited),
+                  @"TRY_AGAIN_LATER": @(CKErrorServiceUnavailable),
+                  @"VALIDATING_REFERENCE_ERROR": @(CKErrorInvalidArguments),
                   @"ZONE_NOT_FOUND": @(CKErrorZoneNotFound)};
     }
     NSNumber *found = codes[server.uppercaseString];
@@ -91,6 +86,9 @@ NSError *RevenantCKErrorFromPayload(NSDictionary *payload, NSDictionary *extra)
     if ([reset isKindOfClass:[NSString class]]) {
         merged[CKErrorUserDidResetEncryptedDataKey] = @([(NSString *)reset boolValue]);
     }
+    if ([payload[RevenantCKRedirectURLKey] isKindOfClass:[NSString class]]) {
+        merged[RevenantCKRedirectURLKey] = payload[RevenantCKRedirectURLKey];
+    }
     return RevenantCKError(code, message, merged);
 }
 
@@ -122,207 +120,3 @@ NSError *RevenantCKTransportError(NSError *underlying)
                            userInfo:info];
 }
 
-@implementation RevenantCKCredentials
-
-+ (instancetype)shared
-{
-    static RevenantCKCredentials *shared;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        shared = [[self alloc] init];
-    });
-    return shared;
-}
-
-- (NSMutableDictionary *)keysForContainer:(NSString *)containerIdentifier
-{
-    NSMutableDictionary *keys = [[NSUserDefaults standardUserDefaults] objectForKey:RevenantCKTokenKey];
-    if (!keys) {
-        keys = [NSMutableDictionary dictionary];
-    }
-    (void)containerIdentifier;
-    return keys;
-}
-
-- (void)setDeveloperToken:(NSString *)token
-{
-    if (!token) {
-        [[NSUserDefaults standardUserDefaults] removeObjectForKey:RevenantCKTokenKey];
-        return;
-    }
-    NSMutableDictionary *keys = [self keysForContainer:nil];
-    keys[@"developer"] = [NSDictionary dictionaryWithObjectsAndKeys:token, RevenantCKTokenKey,
-                                                 [NSDate distantFuture], RevenantCKTokenExpiryKey, nil];
-    [[NSUserDefaults standardUserDefaults] setObject:keys forKey:RevenantCKTokenKey];
-}
-
-- (NSString *)signingKeyForContainer:(NSString *)containerIdentifier
-{
-    NSString *container = [containerIdentifier hasPrefix:@"iCloud.com.apple.developer."]
-        ? [containerIdentifier substringFromIndex:@"iCloud.com.apple.developer.".length] : containerIdentifier;
-    return [self provisionedKeyForContainer:container];
-}
-
-- (void)setSigningKey:(NSString *)pem forContainer:(NSString *)containerIdentifier
-{
-    NSMutableDictionary *keys = [self keysForContainer:containerIdentifier];
-    if (!pem) {
-        [keys removeObjectForKey:containerIdentifier];
-    } else {
-        keys[containerIdentifier] = pem;
-    }
-    [[NSUserDefaults standardUserDefaults] setObject:keys forKey:RevenantCKTokenKey];
-}
-
-- (NSString *)provisionedKeyForContainer:(NSString *)containerIdentifier
-{
-    NSMutableDictionary *keys = [self keysForContainer:containerIdentifier];
-    NSString *given = keys[containerIdentifier];
-    if ([given isKindOfClass:[NSString class]] && given.length) {
-        return given;
-    }
-    NSBundle *bundle = [NSBundle mainBundle];
-    NSString *name = [bundle objectForInfoDictionaryKey:@"CKWebServicesKeyFileName"];
-    if (![name isKindOfClass:[NSString class]] || !name.length) {
-        name = [NSString stringWithFormat:@"%@.p8", containerIdentifier];
-    }
-    NSString *path = [bundle pathForResource:[name stringByDeletingPathExtension] ofType:@"p8"];
-    if (!path) {
-        return nil;
-    }
-    NSString *pem = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:NULL];
-    keys[containerIdentifier] = pem;
-    [[NSUserDefaults standardUserDefaults] setObject:keys forKey:RevenantCKTokenKey];
-    return pem;
-}
-
-- (NSString *)tokenForContainer:(NSString *)containerIdentifier error:(NSError **)error
-{
-    if (!containerIdentifier.length) {
-        if (error) {
-            *error = RevenantCKBadContainer(nil);
-        }
-        return nil;
-    }
-    NSMutableDictionary *keys = [self keysForContainer:containerIdentifier];
-    NSDictionary *developer = [keys[@"developer"] isKindOfClass:[NSDictionary class]] ? keys[@"developer"] : nil;
-    if (developer) {
-        NSString *token = developer[RevenantCKTokenKey];
-        NSDate *expiry = developer[RevenantCKTokenExpiryKey];
-        if ([token isKindOfClass:[NSString class]] && token.length && [expiry timeIntervalSinceNow] > 60) {
-            return token;
-        }
-    }
-    NSString *pem = [self provisionedKeyForContainer:containerIdentifier];
-    if (!pem.length) {
-        if (error) {
-            *error = RevenantCKNotAuthenticated();
-        }
-        return nil;
-    }
-    NSString *keyID = [NSString stringWithFormat:@"iCloud.com.apple.developer.%@", containerIdentifier];
-    NSString *team = [[[NSBundle mainBundle] objectForInfoDictionaryKey:@"CKWebServicesTeamIdentifier"] copy];
-    if (![team isKindOfClass:[NSString class]] || !team.length) {
-        team = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"TeamIdentifier"];
-    }
-    if (![team isKindOfClass:[NSString class]] || !team.length) {
-        if (error) {
-            *error = RevenantCKBadContainer(containerIdentifier);
-        }
-        return nil;
-    }
-    NSString *token = RevenantCKWebAuthToken(keyID, team, [NSDate date]);
-    if (!token) {
-        if (error) {
-            *error = RevenantCKNotAuthenticated();
-        }
-        return nil;
-    }
-    keys[@"developer"] = [NSDictionary dictionaryWithObjectsAndKeys:token, RevenantCKTokenKey,
-                                                [NSDate dateWithTimeIntervalSinceNow:55 * 60], RevenantCKTokenExpiryKey, nil];
-    [[NSUserDefaults standardUserDefaults] setObject:keys forKey:RevenantCKTokenKey];
-    return token;
-}
-
-- (NSString *)userRecordIDForContainer:(NSString *)containerIdentifier
-{
-    NSDictionary *identities = [[NSUserDefaults standardUserDefaults] objectForKey:RevenantCKUserRecordIDKey];
-    NSString *found = identities[containerIdentifier];
-    return [found isKindOfClass:[NSString class]] ? found : nil;
-}
-
-- (void)setUserRecordID:(NSString *)userRecordID forContainer:(NSString *)containerIdentifier
-{
-    NSMutableDictionary *identities = [[[NSUserDefaults standardUserDefaults]
-                                       objectForKey:RevenantCKUserRecordIDKey] mutableCopy];
-    if (!identities) {
-        identities = [NSMutableDictionary dictionary];
-    }
-    if (userRecordID) {
-        identities[containerIdentifier] = userRecordID;
-    } else {
-        [identities removeObjectForKey:containerIdentifier];
-    }
-    [[NSUserDefaults standardUserDefaults] setObject:identities forKey:RevenantCKUserRecordIDKey];
-}
-
-@end
-
-NSString *RevenantCKBase64URL(NSData *data)
-{
-    NSString *encoded = [data base64EncodedStringWithOptions:0];
-    NSMutableString *text = [encoded mutableCopy];
-    [text replaceOccurrencesOfString:@"+" withString:@"-" options:0 range:NSMakeRange(0, text.length)];
-    [text replaceOccurrencesOfString:@"/" withString:@"_" options:0 range:NSMakeRange(0, text.length)];
-    [text replaceOccurrencesOfString:@"=" withString:@"" options:0 range:NSMakeRange(0, text.length)];
-    return text;
-}
-
-NSData *RevenantCKPEMPrivateKey(NSString *pem)
-{
-    if (![pem isKindOfClass:[NSString class]]) {
-        return nil;
-    }
-    NSRange opening = [pem rangeOfString:@"-----BEGIN"];
-    if (opening.location == NSNotFound) {
-        return nil;
-    }
-    NSRange body = NSMakeRange(NSMaxRange(opening), 0);
-    NSRange closing = [pem rangeOfString:@"-----" options:NSBackwardsSearch];
-    if (closing.location == NSNotFound || closing.location <= body.location) {
-        return nil;
-    }
-    body = NSMakeRange(body.location, closing.location - body.location);
-    NSString *base64 = [pem substringWithRange:body];
-    NSString *stripped = [[base64 componentsSeparatedByCharactersInSet:
-                           [NSCharacterSet whitespaceAndNewlineCharacterSet]] componentsJoinedByString:@""];
-    return [[NSData alloc] initWithBase64EncodedString:stripped
-                                              options:NSDataBase64DecodingIgnoreUnknownCharacters];
-}
-
-NSString *RevenantCKWebAuthToken(NSString *keyID, NSString *teamID, NSDate *now)
-{
-    NSDictionary *header = @{@"alg": @"ES256", @"kid": keyID, @"typ": @"JWT"};
-    NSDictionary *payload = @{@"iss": teamID,
-                              @"iat": @((long long)now.timeIntervalSince1970),
-                              @"exp": @((long long)(now.timeIntervalSince1970 + 3600)),
-                              @"sub": teamID};
-    NSData *headerData = [NSJSONSerialization dataWithJSONObject:header options:0 error:NULL];
-    NSData *payloadData = [NSJSONSerialization dataWithJSONObject:payload options:0 error:NULL];
-    if (!headerData || !payloadData) {
-        return nil;
-    }
-    NSMutableData *signing = [NSMutableData dataWithData:headerData];
-    [signing appendData:payloadData];
-    NSData *privateKey = RevenantCKPEMPrivateKey([[RevenantCKCredentials shared] signingKeyForContainer:keyID]);
-    if (!privateKey || privateKey.length != 32) {
-        return nil;
-    }
-    uint8_t signature[80];
-    int length = RevenantCKSignES256(privateKey.bytes, signing.bytes, signing.length, signature, sizeof signature);
-    if (length <= 0) {
-        return nil;
-    }
-    return [NSString stringWithFormat:@"%@.%@.%@", RevenantCKBase64URL(headerData), RevenantCKBase64URL(payloadData),
-            RevenantCKBase64URL([NSData dataWithBytes:signature length:(NSUInteger)length])];
-}
