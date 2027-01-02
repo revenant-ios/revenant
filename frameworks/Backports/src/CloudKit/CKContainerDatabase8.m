@@ -221,7 +221,13 @@
             return;
         }
         CKRecord *record = RevenantCKRecordFromResult(document, nil);
-        completionHandler(record, record ? nil : RevenantCKError(CKErrorUnknownItem, @"The record does not exist", nil));
+        if (!record) {
+            completionHandler(nil, RevenantCKError(CKErrorUnknownItem, @"The record does not exist", nil));
+            return;
+        }
+        RevenantCKPrepareRecords(@[record], nil, nil, ^(CKRecord *downloaded, NSError *downloadError) {
+            completionHandler(downloadError ? nil : downloaded, downloadError);
+        }, ^{});
     }];
 }
 
