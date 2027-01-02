@@ -126,6 +126,27 @@ int main(void)
         stereo.sensorShift = (vector_float2){0.5f, 0};
         print_matrix("stereo shift left projection", stereo.leftProjectionMatrix);
         printf("stereo supers %d\n", [stereo isKindOfClass:[MDLCamera class]]);
+
+        NSInteger blades[] = {0, 3, 4, 5, 6, 8};
+        for (int index = 0; index < 6; index++) {
+            for (int size = 0; size < 2; size++) {
+                int edge = size == 0 ? 64 : 33;
+                MDLCamera *kernel = [[MDLCamera alloc] init];
+                kernel.apertureBladeCount = (NSUInteger)blades[index];
+                MDLTexture *texture = [kernel bokehKernelWithSize:(vector_int2){edge, edge}];
+                NSData *texels = [texture texelDataWithTopLeftOrigin];
+                const uint8_t *bytes = texels.bytes;
+                unsigned long inside = 0, checksum = 0, alpha = 0;
+                for (int pixel = 0; pixel < edge * edge; pixel++) {
+                    if (bytes[pixel * 4] == 255) {
+                        inside++;
+                        checksum += (unsigned long)pixel;
+                    }
+                    alpha += bytes[pixel * 4 + 3];
+                }
+                printf("bokeh blades %ld size %d inside %lu checksum %lu alpha %lu channels %ld bytes %lu\n", (long)blades[index], edge, inside, checksum, alpha / (unsigned long)(edge * edge), (long)texture.dimensions.x, (unsigned long)texels.length);
+            }
+        }
     }
     return 0;
 }

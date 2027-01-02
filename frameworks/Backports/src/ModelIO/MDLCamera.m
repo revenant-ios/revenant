@@ -217,8 +217,48 @@ static matrix_float4x4 RevenantMDLCameraRigidInverse(matrix_float4x4 pose)
 
 - (MDLTexture *)bokehKernelWithSize:(vector_int2)size
 {
-    [NSException raise:NSInternalInconsistencyException format:@"%@ is not built on this backport: the bokeh kernel is not generated", NSStringFromSelector(_cmd)];
-    return nil;
+    NSInteger width = size.x, height = size.y;
+    if (width <= 0 || height <= 0) {
+        return nil;
+    }
+    NSMutableData *pixels = [NSMutableData dataWithLength:(NSUInteger)(width * height * 4)];
+    uint8_t *bytes = pixels.mutableBytes;
+    double radius = (double)(width / 2);
+    double centreX = (double)(width / 2) + 0.5, centreY = (double)(height / 2) + 0.5;
+    NSUInteger blades = self.apertureBladeCount;
+    double vertexX[blades > 2 ? blades : 1], vertexY[blades > 2 ? blades : 1];
+    if (blades > 2) {
+        for (NSUInteger index = 0; index < blades; index++) {
+            double angle = 2.0 * M_PI * (double)index / (double)blades;
+            vertexX[index] = centreX + radius * cos(angle);
+            vertexY[index] = centreY + radius * sin(angle);
+        }
+    }
+    for (NSInteger y = 0; y < height; y++) {
+        for (NSInteger x = 0; x < width; x++) {
+            double px = (double)x + 0.5, py = (double)y + 0.5;
+            BOOL inside = YES;
+            if (blades <= 2) {
+                double dx = px - centreX, dy = py - centreY;
+                inside = dx * dx + dy * dy < radius * radius;
+            } else {
+                for (NSUInteger index = 0; index < blades && inside; index++) {
+                    NSUInteger next = (index + 1) % blades;
+                    double midX = (vertexX[index] + vertexX[next]) / 2.0, midY = (vertexY[index] + vertexY[next]) / 2.0;
+                    double normalX = midX - centreX, normalY = midY - centreY;
+                    if ((px - midX) * normalX + (py - midY) * normalY >= 0.0) {
+                        inside = NO;
+                    }
+                }
+            }
+            uint8_t value = inside ? 255 : 0;
+            uint8_t *pixel = bytes + (y * width + x) * 4;
+            pixel[0] = pixel[1] = pixel[2] = value;
+            pixel[3] = 255;
+        }
+    }
+    return [[MDLTexture alloc] initWithData:pixels topLeftOrigin:YES name:@"bokeh" dimensions:size rowStride:width * 4
+                               channelCount:4 channelEncoding:MDLTextureChannelEncodingUInt8 isCube:NO];
 }
 
 - (id)copyWithZone:(NSZone *)zone

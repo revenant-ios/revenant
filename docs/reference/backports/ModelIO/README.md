@@ -17,7 +17,7 @@ outputs must agree line for line, except the lines the test lists as known diffe
 
 | Test | What it compares | Result |
 |---|---|---|
-| `modelio_camera` | defaults, focal length and field of view relations, projection matrix, lookAt in both forms, rays, framing, stereo views and projections | 38 lines agree, 1 known difference |
+| `modelio_camera` | defaults, focal length and field of view relations, projection matrix, lookAt in both forms, rays, framing, stereo views and projections, bokeh kernels | 42 lines agree, 9 known differences |
 | `modelio_light` | the base light, the physically plausible defaults, point falloff with its range, directional, ambient, the spot cone, and the colour from a temperature | 34 lines agree, 3 known differences |
 | `backports_runtime/modelio_classes` | on iOS 6.1.3: the camera pose and its ray, the projection, the stereo offset, and a point light | passes on the emulator (`runtime run on iPhone4,1 6.1.3 in 63.8 host s, pass`) |
 
@@ -55,7 +55,14 @@ backport does not use) and set far to a value that this backport does not reprod
 from the camera to the box centre less the radius, and far to that distance plus the radius, and `setNearAndFar:NO` keeps
 the values the camera had.
 
-`bokehKernelWithSize:` is not built and raises `NSInternalInconsistencyException`. The bokeh texture is not generated.
+`bokehKernelWithSize:` returns an 8-bit RGBA `MDLTexture` of the requested size (the backport's `MDLTexture` holds it; nothing
+is missing). Measured on macOS: every texel is 0 or 255 with red, green and blue equal and alpha 255. The inside is a
+disc for 0 blades and a regular polygon for N >= 3 blades, with circumradius `width / 2` (integer division), centred at
+`(width/2 + 0.5, height/2 + 0.5)` in pixel coordinates, one vertex at angle 0, and pixels sampled at their centres.
+Inside means strictly inside the edges. Against macOS the disc is bit-exact at sizes 33 and 64. The 5-, 6- and 8-blade
+kernels differ by one or two pixels on their edges. The 3- and 4-blade kernels do not match: their area is 2% to 4% off at
+size 64 (IoU 0.96 to 0.98 against macOS), so their edges are not Apple's. Non-square sizes follow the same rule with the
+radius from the width. The fit is from a few sizes; macOS does not use the camera's aperture or focal length here.
 
 ## Stereoscopic camera
 
@@ -110,7 +117,7 @@ Both methods return a `CGColorRef` that stays valid until the surrounding autore
 - `MDLLightProbe`: the spherical harmonics of an irradiance texture and the baking from a scene are not computed. The class
   stays a proxy.
 - `MDLSkyCubeTexture`: the sky texels are not generated. The class stays a proxy.
-- The bokeh kernel of `MDLCamera`, as above.
+- The bokeh kernel of 3 and 4 blades is approximate, as above.
 
 ## Not checked
 
