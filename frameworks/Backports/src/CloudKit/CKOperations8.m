@@ -8,11 +8,13 @@
 - (void)revenant_finish;
 @end
 
-static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
+static NSError *RevenantCKEmptyRequestError(CKContainer *container)
 {
-    NSError *error = nil;
-    [[RevenantCKCredentials shared] tokenForContainer:[database ck_container].containerIdentifier error:&error];
-    return error;
+    NSString *identifier = container.containerIdentifier;
+    if (!identifier.length) {
+        return RevenantCKBadContainer(nil);
+    }
+    return [[RevenantCKCredentials shared] apiTokenForContainer:identifier] ? nil : RevenantCKNotAuthenticated();
 }
 
 #pragma mark - CKOperation
@@ -178,13 +180,13 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 
 - (CKDatabase *)revenant_requestDatabase
 {
-    return self.database;
+    return self.database ?: [self.container privateCloudDatabase];
 }
 
 - (CKContainer *)container
 {
     CKDatabase *database = self.database;
-    return (database ? [database ck_container] : nil) ?: self.configuration.container;
+    return (database ? [database ck_container] : nil) ?: self.configuration.container ?: [CKContainer defaultContainer];
 }
 
 - (void)setContainer:(CKContainer *)container
@@ -267,7 +269,7 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
     NSArray<CKRecord *> *saves = self.recordsToSave ?: @[];
     NSArray<CKRecordID *> *deletes = self.recordIDsToDelete ?: @[];
     if (!saves.count && !deletes.count) {
-        NSError *error = RevenantCKEmptyRequestError(self.database);
+        NSError *error = RevenantCKEmptyRequestError(self.container);
         if (self.modifyRecordsCompletionBlock) {
             self.modifyRecordsCompletionBlock(error ? nil : @[], error ? nil : @[], error);
         }
@@ -279,7 +281,7 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
         return;
     }
     CKModifyRecordsOperation *operation = self;
-    RevenantCKUploadAssets(self.database.ck_container, self.database, saves, self.savePolicy, self,
+    RevenantCKUploadAssets(self.container, [self revenant_requestDatabase], saves, self.savePolicy, self,
                            ^(NSDictionary *uploaded, NSDictionary *failures, NSError *cancelled) {
         if (cancelled) {
             if (operation.modifyRecordsCompletionBlock) {
@@ -458,7 +460,7 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
     NSArray *saves = self.recordZonesToSave ?: @[];
     NSArray *deletes = self.recordZoneIDsToDelete ?: @[];
     if (!saves.count && !deletes.count) {
-        NSError *error = RevenantCKEmptyRequestError(self.database);
+        NSError *error = RevenantCKEmptyRequestError(self.container);
         if (self.modifyRecordZonesCompletionBlock) {
             self.modifyRecordZonesCompletionBlock(error ? nil : @[], error ? nil : @[], error);
         }
@@ -555,7 +557,7 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
     NSDictionary *body = RevenantCKModifySubscriptionsDocument(self.subscriptionsToSave ?: @[], self.subscriptionIDsToDelete ?: @[], &requestError);
     if (!body) {
         if (self.subscriptionsToSave.count == 0 && self.subscriptionIDsToDelete.count == 0) {
-            NSError *error = RevenantCKEmptyRequestError(self.database);
+            NSError *error = RevenantCKEmptyRequestError(self.container);
             if (self.modifySubscriptionsCompletionBlock) {
                 self.modifySubscriptionsCompletionBlock(error ? nil : @[], error ? nil : @[], error);
             }
@@ -652,7 +654,7 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
 {
     NSArray<CKRecordID *> *ids = self.recordIDs;
     if (!ids.count) {
-        CKContainer *container = [self.database ck_container];
+        CKContainer *container = self.container;
         CKRecordID *current = [container currentUserRecordID];
         if (!current) {
             if (self.fetchRecordsCompletionBlock) {

@@ -13,7 +13,7 @@ The reference is Apple's CloudKit Web Services Reference, archived at
 read through a summarising fetch, so the field names below are those of the page as summarised; where a page does not
 state a field, this document says so and the backport does not send the field.
 
-No request has been sent to Apple's service. A request needs the container's own key, and none is in this repository. Every
+No request has been sent to Apple's service. A request needs the container's API token, and none is in this repository. Every
 check below is a host test that compares the body that would be sent with the reference, or a host test of an answer. The
 network path is not run against Apple's service, and nothing here claims it was.
 
@@ -196,7 +196,138 @@ item.
 
 The requests are sent with `NSURLConnection sendAsynchronousRequest:queue:`. Before, each request was scheduled on the run
 loop of the thread that started it; an operation runs on a queue thread whose run loop is not run, so the answers of those
-requests could not arrive. This is not proved on a device.
+requests could not arrive.
+
+Proved on iOS 6.1.3 in the emulator, by the runtime case `cloudkit_operations`: a loopback HTTP server runs in the app's
+process, and an `NSURLProtocol` routes `apple-cloudkit.com` requests to it, so `NSURLConnection`, the stream upload and the
+concurrent operation run on iOS 6. The case fetches on an `NSOperationQueue` and with released operations, queries two
+pages, saves with an asset, cancels before start and in flight, and uses the `CKDatabase` convenience methods, with a
+negative control. The emulator is not a device: the timing of a real network is not proved.
+
+## Authentication
+
+The reference's authentication is two query items, and no header. "To access a container as a user, append this subpath to
+the end of the web service URL. Provide an API token you created using CloudKit Dashboard and optionally, a web token to
+authenticate the user" (`SettingUpWebServices.html`, Composing Web Service Requests), written as
+`?ckAPIToken=[API token]&ckWebAuthToken=[Web Auth Token]`.
+
+- **API token.** "An API token allowing access to the container. The `ckAPIToken` key is required." It is created per
+  container by its developer. The backport reads it from the app's Info.plist, in a `CKAPITokens` dictionary keyed by
+  container identifier. `CKAPITokens` is the backport's own key; the reference does not name a place for the token. Without
+  an API token for the container, every request fails with `CKErrorNotAuthenticated` before it is sent.
+- **Web auth token.** Sent as `ckWebAuthToken`; "it is optional, but if omitted and required, the request fails". It
+  expires 30 minutes after it is created, or after 2 weeks when the user chose "Keep me signed in". "Each token is intended
+  for a single round trip to the server. Whenever a token is sent to the server, a new token is provided in the response from
+  the server. Once the response is received, the previous token is no longer valid. It must be discarded and the new,
+  returned token used in the next request." The backport keeps it in the keychain, per container and environment, and the
+  old NSUserDefaults entries are removed. A private or shared request waits for the previous one of its container and
+  environment, so each request sends the token the response before it returned. The stored token is deleted only when the
+  server refuses it, with status 401 or 421 (`ErrorCodes.html`). A request that gets no HTTP answer (no network, a timeout, a
+  lost connection), and any other status such as a 503, keeps the stored token. An answer without a new token keeps the old
+  one too. If the server has already used that token, the next request is refused and the token is deleted then. A token the
+  keychain cannot store is kept, and the error is logged with its OSStatus; the operation reports the server's own answer,
+  and the next request is refused. The private requests of a container run one at a time, and the lane is released before
+  the completion runs, so a completion may send another private request and wait for it. Proved on the host by
+  `cloudkit_transport`, which drives the transport through a loopback server and a store that can fail: a lost connection,
+  a 503, a store failure and a request awaited inside a completion each have a check.
+- **Where the next token is read from.** The reference says a new token is provided in the response, but it does not name
+  the key that carries it (`SettingUpWebServices.html`, and the Types, Querying and Modifying pages give no key either). The
+  backport reads a top-level `ckWebAuthToken` in the response body, which is the backport's own assumption, taken from the
+  query item's name. Not proved against Apple.
+- **Encoding.** "To URL encode the `ckWebAuthToken` string, replace '+' with '%2B', '/' with '%2F', and '=' with '%3D'."
+  The backport escapes those three and the other characters the URL standard reserves (`!*'();:@&=+$,/?%#[]`), so a token
+  is sent in the same form whatever characters it has. Proved by `cloudkit_operations` on iOS 6.1.3: the query of a private
+  request is exactly `ckAPIToken=test-api-token&ckWebAuthToken=seed%2B%2F%3D1` for the token `seed+/=1`.
+- **Refusal.** The Error Codes page lists `AUTHENTICATION_REQUIRED`, "The request requires authentication but none was
+  provided", with HTTP status 421, and `AUTHENTICATION_FAILED`, "Authentication was rejected", with 401 (`ErrorCodes.html`).
+  The backport maps both to `CKErrorNotAuthenticated`. The error keeps `redirectURL`, which the reference gives with
+  `AUTHENTICATION_REQUIRED`; the page gives that key as "[redirect URL]" and describes it only as the sign-in address.
+  A refused request does not carry a new token, so the stored one is discarded. Proved on iOS 6.1.3 by
+  `cloudkit_operations`: a token the server has replaced is refused with `CKErrorNotAuthenticated`, and the error carries the
+  sign-in URL the server sent.
+- **Public database.** The reference does not say that a public read needs a user. The backport sends the API token alone
+  for the public database, and the runtime case reads a public record with no web auth token stored, and the query of that
+  request is exactly `ckAPIToken=test-api-token`.
+- **Account status.** With a web auth token stored for the container and environment the status is
+  `CKAccountStatusAvailable`, otherwise `CKAccountStatusNoAccount`, as a device without an iCloud account gives. This is
+  the backport's rule; the reference does not define account status.
+
+### Sign-in
+
+The reference describes the sign-in: the sign-in page returns `ckWebAuthToken` "through a custom URL, as in
+`https://[my-callback-url]/?ckWebAuthToken=[Web Auth Token]`", or, without a custom URL, "register an event listener with the
+window object to be notified when the user signs in" (`SettingUpWebServices.html`). The redirect URL of an
+`AUTHENTICATION_REQUIRED` answer is that sign-in page.
+
+The backport does not show the page and does not receive the token. An unmodified application gives the backport no
+callback URL and has no call that the backport could see to present the page, and the reference's sign-in runs in the
+application's own window or web view. iOS 6 has a web view, but nothing in the public CloudKit API tells the backport that
+the application wants it shown. So the token of a signed-in user reaches the backport only through the keychain entry this
+class writes, which the application does not write, and private and shared databases fail with `CKErrorNotAuthenticated`
+for an unmodified application. This is not implemented, and it is not faked.
+
+### What an unmodified application gets
+
+An application built without a token from its container's developer carries no API token. The reference says the API token
+is "created using CloudKit Dashboard" by the developer, so without one, the backport behaves as a device that is not signed in
+to iCloud: public reads need the token, and the backport sends no request without one. The place for a token is the
+`CKAPITokens` key of the application's Info.plist, which the application sets. The backport does not read a token from
+anywhere else, and it does not take one from the system.
+
+### Server-to-server keys
+
+The reference's server-to-server requests are signed with three headers, `X-Apple-CloudKit-Request-KeyID`,
+`X-Apple-CloudKit-Request-ISO8601Date` and `X-Apple-CloudKit-Request-SignatureV1`, for the public database "from a server
+process or script", and "if you use both methods, the request will fail" (`SettingUpWebServices.html`). A key is a private
+key for a server. The backport does not send these headers, and it does not carry a key: a private key inside an application
+can be taken from the application by anyone.
+
+The earlier backport's JWT in a `Bearer` header, signed with a key in the app bundle, is removed. The reference names neither
+a JWT nor a `Bearer` authorization.
+
+## Default database
+
+An operation without a database uses `[container privateCloudDatabase]`, as the SDK documents for `CKDatabaseOperation`; a
+database set on the operation is used instead. The container is the operation's configuration container, and without one the
+default container. Before, such an operation had no container and failed with `CKErrorBadContainer`. Proved on the host by
+`cloudkit_credentials`, and on iOS 6.1.3 by the runtime case, which queues operations with a configuration container.
+
+## Formats checked against the reference
+
+Each request's keys were read from its reference page (the archived CloudKit Web Services Reference) and compared with what
+the backport sends. The check is by reading, not by Apple's service.
+
+| Request | Reference page | Result |
+| --- | --- | --- |
+| `zones/modify` | `ModifyZones.html`: `operations` of `operationType` `create` or `delete`, each with `zone.zoneID` | matches |
+| `subscriptions/modify` | `ModifySubscriptions.html`: `operations` of `create`, `update` or `delete`, each with `subscription` | matches; the backport sends `create` and `delete` only |
+| `subscriptions/list` | `GetSubscriptions.html`: `GET`, no body | matches |
+| `records/lookup` | `LookupRecords.html`: `records` of `recordName`, `zoneID`, `desiredKeys`, `numbersAsStrings` | matches |
+| `records/query` | `QueryingRecords.html`: `query`, `zoneID`, `resultsLimit`, `continuationMarker`, `desiredKeys`, `zoneWide`, `numbersAsStrings` | matches; the comparators are not listed on that page, so they are not compared |
+| `records/modify` | `ModifyRecords.html`: `operations`, `zoneID`, `atomic`, `desiredKeys`, `numbersAsStrings`; `operationType` of `create`, `update`, `forceUpdate`, `delete`, `forceDelete` (and `replace`, `forceReplace`, which the backport does not send) | matches; the record keys are `recordName`, `recordType`, `fields`, `recordChangeTag` |
+| `changes/database` | `FetchingDatabaseChanges(changeszone).html`: `syncToken`, `resultsLimit` | matches |
+| `changes/zone` | `FetchingRecordZoneChanges(changeszone).html`: `zones` of `zoneID`, `reverse`, `desiredKeys`, `numberAsStrings`, `resultsLimit`, `desiredRecordTypes` | see the list below |
+| `assets/upload` | `UploadAssets.html`: `zoneID`, `tokens` of `recordName`, `recordType`, `fieldName`; answer `tokens` with `url`, and `singleFile` | matches |
+| Zone ID | `Types.html`, Zone ID Dictionary: `zoneName` (required), `ownerRecordName` | matches, and the changes page's example with `ownerName` is not the dictionary |
+| Deleted record | `Types.html`, Common Response Keys: `deleted` | matches |
+| Error names | `ErrorCodes.html` | the backport maps these names; see the list below |
+
+Fields the backport sends, or reads, that the reference does not have:
+
+- `changes/zone`: a `syncToken` key in each zone entry. The reference's zone entry has no such request key; the page says to
+  request more changes "using the included `syncToken` key" without naming where it goes. Not proved against Apple.
+- The `X-CloudKit-Container` header, which the backport sent on every request. The reference names no such header; it is
+  removed.
+- The `Content-Type` of the file POST to an upload URL is `application/x-www-form-urlencoded`, the `curl -d@` default. The
+  reference gives no header for the file step, and the backport sends this one.
+- The `CKAPITokens` Info.plist key, and the `ckWebAuthToken` top-level response key. The reference names neither (see
+  Authentication).
+- Error names the backport used before and that `ErrorCodes.html` does not list (`RATE_LIMIT`, `SERVICE_UNAVAILABLE`,
+  `NOT_IMPLEMENTED`) are removed. Names the page lists and the backport does not map: `EXISTS` (409), which falls to
+  `CKErrorInternalError`.
+
+Limits the reference states and the backport does not enforce: an upload URL is valid for 15 minutes and a file is at most
+15 MB (`UploadAssets.html`). The backport does not check either, as before.
 
 ## Not compared or not done
 
