@@ -161,9 +161,43 @@ that is missing or not set, or the error the step answered. Without `atomic`, th
 The reference says an upload URL is valid for 15 minutes and that a file is at most 15 MB. The backport does not check the
 size itself: the SDK has no error for a file that is too large, and the server's answer is returned as it is.
 
-A list of assets has no upload step in the reference that the backport can follow, so a record with one is refused with
-`CKErrorInvalidArguments`. An asset that is read back from an answer is not downloaded: the reference's `downloadURL` is not
-read.
+A list of assets is refused on save. The reference's upload step names one field per token (`fieldName`, "the name of an Asset
+or Asset list field"), and its `singleFile` answer is for one asset, so no upload of the items of a list is described. The
+record is refused for its own item with `CKErrorInvalidArguments`, which names the list, under `CKPartialErrorsByItemIDKey`;
+the top-level error is `CKErrorPartialFailure`. Proved on the host by `cloudkit_assets`.
+
+### Downloading fetched assets
+
+The Asset Dictionary in `Types.html` has `downloadURL`, "Location of the asset data to download. Present only when fetching the
+enclosing record". A fetched `CKAsset` gets a local `fileURL` from that download, and the backport does it before the record
+is delivered:
+
+- **Where the bytes go.** The file is streamed to disk in chunks, and never held in memory. It is written as
+  `<name>.partial` beside its final name, and renamed to the final name only when the bytes are complete. A failed, refused,
+  short or cancelled download removes its partial file, so no file that looks complete is left for a failed transfer.
+- **The size.** The Asset Dictionary's `size` is the size of the file. A download that ends before it, or runs past it, fails
+  its record. The `Content-Length` of the response must also be that size, when the response names one.
+- **The checksum is not verified.** The reference calls `fileChecksum` "Signature of the file returned from the file upload
+  step" and names no algorithm, so the backport does not check it. The name of the cached file is the SHA-256 of the
+  `fileChecksum`, and that is the only use the backport makes of it.
+- **Progress and results.** `perRecordProgressBlock` reports a fraction for a record with an asset while its asset downloads,
+  and 1.0 for every record before its `perRecordCompletionBlock`, as `CKFetchRecordsOperation.h` documents. A record whose asset
+  fails is delivered to `perRecordCompletionBlock` with the error, and it is not delivered as a success, and the operation
+  reports `CKErrorPartialFailure`. A query reports the same through `recordMatchedBlock`. `fetchRecordWithID` answers the
+  error. `CKFetchRecordChangesOperation` does not download: its `recordChangedBlock` has no error, so a failed download would
+  be silent. A changed record's asset has no `fileURL` there. This is a limit, not proved otherwise.
+- **Cancellation.** Cancelling the operation cancels the running transfer, and it answers `CKErrorOperationCancelled`, which
+  the host test and the device case each check for a large file, which must stop well before its end.
+- **Where the files live, and who removes them.** The files are in `Library/Caches/org.revenant.cloudkit/assets`, which iOS may
+  purge under storage pressure, as it does every Caches folder. The backport does not bound the folder's size and does not
+  delete a finished file except to replace it with one of the same name. An application that needs a bound removes the files it
+  no longer uses. A download of a file already there with the same size is not repeated; that is the cache.
+- **Items of a fetched list** are downloaded like single assets, since the Asset Dictionary in the reference is the same for
+  either.
+
+Proved: on the host by `cloudkit_assets` (a streamed file with its bytes, a short, refused and cancelled download that leaves
+no file, a cached file not downloaded again, a list's items downloaded, and a list refused on save), and on iOS 6.1.3 by the
+runtime case `cloudkit_assets`, with memory sampled during an 8 MB download.
 
 Tested on the host: the upload runs against a local HTTP server, in-process, that checks the method, the `Content-Length` and
 the MD5 of the bytes it receives. A 64 MB file is uploaded, and the test fails if the peak memory grows by 32 MB or more. The
