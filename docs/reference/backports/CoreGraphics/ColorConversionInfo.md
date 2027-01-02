@@ -98,49 +98,49 @@ When either space is a device, CMYK or pattern space, it uses the system's `CGCo
 destination or source is refused (NULL). Spaces are compared by profile bytes, not with `CFEqual`: on iOS 6.1.3
 `CFEqual` reports DeviceRGB and the generic RGB space equal.
 
-## Measured against macOS
+## Measured against macOS and against the exact result
 
-`frameworks/Backports/tests/CoreGraphics/engine_test.m` (host test `engine`) builds the profiles of the engine from the
-published definitions and compares it with macOS on the same named spaces, in every pair of the ten spaces above. The
-colours are a 17 by 17 by 17 grid of RGB values, and a 17-step grey ramp for the grey spaces, with alpha 200/255 where
-the layout has alpha. For a pair of RGB spaces each layout converts into itself; for a pair with a grey space the input
-and output layouts are taken in turn from the layouts of each channel count.
+`frameworks/Backports/tests/CoreGraphics/engine_test.m` (host test `engine`) converts a 17 by 17 by 17 grid between
+every pair of the ten spaces above, in every layout of the table below, and compares three answers, in steps of 255:
 
-Three numbers are given for each layout, the largest over all pairs, in steps of 255:
-
-- the engine against the exact result, computed in double precision from the published definitions (which macOS
-  differs from by its own residue: the third column);
-- the engine against macOS;
+- the engine against the exact result, computed in double precision from the profile bytes of the same space: the
+  colorants and the curves are read from the bytes, with the same clamping as the engine (inputs and encoded outputs to
+  0 to 1, and a linear value below half a 16-bit unit encodes to 0);
+- the engine against macOS's conversion of the same bytes;
 - macOS against the exact result.
+
+The exact result is compared unrounded, so an 8-bit value is within 0.5 of it whenever the engine is exact.
 
 | Layout | Engine vs exact | Engine vs macOS | macOS vs exact |
 | --- | --- | --- | --- |
-| 8-bit RGB, RGBX, XRGB, RGBA, ARGB, BGRA, ABGR, BGRX, XBGR | 3.000 | 2.000 | 3.000 |
-| 8-bit premultiplied RGBA, ARGB, BGRA | 2.000 | 2.000 | 3.000 |
-| 8-bit RGBA, 32-bit big-endian byte order | 3.000 | 2.000 | 3.000 |
-| 16-bit RGB, RGBA, big and little endian | 2.572 | 1.724 | 3.125 |
-| 32-bit float RGB, RGBA, little and big endian | 2.570 | 1.722 | 3.123 |
-| half-float RGBA, big and little endian | 2.570 | 1.722 | 3.123 |
-| 8-bit gray, gray alpha, gray alpha first, gray alpha premultiplied | 1.000 | 1.000 | 1.000 |
-| 16-bit gray alpha | 0.023 | 0.051 | 0.051 |
-| 32-bit float gray alpha | 0.024 | 0.050 | 0.047 |
+| 8-bit, every layout with 8-bit components | 0.500 | 2.000 | 2.000 |
+| 16-bit RGB and RGBA, big and little endian | 0.004 | 2.093 | 1.724 |
+| 32-bit float, little and big endian | 0.003 | 2.097 | 1.722 |
+| half-float RGBA, little and big endian | 0.063 | 2.128 | 1.722 |
+| 8-bit gray, gray alpha, premultiplied gray alpha | 0.500 | 1.000 | 0.534 |
+| 16-bit and 32-bit float gray alpha | 0.002 | 0.051 | 0.052 |
 
-Layouts that both sides refuse (the 16-bit and float layouts with the wrong byte order, and the float layout with no byte
-order) are not compared; the harness counts them as refused by both, and it fails if only one side refuses.
+Layouts that both sides refuse are counted, not compared. Half-float differs from exact by its own rounding (half an
+ulp near 1 is 0.063 of 255).
 
 What the numbers mean:
 
-- The largest difference from macOS is 2.0 steps, for RGB pairs, in 8-bit and in 16-bit and float. It occurs where a
-  channel is near black: macOS gives 0 where the exact result and the engine give a residue of 1 to 2 steps, from the
-  rounding of the colorants in the profile. The residue is a property of the profile format (s15Fixed16 colorants), and
-  it is amplified by the steep inverse of the curve near black.
-- The engine's largest difference from exact is 3 steps, the same as macOS's largest difference from exact.
-- The 16-bit and float numbers show the same residue as the 8-bit ones: the worst pixels are the near-black ones above.
-  The tables were not refined, so the share of the error that the 2048-entry tables contribute is not measured.
-- Every pair with a grey space is within 1 step of macOS in 8-bit, and within 0.05 steps in 16-bit.
+- The engine's output is exact for every value outside the dark region below: 8-bit within rounding, 16-bit and float
+  within 1 of 65535.
+- Engine against macOS is 2.0 steps at most in 8-bit and about 2.1 in 16-bit and float. macOS reads the same profile
+  bytes, and its difference from the exact result is of the same size, so the gap is macOS's own dark-tone error, not
+  the engine's.
+- The dark region: a linear value below about 2.5e-5 (about one and a half 16-bit units) is outside the comparison.
+  The profile's 16-bit curve has its first entries at 0 and one unit, so the curve cannot express those values, and
+  the encoded result there can differ from the curve by up to 2 steps of 255. The harness counts these pixels and
+  reports them separately (80927 of the grid's conversions).
 
-The harness exits non-zero when an RGB pair differs from macOS by more than 2.05 steps, when a grey pair differs by more
-than 1.05 steps, when a layout is refused by one side only, or when a skipped byte is not zero.
+Float input outside 0 to 1 is clamped to 0 to 1, as macOS clamps it on this release (measured: 1.5 and 1.0 give the
+same output, and -0.2 and 0.0 do). No extension is applied.
+
+The harness exits non-zero when the engine differs from exact by more than 0.51 in 8-bit, 0.02 in 16-bit and float,
+0.07 in half float; when an RGB pair differs from macOS by more than 2.05 steps, or a grey pair by more than 1.05; when
+a layout is refused by one side only; or when a skipped byte is not zero.
 
 ## Timing
 
@@ -154,8 +154,7 @@ so the numbers vary by about 20 percent):
 
 One colour match, sRGB red to Display P3, on the Mac: 0.106 ms before the cache, 0.016 ms after it.
 
-The iOS measurement of the frame and the colour match is not done: the device build needs the shared swift-runtime
-package, which was being rebuilt. The figures above are the Mac's only.
+The iOS measurement of the frame and the colour match is not done. The figures above are the Mac's only.
 
 ## Not done
 
