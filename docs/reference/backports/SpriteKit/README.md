@@ -557,6 +557,49 @@ Open, not done:
 - The phone check is a build target with a documented run, not a test in the `xmake test` run, and the view check reads
   the bound renderbuffer, not the pixels on the screen.
 
+## Atlas: SKTextureAtlas
+
+`SKTextureAtlas` loads the compiled atlas that Xcode's asset compiler writes (`name.atlasc`, a folder with a property
+list and the packed sheets). `SKTextureAtlas8.m` reads the list with `NSPropertyListSerialization`, which iOS 6 reads
+in binary as well, and `SpriteKitTextureAtlas7.m` is the class. Frames are textures of the sheet:
+
+- `textureRect` is the frame's pixel rectangle normalised to the sheet, with the origin at the bottom left, as SpriteKit
+  reports it. `size` is the frame's `spriteSourceSize`, the untrimmed size.
+- A trimmed frame is drawn at its `spriteOffset`: its bottom-left corner sits at the offset from the sprite's
+  bottom-left corner, scaled by the sprite's size over the texture's size. A rotated frame is stored turned 90 degrees in
+  the sheet: its unrotated image is the rectangle's height by its width, and the sheet point `(sx, sy)` (from the
+  rectangle's top-left) holds image point `(ix, iy) = (sy, imageHeight - 1 - sx)`. The draw path maps the quad's corners
+  to those sheet points; plain frames take the ordinary path.
+- `textureNamed:` finds a frame by its name, or by the name with `.png` added, and returns the same object each time.
+  An unknown name returns the backport's placeholder texture, 128 by 128, which is what SpriteKit returns; the placeholder's
+  pixels are not SpriteKit's.
+- `textureNames` lists the frames in the list's order. `preloadWithCompletionHandler:` and
+  `preloadTextureAtlasesNamed:withCompletionHandler:` load the sheets and call back on the main queue.
+- `atlasNamed:` reads `name.atlasc` from the main bundle. An uncompiled `name.atlas` folder gives an atlas with no names,
+  as on the Mac.
+- `atlasWithDictionary:` takes `NSURL`, `NSString` and `UIImage` values, one texture each. Any other class raises
+  `NSInvalidArgumentException`, as SpriteKit does.
+
+Checked against the macOS SpriteKit (`spritekit_atlas`, `atlas_apple_main.m` and `atlas_backport_main.m`): the names,
+sizes and normalised rectangles of a compiled test atlas with a plain, a trimmed and a rotated frame agree with
+SpriteKit's. The same atlas is drawn on the iOS 6.1.3 emulator (`spritekit_atlas`): each frame's 12 by 12 pixel grid
+at its sprite position agrees with SpriteKit's drawing of the same atlas to 2 levels, and the negative control fails.
+The iOS run is the draw check; the host compares the metadata only, because on the Mac the sprite's draw is
+SpriteKit's own.
+
+Not matched:
+
+- `atlasWithDictionary:` does not pack the images into a sheet. SpriteKit packs them, so its `textureRect` of each
+  texture is a packed rectangle of a sheet, while this backport gives each texture the whole image. The drawn pixels
+  are the same.
+- The pixels of the placeholder for an unknown name.
+- Trimmed frames under `centerRect` (nine-slice): the trim is not applied there.
+- A crop or a draw inside a frame of a trimmed atlas is not measured beyond the grids above.
+
+Cost: a plain scene of eight sprites, four with a texture and four with a colour, measured on the iPhone 4S with the
+render path before and after this change: 2.52 and 2.52 ms per frame before, 2.53 and 2.52 ms after. The only added
+work for a plain sprite is one call that reads whether its texture is a frame, and it is within the noise.
+
 ## Drawing: batches and the OpenGL ES 2 layer
 
 The view draws the scene each frame in two steps. `frameworks/Backports/src/SpriteKit/SKRender8.m` (plain C and

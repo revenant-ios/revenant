@@ -406,6 +406,7 @@ if is_plat("iphoneos") and not SELECTED then
         add_files("src/SpriteKit/SpriteKitScene8.m")
         add_files("src/SpriteKit/SpriteKitShape7.m")
         add_files("src/SpriteKit/SpriteKitSprite7.m")
+        add_files("src/SpriteKit/SKTextureAtlas8.m")
         add_files("src/SpriteKit/SpriteKitTexture7.m")
         add_files("src/SpriteKit/SpriteKitView7.m")
         add_mflags("-fobjc-arc")
@@ -533,6 +534,7 @@ else
         spritekit_keyframes = "spritekit_keyframes_test.lua",
         spritekit_render = "spritekit_render_test.lua",
         spritekit_crop_asan = "spritekit_crop_asan_test.lua",
+        spritekit_atlas = "spritekit_atlas_test.lua",
         spritekit_values = "spritekit_values_test.lua",
         storekit = "storekit_test.lua",
         translationbehaviour = "translation_behaviour_test.lua",
@@ -712,6 +714,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("spritekit_labels")
         add_tests("spritekit_camera")
         add_tests("spritekit_crop")
+        add_tests("spritekit_atlas")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
         add_tests("libsystem_simd")
