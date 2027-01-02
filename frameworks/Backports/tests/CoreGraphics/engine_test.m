@@ -6,7 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *space_names[REVENANT_SPACE_COUNT] = {"sRGB", "Display P3", "Adobe RGB", "ROMM RGB", "generic RGB", "generic gray", "generic gray 2.2"};
+static const char *space_names[REVENANT_SPACE_COUNT] = {"sRGB", "Display P3", "Adobe RGB", "ROMM RGB", "gray 2.2", "linear sRGB", "linear gray",
+                                                       "ITU-R 709", "ITU-R 2020"};
 
 typedef struct {
     const char *name;
@@ -157,14 +158,6 @@ static void encode_grid(const revenant_test_format *f, const int *colours, NSUIn
     }
 }
 
-static CGColorSpaceRef apple_profile(const uint8_t *bytes, size_t length)
-{
-    CFDataRef data = CFDataCreate(kCFAllocatorDefault, bytes, (CFIndex)length);
-    CGColorSpaceRef space = CGColorSpaceCreateWithICCData(data);
-    CFRelease(data);
-    return space;
-}
-
 typedef struct {
     double white[2];
     double primaries[3][2];
@@ -177,9 +170,11 @@ static const exact_space exact_spaces[REVENANT_SPACE_COUNT] = {
     {{0.3127, 0.3290}, {{0.680, 0.320}, {0.265, 0.690}, {0.150, 0.060}}, 1, 0},
     {{0.3127, 0.3290}, {{0.64, 0.33}, {0.21, 0.71}, {0.15, 0.06}}, 0, 563.0 / 256.0},
     {{0.3457, 0.3585}, {{0.7347, 0.2653}, {0.1596, 0.8404}, {0.0366, 0.0001}}, 0, 1.8},
-    {{0.3127, 0.3290}, {{0.6250, 0.3400}, {0.2800, 0.5950}, {0.1550, 0.0700}}, 0, 1.8},
-    {{0.3457, 0.3585}, {{0, 0}, {0, 0}, {0, 0}}, 0, 1.8},
-    {{0.3457, 0.3585}, {{0, 0}, {0, 0}, {0, 0}}, 0, 2.2},
+    {{0.3457, 0.3585}, {{0, 0}, {0, 0}, {0, 0}}, 1, 0},
+    {{0.3127, 0.3290}, {{0.64, 0.33}, {0.30, 0.60}, {0.15, 0.06}}, 0, 1.0},
+    {{0.3457, 0.3585}, {{0, 0}, {0, 0}, {0, 0}}, 0, 1.0},
+    {{0.3127, 0.3290}, {{0.64, 0.33}, {0.30, 0.60}, {0.15, 0.06}}, 0, 2.4},
+    {{0.3127, 0.3290}, {{0.708, 0.292}, {0.170, 0.797}, {0.131, 0.046}}, 0, 2.4},
 };
 
 static const double exact_bradford[3][3] = {{0.8951, 0.2664, -0.1614}, {-0.7502, 1.7135, 0.0367}, {0.0389, -0.0685, 1.0296}};
@@ -258,7 +253,7 @@ static double exact_encode(int s, double v)
 
 static BOOL exact_is_grey(int s)
 {
-    return s == REVENANT_SPACE_GENERIC_GRAY || s == REVENANT_SPACE_GENERIC_GRAY_GAMMA_2_2;
+    return s == REVENANT_SPACE_GRAY_GAMMA_2_2 || s == REVENANT_SPACE_LINEAR_GRAY;
 }
 
 static void exact_convert(int src, int dst, const double matrices[][3][3], const double inverses[][3][3], const double in[3], double out[3])
@@ -331,6 +326,8 @@ static void decode_output(const revenant_test_format *f, const uint8_t *buffer, 
     }
 }
 
+static NSUInteger worst_pixel;
+
 static double compare_output(const revenant_test_format *f, const uint8_t *ours, const double *expected, const double *expectedAlpha,
                              NSUInteger count, NSUInteger channels, BOOL *skipSet)
 {
@@ -354,8 +351,10 @@ static double compare_output(const revenant_test_format *f, const uint8_t *ours,
             } else {
                 difference = fabs(value_at(p, f, k) - expected[i * channels + (k - lead)]) * 255;
             }
-            if (difference > largest)
+            if (difference > largest) {
                 largest = difference;
+                worst_pixel = i;
+            }
         }
     }
     return largest;
@@ -407,10 +406,13 @@ int main(void)
         revenant_profile *parsed[REVENANT_SPACE_COUNT];
         CGColorSpaceRef apple[REVENANT_SPACE_COUNT];
         double matrices[REVENANT_SPACE_COUNT][3][3], inverses[REVENANT_SPACE_COUNT][3][3];
+        CFStringRef names[REVENANT_SPACE_COUNT] = {kCGColorSpaceSRGB, kCGColorSpaceDisplayP3, kCGColorSpaceAdobeRGB1998, kCGColorSpaceROMMRGB,
+                                                   kCGColorSpaceGenericGrayGamma2_2, kCGColorSpaceLinearSRGB, kCGColorSpaceLinearGray,
+                                                   kCGColorSpaceITUR_709, kCGColorSpaceITUR_2020};
         for (int s = 0; s < REVENANT_SPACE_COUNT; s++) {
             profileLength[s] = revenant_space_profile(s, profiles[s], sizeof profiles[s]);
             parsed[s] = revenant_profile_parse(profiles[s], profileLength[s]);
-            apple[s] = apple_profile(profiles[s], profileLength[s]);
+            apple[s] = CGColorSpaceCreateWithName(names[s]);
             exact_matrix(s, matrices[s]);
             invert3(matrices[s], inverses[s]);
             printf("%s: profile %zu bytes, parsed %s, Apple %s\n", space_names[s], profileLength[s], parsed[s] ? "yes" : "NO", apple[s] ? "yes" : "NO");
@@ -558,6 +560,12 @@ int main(void)
                 if (info)
                     CFRelease(info);
                 revenant_transform_free(transform);
+                if (srcChannels == 1 || dstChannels == 1) {
+                    if (pairApple > 1.05)
+                        passed = NO;
+                } else if (pairApple > 2.05) {
+                    passed = NO;
+                }
                 printf("%s -> %s: engine vs exact %.3f (format %s), engine vs Apple %.3f, Apple vs exact %.3f\n", space_names[src], space_names[dst],
                        pairEngine, pairFormat, pairApple, pairExact);
                 if (srcChannels == 1 || dstChannels == 1) {
@@ -575,8 +583,10 @@ int main(void)
             printf("  %-28s %8.3f %8.3f %8.3f\n", formats[f].name, formatEngine[f], formatApple[f], formatAppleExact[f]);
         printf("engine vs exact: RGB %.3f, grey %.3f; engine vs Apple RGB %.3f; refused by both %d; disagreements %d; skipped byte set %s\n", overall, greyOverall,
                exactOverall, refused, failures, skipSet ? "yes" : "no");
-        if (!passed || failures || skipSet)
+        if (!passed || failures || skipSet) {
+            printf("FAILED: a pair differs from Apple by more than 2 steps (RGB) or 1 step (grey), or a conversion disagrees\n");
             return 1;
+        }
     }
     return 0;
 }

@@ -23,7 +23,15 @@ static int revenant_named_space(CFStringRef name)
     if (CFEqual(name, kCGColorSpaceROMMRGB))
         return REVENANT_SPACE_ROMM_RGB;
     if (CFEqual(name, kCGColorSpaceGenericGrayGamma2_2))
-        return REVENANT_SPACE_GENERIC_GRAY_GAMMA_2_2;
+        return REVENANT_SPACE_GRAY_GAMMA_2_2;
+    if (CFEqual(name, kCGColorSpaceLinearSRGB))
+        return REVENANT_SPACE_LINEAR_SRGB;
+    if (CFEqual(name, kCGColorSpaceLinearGray))
+        return REVENANT_SPACE_LINEAR_GRAY;
+    if (CFEqual(name, kCGColorSpaceITUR_709))
+        return REVENANT_SPACE_ITU_R_709;
+    if (CFEqual(name, kCGColorSpaceITUR_2020))
+        return REVENANT_SPACE_ITU_R_2020;
     return -1;
 }
 
@@ -68,7 +76,7 @@ CGColorSpaceRef BACKPORT_IMPL(CGColorSpaceCreateWithName)(CFStringRef name)
     size_t length = revenant_space_profile(space, bytes, 8192);
     CGColorSpaceRef result = NULL;
     if (length > 0)
-        result = revenant_icc_space(bytes, length, space == REVENANT_SPACE_GENERIC_GRAY_GAMMA_2_2 ? 1 : 3);
+        result = revenant_icc_space(bytes, length, space == REVENANT_SPACE_GRAY_GAMMA_2_2 ? 1 : 3);
     free(bytes);
     return result;
 }

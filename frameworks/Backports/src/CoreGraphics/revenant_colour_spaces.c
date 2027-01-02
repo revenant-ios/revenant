@@ -15,9 +15,11 @@ static const revenant_space_definition definitions[REVENANT_SPACE_COUNT] = {
     {{0.3127, 0.3290}, {{0.680, 0.320}, {0.265, 0.690}, {0.150, 0.060}}, 1, 0},
     {{0.3127, 0.3290}, {{0.64, 0.33}, {0.21, 0.71}, {0.15, 0.06}}, 0, 563.0 / 256.0},
     {{0.3457, 0.3585}, {{0.7347, 0.2653}, {0.1596, 0.8404}, {0.0366, 0.0001}}, 0, 1.8},
-    {{0.3127, 0.3290}, {{0.6250, 0.3400}, {0.2800, 0.5950}, {0.1550, 0.0700}}, 0, 1.8},
-    {{0.3457, 0.3585}, {{0, 0}, {0, 0}, {0, 0}}, 0, 1.8},
-    {{0.3457, 0.3585}, {{0, 0}, {0, 0}, {0, 0}}, 0, 2.2},
+    {{0.3457, 0.3585}, {{0, 0}, {0, 0}, {0, 0}}, 1, 0},
+    {{0.3127, 0.3290}, {{0.64, 0.33}, {0.30, 0.60}, {0.15, 0.06}}, 0, 1.0},
+    {{0.3457, 0.3585}, {{0, 0}, {0, 0}, {0, 0}}, 0, 1.0},
+    {{0.3127, 0.3290}, {{0.64, 0.33}, {0.30, 0.60}, {0.15, 0.06}}, 0, 2.4},
+    {{0.3127, 0.3290}, {{0.708, 0.292}, {0.170, 0.797}, {0.131, 0.046}}, 0, 2.4},
 };
 
 static const double bradford[3][3] = {
@@ -168,7 +170,7 @@ size_t revenant_space_profile(int space, uint8_t *buffer, size_t capacity)
     if (space < 0 || space >= REVENANT_SPACE_COUNT)
         return 0;
     const revenant_space_definition *definition = &definitions[space];
-    bool gray = space == REVENANT_SPACE_GENERIC_GRAY || space == REVENANT_SPACE_GENERIC_GRAY_GAMMA_2_2;
+    bool gray = space == REVENANT_SPACE_GRAY_GAMMA_2_2 || space == REVENANT_SPACE_LINEAR_GRAY;
     double colorants[3][3];
     if (!gray)
         colorants_for(definition, colorants);
@@ -180,7 +182,7 @@ size_t revenant_space_profile(int space, uint8_t *buffer, size_t capacity)
     revenant_tag entries[8];
     size_t entryCount = 0;
     size_t descriptionOffset = position;
-    size_t length = write_description(scratch + position, gray ? "Revenant generic gray" : "Revenant RGB space");
+    size_t length = write_description(scratch + position, gray ? "Revenant gray" : "Revenant RGB space");
     entries[entryCount++] = (revenant_tag){0x64657363u, descriptionOffset, length};
     position = align4(position + length);
     size_t whiteOffset = position;
