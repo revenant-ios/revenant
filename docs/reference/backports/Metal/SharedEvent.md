@@ -7,9 +7,10 @@
 backport makes belongs to that device, as Apple's event does on a single-GPU device.
 
 The case `frameworks/Backports/tests/runtime/cases/metal_shared_event_device.m` checks that an event made by
-`newSharedEvent` names the device that made it. Its negative mode (`REVENANT_RUNTIME_CASES` with the negative flag) expects
-the opposite. It runs on the iOS 6.1.3 emulator only; it has not run yet, so the device answer is proved by reading the code
-and by the armv7 build of `MetalBackports`, not by a run on iOS 6.
+`newSharedEvent` names the device that made it. Its negative mode expects the opposite, and the runtime driver requires that
+control to fail. It runs on the iOS 6.1.3 emulator (model iPhone4,1, the iPhone 4S; not a phone). A fresh run passed:
+`runtime run on iPhone4,1 6.1.3 in 178.2 host s at time scale 10, pass`. The driver caches results by fingerprint, so the
+run was made after clearing the worktree's runtime cache.
 
 ## newArgumentEncoderWithBufferIndex:
 
