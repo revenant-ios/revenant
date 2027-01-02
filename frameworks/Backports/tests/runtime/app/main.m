@@ -1,4 +1,5 @@
 #import "revenant_check.h"
+#include <mach-o/dyld.h>
 #include <pwd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -87,15 +88,34 @@ static int revenant_selected(const char *selection, const char *name)
     return 0;
 }
 
+void revenant_measure_coretext_fallback_probe(void);
+
 int main(int argc, char **argv)
 {
-    const struct passwd *mobile = getpwnam("mobile");
-    if (!mobile || setenv("HOME", mobile->pw_dir, 1) != 0 || setenv("CFFIXED_USER_HOME", mobile->pw_dir, 1) != 0
-        || setgid(mobile->pw_gid) != 0 || setuid(mobile->pw_uid) != 0) {
-        perror("the cases run as the user of every application, mobile");
+    if (getuid() == 0) {
+        const struct passwd *mobile = getpwnam("mobile");
+        if (!mobile || setenv("HOME", mobile->pw_dir, 1) != 0 || setenv("CFFIXED_USER_HOME", mobile->pw_dir, 1) != 0
+            || setgid(mobile->pw_gid) != 0 || setuid(mobile->pw_uid) != 0) {
+            perror("the cases run as the user of every application, mobile");
+            return 1;
+        }
+        char executable[1024];
+        uint32_t size = sizeof executable;
+        if (_NSGetExecutablePath(executable, &size) != 0) {
+            fprintf(stderr, "the cases need their executable path to run again as mobile\n");
+            return 1;
+        }
+        execv(executable, argv);
+        perror("the cases run again as mobile");
         return 1;
     }
     @autoreleasepool {
+        for (int index = 1; index + 1 < argc; index++) {
+            if (strcmp(argv[index], "--measure") == 0 && strcmp(argv[index + 1], "coretext_fallback_probe") == 0) {
+                revenant_measure_coretext_fallback_probe();
+                return 0;
+            }
+        }
         revenant_failed_checks = [NSMutableArray array];
         const char *selection = NULL;
         for (int index = 1; index + 1 < argc; index++) {
