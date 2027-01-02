@@ -35,6 +35,8 @@
 #define CG_BYTE_ORDER_MASK 0x7000u
 #define CG_BYTE_ORDER_16_LITTLE 0x1000u
 #define CG_BYTE_ORDER_32_LITTLE 0x2000u
+#define CG_BYTE_ORDER_16_BIG 0x3000u
+#define CG_BYTE_ORDER_32_BIG 0x4000u
 
 typedef struct {
     int kind;
@@ -449,6 +451,16 @@ bool revenant_pixels_describe(unsigned bits_per_component, unsigned bits_per_pix
     if (components <= extra)
         return false;
     uint32_t order = bitmap_info & CG_BYTE_ORDER_MASK;
+    if ((order == CG_BYTE_ORDER_16_LITTLE || order == CG_BYTE_ORDER_16_BIG) && bits_per_component != 16)
+        return false;
+    if ((order == CG_BYTE_ORDER_32_LITTLE || order == CG_BYTE_ORDER_32_BIG) && bits_per_component == 16)
+        return false;
+    if (order == 0 && bits_per_component != 8)
+        return false;
+    size_t group = order == CG_BYTE_ORDER_16_LITTLE ? 2 : order == CG_BYTE_ORDER_32_LITTLE ? 4 : 1;
+    if (pixel_bytes % group != 0)
+        group = pixel_bytes;
+    size_t unit = bits_per_component / 8;
     layout->components = components;
     layout->colour = components - extra;
     layout->has_alpha = has_alpha;
@@ -457,7 +469,11 @@ bool revenant_pixels_describe(unsigned bits_per_component, unsigned bits_per_pix
     layout->skip = skip;
     layout->floating = floating;
     layout->bits = bits_per_component;
-    layout->big_endian = !(order == CG_BYTE_ORDER_16_LITTLE || order == CG_BYTE_ORDER_32_LITTLE);
+    for (size_t k = 0; k < components; k++)
+        for (size_t b = 0; b < unit; b++) {
+            size_t logical = k * unit + b;
+            layout->offset[k][b] = group == 1 ? logical : (logical / group) * group + (group - 1 - logical % group);
+        }
     layout->pixel_bytes = pixel_bytes;
     layout->bytes_per_row = bytes_per_row;
     return true;
@@ -504,61 +520,52 @@ static uint16_t float_to_half(float value)
     return (uint16_t)(sign | ((uint32_t)exponent << 10) | (mantissa >> 13));
 }
 
-static float read_sample(const uint8_t *p, const revenant_pixels *layout)
+static uint32_t component_bits(const uint8_t *p, const revenant_pixels *layout, size_t k)
 {
+    uint32_t word = 0;
+    size_t unit = layout->bits / 8;
+    for (size_t b = 0; b < unit; b++)
+        word = word << 8 | p[layout->offset[k][b]];
+    return word;
+}
+
+static void set_component_bits(uint8_t *p, const revenant_pixels *layout, size_t k, uint32_t word)
+{
+    size_t unit = layout->bits / 8;
+    for (size_t b = 0; b < unit; b++)
+        p[layout->offset[k][b]] = (uint8_t)(word >> (8 * (unit - 1 - b)));
+}
+
+static float read_sample(const uint8_t *p, const revenant_pixels *layout, size_t k)
+{
+    uint32_t word = component_bits(p, layout, k);
     if (layout->bits == 8)
-        return p[0] / 255.0f;
-    uint16_t word = layout->big_endian ? read_u16(p) : (uint16_t)(p[1] << 8 | p[0]);
+        return word / 255.0f;
     if (layout->bits == 16 && !layout->floating)
         return word / 65535.0f;
     if (layout->bits == 16)
-        return half_to_float(word);
-    uint8_t raw[4];
-    if (layout->big_endian) {
-        raw[0] = p[3], raw[1] = p[2], raw[2] = p[1], raw[3] = p[0];
-    } else {
-        raw[0] = p[0], raw[1] = p[1], raw[2] = p[2], raw[3] = p[3];
-    }
+        return half_to_float((uint16_t)word);
     float out;
-    memcpy(&out, raw, sizeof out);
+    memcpy(&out, &word, sizeof out);
     return out;
 }
 
-static void write_sample(uint8_t *p, const revenant_pixels *layout, float value)
+static void write_sample(uint8_t *p, const revenant_pixels *layout, size_t k, float value)
 {
     if (value < 0)
         value = 0;
     if (value > 1)
         value = 1;
-    if (layout->bits == 8) {
-        p[0] = (uint8_t)(value * 255.0f + 0.5f);
-        return;
-    }
-    if (layout->bits == 16 && !layout->floating) {
-        uint16_t word = (uint16_t)(value * 65535.0f + 0.5f);
-        if (layout->big_endian) {
-            p[0] = word >> 8, p[1] = word & 0xFF;
-        } else {
-            p[0] = word & 0xFF, p[1] = word >> 8;
-        }
-        return;
-    }
-    if (layout->bits == 16) {
-        uint16_t word = float_to_half(value);
-        if (layout->big_endian) {
-            p[0] = word >> 8, p[1] = word & 0xFF;
-        } else {
-            p[0] = word & 0xFF, p[1] = word >> 8;
-        }
-        return;
-    }
-    uint8_t raw[4];
-    memcpy(raw, &value, sizeof raw);
-    if (layout->big_endian) {
-        p[0] = raw[3], p[1] = raw[2], p[2] = raw[1], p[3] = raw[0];
-    } else {
-        p[0] = raw[0], p[1] = raw[1], p[2] = raw[2], p[3] = raw[3];
-    }
+    uint32_t word;
+    if (layout->bits == 8)
+        word = (uint32_t)(value * 255.0f + 0.5f);
+    else if (layout->bits == 16 && !layout->floating)
+        word = (uint32_t)(value * 65535.0f + 0.5f);
+    else if (layout->bits == 16)
+        word = float_to_half(value);
+    else
+        memcpy(&word, &value, sizeof word);
+    set_component_bits(p, layout, k, word);
 }
 
 bool revenant_transform_rows(const revenant_transform *transform, size_t width, size_t height, void *destination,
@@ -578,8 +585,8 @@ bool revenant_transform_rows(const revenant_transform *transform, size_t width, 
     uint8_t *to = destination;
     size_t sourceLead = source_layout->alpha_first ? 1 : 0;
     size_t destinationLead = destination_layout->alpha_first ? 1 : 0;
-    size_t sourceAlphaIndex = source_layout->alpha_first ? 0 : source_layout->components - 1;
-    size_t destinationAlphaIndex = destination_layout->alpha_first ? 0 : destination_layout->components - 1;
+    size_t sourceAlpha = source_layout->alpha_first ? 0 : source_layout->components - 1;
+    size_t destinationAlpha = destination_layout->alpha_first ? 0 : destination_layout->components - 1;
     int channels = transform->source_channels;
     int outputs = transform->destination_channels;
     for (size_t y = 0; y < height; y++) {
@@ -590,10 +597,10 @@ bool revenant_transform_rows(const revenant_transform *transform, size_t width, 
             uint8_t *target = outRow + x * destination_layout->pixel_bytes;
             float alpha = 1.0f;
             if (source_layout->has_alpha)
-                alpha = read_sample(pixel + sourceAlphaIndex * source_layout->bits / 8, source_layout);
+                alpha = read_sample(pixel, source_layout, sourceAlpha);
             float values[3] = {0, 0, 0};
             for (int c = 0; c < channels; c++)
-                values[c] = read_sample(pixel + (sourceLead + c) * source_layout->bits / 8, source_layout);
+                values[c] = read_sample(pixel, source_layout, sourceLead + c);
             if (source_layout->premultiplied) {
                 for (int c = 0; c < channels; c++)
                     values[c] = alpha > 0 ? values[c] / alpha : 0;
@@ -619,11 +626,11 @@ bool revenant_transform_rows(const revenant_transform *transform, size_t width, 
                 for (int i = 0; i < outputs; i++)
                     encoded[i] *= alpha;
             for (int i = 0; i < outputs; i++)
-                write_sample(target + (destinationLead + i) * destination_layout->bits / 8, destination_layout, encoded[i]);
+                write_sample(target, destination_layout, destinationLead + i, encoded[i]);
             if (destination_layout->has_alpha)
-                write_sample(target + destinationAlphaIndex * destination_layout->bits / 8, destination_layout, alpha);
+                write_sample(target, destination_layout, destinationAlpha, alpha);
             else if (destination_layout->skip)
-                write_sample(target + destinationAlphaIndex * destination_layout->bits / 8, destination_layout, 1.0f);
+                set_component_bits(target, destination_layout, destinationAlpha, 0);
         }
     }
     return true;

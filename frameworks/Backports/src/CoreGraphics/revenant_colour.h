@@ -16,10 +16,10 @@ typedef struct {
     bool premultiplied;
     bool skip;
     bool floating;
-    bool big_endian;
     unsigned bits;
     size_t pixel_bytes;
     size_t bytes_per_row;
+    size_t offset[4][4];
 } revenant_pixels;
 
 enum {
