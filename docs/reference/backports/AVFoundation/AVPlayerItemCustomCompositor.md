@@ -69,6 +69,8 @@ return the system's results.
 - A seek is a move of the item's time backwards, or forwards by more than two frame steps between two calls. The pending requests
   are cancelled: `cancelAllPendingVideoCompositionRequests` is dispatched to the render queue. Results of the earlier seek are dropped
   when they arrive. A move backwards by less than half a frame step is not a seek (the item's time can jitter between calls).
+- A composition set while another one plays replaces it once it is ready. Its compositor is made off the main thread, and a seek
+  during that time does not drop it; only a newer composition or its removal does.
 - An item whose player replaces or advances its item loses the overlay of a layer that no longer shows it, on the next display tick.
 - Setting a composition calls `renderContextChanged:` on the new compositor with the new render context. A change of render size makes
   the pool and the context again.
@@ -196,3 +198,24 @@ not measured.
 Memory is higher than in the synchronous commit at 1280x720: 21.8 MB against 16.5 MB for copy, 22.0 MB against 16.4 MB for per-pixel.
 The render pool holds the two in-flight frames and the two ready frames, and the application's copy holds one more. The library adds
 about 7 MB of resident memory when loaded and no CPU without a compositor.
+
+### Converting between 32BGRA and 4:2:0
+
+A conversion runs when the compositor's format and the format an output asks for differ. It works on blocks with NEON, and its
+bytes are those of the scalar formula, also for odd sizes (`avfoundation_playback_compositor` checks both). Mean time a frame in
+three runs of 60 conversions, where "before" is commit `b13aba65a`:
+
+| Conversion | Size | Before | After |
+| --- | --- | --- | --- |
+| 32BGRA to 420v | 1280x720 | 86.3 ms | 9.5 ms |
+| 420v to 32BGRA | 1280x720 | 63.2 ms | 15.8 ms |
+| 420f to 420v (not changed) | 1280x720 | 14.8 ms | 14.8 ms |
+| 32BGRA to 420v | 640x360 | 21.7 ms | 2.4 ms |
+| 420v to 32BGRA | 640x360 | 15.9 ms | 4.0 ms |
+| 420f to 420v (not changed) | 640x360 | 3.8 ms | 3.8 ms |
+
+Playback at 1280x720 with a compositor that renders 32BGRA and an output that asks for 420v went from 6.3 to 27.7 frames a second,
+at 98 and 94 % CPU. No frame was shown out of order.
+
+The overloaded case (the `-Oz` probe inverting 32BGRA at 1280x720) is unchanged within the spread of the runs: 21.2 frames a second
+against 20.7, in three alternating runs each.

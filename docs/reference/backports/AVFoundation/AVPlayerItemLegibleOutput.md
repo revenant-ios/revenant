@@ -18,6 +18,11 @@ delivers nothing, and so does an item with no selected option, as Apple's does. 
 `selectMediaOption:inMediaSelectionGroup:` or `selectMediaOptionAutomaticallyInMediaSelectionGroup:` runs a delivery check at once;
 other changes are seen at the next wake-up.
 
+iOS 6 has no `selectMediaOptionAutomaticallyInMediaSelectionGroup:`. The library adds it (`AVPlayerItem+AutomaticSelection7.m`):
+it asks a fresh item on the same asset what the system chooses by itself, and selects that. The call returns at once and the
+choice arrives when the fresh item is ready, at most 10 seconds later; if the item never becomes ready, the selection stays and
+the reason is printed. A manual choice made meanwhile in the same group wins; a choice in another group changes nothing.
+
 The track is never chosen by position. On the host, the options of an asset with three subtitle tracks (each with a normal and a
 forced option) follow the track order of the file, so a test cannot show the mapping by reordering; it shows that each option
 delivers the text of its own track.
