@@ -1,6 +1,9 @@
 #import <AVFoundation/AVFoundation.h>
 #import <CoreVideo/CoreVideo.h>
 #import "RevenantVideoCompositing.h"
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 NSString *const RevenantCompositionErrorDomain = @"RevenantCompositionErrorDomain";
 
@@ -117,6 +120,60 @@ static int RevenantRangeOf(OSType format)
     return format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ? 1 : 0;
 }
 
+#if defined(__ARM_NEON)
+typedef struct {
+    int16_t lumaBase, luma, vr, ug, vg, ub;
+} RevenantDecodeFactors;
+
+static const RevenantDecodeFactors RevenantDecodeFactorsOf[2] = {
+    {16, 298, 409, -100, -208, 516},
+    {0, 256, 359, -88, -183, 454},
+};
+
+static inline __attribute__((always_inline)) uint8x16_t RevenantDecodeChannel(const int32x4_t luma[4], int32x4_t low, int32x4_t high)
+{
+    int32x4x2_t first = vzipq_s32(low, low), second = vzipq_s32(high, high);
+    int16x8_t left = vcombine_s16(vrshrn_n_s32(vaddq_s32(luma[0], first.val[0]), 8), vrshrn_n_s32(vaddq_s32(luma[1], first.val[1]), 8));
+    int16x8_t right = vcombine_s16(vrshrn_n_s32(vaddq_s32(luma[2], second.val[0]), 8), vrshrn_n_s32(vaddq_s32(luma[3], second.val[1]), 8));
+    return vcombine_u8(vqmovun_s16(left), vqmovun_s16(right));
+}
+
+static size_t RevenantDecodeRow(const uint8_t *luma, const uint8_t *chroma, uint8_t *out, size_t width, int range)
+{
+    const RevenantDecodeFactors f = RevenantDecodeFactorsOf[range];
+    const uint8x8_t lumaBase = vdup_n_u8((uint8_t)f.lumaBase), chromaBase = vdup_n_u8(128);
+    size_t x = 0;
+    for (; x + 16 <= width; x += 16) {
+        __builtin_prefetch(luma + x + 128);
+        __builtin_prefetch(chroma + x + 128);
+        uint8x16_t y = vld1q_u8(luma + x);
+        uint8x8x2_t c = vld2_u8(chroma + x);
+        int16x8_t yLow = vreinterpretq_s16_u16(vsubl_u8(vget_low_u8(y), lumaBase));
+        int16x8_t yHigh = vreinterpretq_s16_u16(vsubl_u8(vget_high_u8(y), lumaBase));
+        int16x8_t cb = vreinterpretq_s16_u16(vsubl_u8(c.val[0], chromaBase));
+        int16x8_t cr = vreinterpretq_s16_u16(vsubl_u8(c.val[1], chromaBase));
+        int32x4_t ys[4] = {
+            vmull_n_s16(vget_low_s16(yLow), f.luma), vmull_n_s16(vget_high_s16(yLow), f.luma),
+            vmull_n_s16(vget_low_s16(yHigh), f.luma), vmull_n_s16(vget_high_s16(yHigh), f.luma),
+        };
+        uint8x16x4_t pixels;
+        pixels.val[0] = RevenantDecodeChannel(ys, vmull_n_s16(vget_low_s16(cb), f.ub), vmull_n_s16(vget_high_s16(cb), f.ub));
+        pixels.val[1] = RevenantDecodeChannel(ys,
+                                              vmlal_n_s16(vmull_n_s16(vget_low_s16(cb), f.ug), vget_low_s16(cr), f.vg),
+                                              vmlal_n_s16(vmull_n_s16(vget_high_s16(cb), f.ug), vget_high_s16(cr), f.vg));
+        pixels.val[2] = RevenantDecodeChannel(ys, vmull_n_s16(vget_low_s16(cr), f.vr), vmull_n_s16(vget_high_s16(cr), f.vr));
+        pixels.val[3] = vdupq_n_u8(255);
+        vst4q_u8(out + x * 4, pixels);
+    }
+    return x;
+}
+#else
+static size_t RevenantDecodeRow(const uint8_t *luma, const uint8_t *chroma, uint8_t *out, size_t width, int range)
+{
+    return 0;
+}
+#endif
+
 static void RevenantDecodeToBGRA(CVPixelBufferRef source, CVPixelBufferRef destination, int range)
 {
     const RevenantDecodeTable *t = &RevenantDecodeTables[range];
@@ -131,7 +188,9 @@ static void RevenantDecodeToBGRA(CVPixelBufferRef source, CVPixelBufferRef desti
         const uint8_t *yRow = luma + y * lumaStride;
         const uint8_t *cRow = chroma + (y >> 1) * chromaStride;
         uint8_t *o = out + y * outStride;
-        for (size_t x = 0; x < width; x++) {
+        size_t done = RevenantDecodeRow(yRow, cRow, o, width, range);
+        o += done * 4;
+        for (size_t x = done; x < width; x++) {
             size_t pair = x & ~(size_t)1;
             int32_t cb = cRow[pair], cr = cRow[pair + 1];
             int32_t ys = t->y[yRow[x]];
@@ -144,34 +203,118 @@ static void RevenantDecodeToBGRA(CVPixelBufferRef source, CVPixelBufferRef desti
     }
 }
 
+typedef struct {
+    const RevenantEncodeTable *table;
+    const uint8_t *in;
+    size_t inStride;
+    uint8_t *luma;
+    size_t lumaStride;
+    uint8_t *chroma;
+    size_t chromaStride;
+    int32_t lumaOffset;
+} RevenantEncodePlanes;
+
+static inline __attribute__((always_inline)) void RevenantEncodeBlock(const RevenantEncodePlanes *e, size_t x, size_t y, size_t columns, size_t rows)
+{
+    const RevenantEncodeTable *t = e->table;
+    int32_t uSum = 0, vSum = 0;
+    for (size_t dy = 0; dy < rows; dy++) {
+        const uint8_t *p = e->in + (y + dy) * e->inStride + x * 4;
+        uint8_t *l = e->luma + (y + dy) * e->lumaStride + x;
+        for (size_t dx = 0; dx < columns; dx++, p += 4) {
+            int32_t b = p[0], g = p[1], r = p[2];
+            l[dx] = RevenantClampByte(((t->yR[r] + t->yG[g] + t->yB[b] + 128) >> 8) + e->lumaOffset);
+            uSum += t->uR[r] + t->uG[g] + t->uB[b];
+            vSum += t->vR[r] + t->vG[g] + t->vB[b];
+        }
+    }
+    int shift = 6 + (int)columns + (int)rows;
+    int32_t half = 1 << (shift - 1);
+    uint8_t *c = e->chroma + (y >> 1) * e->chromaStride + x;
+    c[0] = RevenantClampByte(((uSum + half) >> shift) + 128);
+    c[1] = RevenantClampByte(((vSum + half) >> shift) + 128);
+}
+
+#if defined(__ARM_NEON)
+typedef struct {
+    uint8_t yR, yG, yB, lumaOffset;
+    int16_t uR, uG, uB, vR, vG, vB;
+} RevenantEncodeFactors;
+
+static const RevenantEncodeFactors RevenantEncodeFactorsOf[2] = {
+    {66, 129, 25, 16, -38, -74, 112, 112, -94, -18},
+    {77, 150, 29, 0, -43, -85, 128, 128, -107, -21},
+};
+
+static inline __attribute__((always_inline)) void RevenantEncodeLuma(uint8x16x4_t p, const RevenantEncodeFactors *f, uint8_t *out)
+{
+    const uint8x8_t red = vdup_n_u8(f->yR), green = vdup_n_u8(f->yG), blue = vdup_n_u8(f->yB);
+    uint16x8_t low = vmlal_u8(vmlal_u8(vmull_u8(vget_low_u8(p.val[2]), red), vget_low_u8(p.val[1]), green), vget_low_u8(p.val[0]), blue);
+    uint16x8_t high = vmlal_u8(vmlal_u8(vmull_u8(vget_high_u8(p.val[2]), red), vget_high_u8(p.val[1]), green), vget_high_u8(p.val[0]), blue);
+    vst1q_u8(out, vaddq_u8(vcombine_u8(vrshrn_n_u16(low, 8), vrshrn_n_u16(high, 8)), vdupq_n_u8(f->lumaOffset)));
+}
+
+static inline __attribute__((always_inline)) uint8x8_t RevenantEncodeChroma(int16x8_t r, int16x8_t g, int16x8_t b, int16_t red, int16_t green, int16_t blue)
+{
+    int32x4_t low = vmlal_n_s16(vmlal_n_s16(vmull_n_s16(vget_low_s16(r), red), vget_low_s16(g), green), vget_low_s16(b), blue);
+    int32x4_t high = vmlal_n_s16(vmlal_n_s16(vmull_n_s16(vget_high_s16(r), red), vget_high_s16(g), green), vget_high_s16(b), blue);
+    return vqmovun_s16(vaddq_s16(vcombine_s16(vrshrn_n_s32(low, 10), vrshrn_n_s32(high, 10)), vdupq_n_s16(128)));
+}
+
+static size_t RevenantEncodeRows(const RevenantEncodePlanes *e, size_t y, size_t width, int range)
+{
+    const RevenantEncodeFactors f = RevenantEncodeFactorsOf[range];
+    const uint8_t *first = e->in + y * e->inStride, *second = first + e->inStride;
+    uint8_t *luma = e->luma + y * e->lumaStride, *chroma = e->chroma + (y >> 1) * e->chromaStride;
+    size_t x = 0;
+    for (; x + 16 <= width; x += 16) {
+        __builtin_prefetch(first + x * 4 + 256);
+        __builtin_prefetch(first + x * 4 + 288);
+        __builtin_prefetch(second + x * 4 + 256);
+        __builtin_prefetch(second + x * 4 + 288);
+        uint8x16x4_t top = vld4q_u8(first + x * 4), bottom = vld4q_u8(second + x * 4);
+        RevenantEncodeLuma(top, &f, luma + x);
+        RevenantEncodeLuma(bottom, &f, luma + e->lumaStride + x);
+        int16x8_t b = vreinterpretq_s16_u16(vpadalq_u8(vpaddlq_u8(top.val[0]), bottom.val[0]));
+        int16x8_t g = vreinterpretq_s16_u16(vpadalq_u8(vpaddlq_u8(top.val[1]), bottom.val[1]));
+        int16x8_t r = vreinterpretq_s16_u16(vpadalq_u8(vpaddlq_u8(top.val[2]), bottom.val[2]));
+        uint8x8x2_t pairs;
+        pairs.val[0] = RevenantEncodeChroma(r, g, b, f.uR, f.uG, f.uB);
+        pairs.val[1] = RevenantEncodeChroma(r, g, b, f.vR, f.vG, f.vB);
+        vst2_u8(chroma + x, pairs);
+    }
+    return x;
+}
+#else
+static size_t RevenantEncodeRows(const RevenantEncodePlanes *e, size_t y, size_t width, int range)
+{
+    return 0;
+}
+#endif
+
 static void RevenantEncodeFromBGRA(CVPixelBufferRef source, CVPixelBufferRef destination, int range)
 {
-    const RevenantEncodeTable *t = &RevenantEncodeTables[range];
-    int32_t lumaOffset = range ? 0 : 16;
     size_t width = CVPixelBufferGetWidth(source), height = CVPixelBufferGetHeight(source);
-    const uint8_t *in = CVPixelBufferGetBaseAddress(source);
-    size_t inStride = CVPixelBufferGetBytesPerRow(source);
-    uint8_t *luma = CVPixelBufferGetBaseAddressOfPlane(destination, 0);
-    size_t lumaStride = CVPixelBufferGetBytesPerRowOfPlane(destination, 0);
-    uint8_t *chroma = CVPixelBufferGetBaseAddressOfPlane(destination, 1);
-    size_t chromaStride = CVPixelBufferGetBytesPerRowOfPlane(destination, 1);
-    for (size_t y = 0; y < height; y += 2)
-        for (size_t x = 0; x < width; x += 2) {
-            int32_t uSum = 0, vSum = 0;
-            for (size_t dy = 0; dy < 2; dy++) {
-                const uint8_t *p = in + (y + dy) * inStride + x * 4;
-                uint8_t *l = luma + (y + dy) * lumaStride + x;
-                for (size_t dx = 0; dx < 2; dx++, p += 4) {
-                    int32_t b = p[0], g = p[1], r = p[2];
-                    l[dx] = RevenantClampByte(((t->yR[r] + t->yG[g] + t->yB[b] + 128) >> 8) + lumaOffset);
-                    uSum += t->uR[r] + t->uG[g] + t->uB[b];
-                    vSum += t->vR[r] + t->vG[g] + t->vB[b];
-                }
-            }
-            uint8_t *c = chroma + (y >> 1) * chromaStride + x;
-            c[0] = RevenantClampByte(((uSum + 512) >> 10) + 128);
-            c[1] = RevenantClampByte(((vSum + 512) >> 10) + 128);
-        }
+    size_t evenWidth = width & ~(size_t)1, evenHeight = height & ~(size_t)1;
+    const RevenantEncodePlanes planes = {
+        &RevenantEncodeTables[range],
+        CVPixelBufferGetBaseAddress(source), CVPixelBufferGetBytesPerRow(source),
+        CVPixelBufferGetBaseAddressOfPlane(destination, 0), CVPixelBufferGetBytesPerRowOfPlane(destination, 0),
+        CVPixelBufferGetBaseAddressOfPlane(destination, 1), CVPixelBufferGetBytesPerRowOfPlane(destination, 1),
+        range ? 0 : 16,
+    };
+    for (size_t y = 0; y < evenHeight; y += 2) {
+        for (size_t x = RevenantEncodeRows(&planes, y, evenWidth, range); x < evenWidth; x += 2)
+            RevenantEncodeBlock(&planes, x, y, 2, 2);
+        if (evenWidth < width)
+            RevenantEncodeBlock(&planes, evenWidth, y, 1, 2);
+    }
+    if (evenHeight < height) {
+        for (size_t x = 0; x < evenWidth; x += 2)
+            RevenantEncodeBlock(&planes, x, evenHeight, 2, 1);
+        if (evenWidth < width)
+            RevenantEncodeBlock(&planes, evenWidth, evenHeight, 1, 1);
+    }
 }
 
 static void RevenantRemapBiPlanar(CVPixelBufferRef source, CVPixelBufferRef destination, int fromRange, int toRange)
