@@ -73,6 +73,11 @@
     self.active = 1 - self.active;
 }
 
+- (NSInteger)scoreForPlayer:(id<GKGameModelPlayer>)player
+{
+    return 0;
+}
+
 - (BOOL)isWinForPlayer:(id<GKGameModelPlayer>)player
 {
     return self.stones == 0 && self.active != (NSInteger)player.playerId;
