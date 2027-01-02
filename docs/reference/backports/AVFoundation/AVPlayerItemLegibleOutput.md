@@ -18,6 +18,11 @@ delivers nothing, and so does an item with no selected option, as Apple's does. 
 `selectMediaOption:inMediaSelectionGroup:` or `selectMediaOptionAutomaticallyInMediaSelectionGroup:` runs a delivery check at once;
 other changes are seen at the next wake-up.
 
+iOS 6 has no `selectMediaOptionAutomaticallyInMediaSelectionGroup:`. The library adds it (`AVPlayerItem+AutomaticSelection7.m`):
+it asks a fresh item on the same asset what the system chooses by itself, and selects that. The call returns at once and the
+choice arrives when the fresh item is ready, at most 10 seconds later; if the item never becomes ready, the selection stays and
+the reason is printed. A manual choice made meanwhile in the same group wins; a choice in another group changes nothing.
+
 The track is never chosen by position. On the host, the options of an asset with three subtitle tracks (each with a normal and a
 forced option) follow the track order of the file, so a test cannot show the mapping by reordering; it shows that each option
 delivers the text of its own track.
@@ -28,8 +33,21 @@ delivers the text of its own track.
   (`FE FF` big endian, `FF FE` little endian); the mark is removed. The sample's style records are not applied.
 - A cue is delivered when the item's time reaches its start, and the message's `itemTime` is that start. The delivery is early by
   `advanceIntervalForDelegateInvocation`.
-- A sample is delivered only when its text differs from the previous text, so a run of empty samples gives one message.
-  The first sample is always delivered, even when empty.
+- An empty sample is delivered as an empty array of attributed strings, which clears the text on screen; a cue with text is
+  delivered as an array of one attributed string. Both match macOS (measured, below).
+- Progression: while the item plays, every cue that starts within the advance interval is delivered in order.
+- A jump (a move of the item's time backwards, a move forward of more than one second, or the first check after an option is
+  selected or the track changes) delivers the cue active at the new time, with that cue's start as `itemTime`, unless it is the cue
+  delivered last. The cues the jump passed are not delivered.
+- Measured on macOS with a subtitle movie (cues `A` at 0.5 s, `B` at 1.5 s, `C` at 2.5 s, each followed by an empty sample):
+
+| Case | macOS delivers | The backport |
+| --- | --- | --- |
+| select an option at 0.8 s (inside `Cue`, 0.5 to 1.5 s) | `Cue` at 0.500 | the same |
+| seek back from 1.2 s into the `Cue` on screen, to 0.8 s | nothing | the same |
+| seek back from 2.2 s (an empty cue) to 0.8 s | `A` at 0.500 | the same |
+| seek forward from 0 s to 2.2 s | the empty cue at 2.000 only; `B` is not delivered | the same |
+| play through from 0 s | an empty array at 0.000, `A` at 0.5, empty at 1.0, `B` at 1.5, and so on | the same |
 - The delegate is called on the queue given to `setDelegate:queue:`, with `legibleOutput:didOutputAttributedStrings:nativeSampleBuffers:forItemTime:`.
   `nativeSampleBuffers` carries the sample when the output was created with a subtype list, and is empty otherwise.
 - A backward jump of the item's time (a seek) moves the next cue to the first one that starts after the new time.
@@ -55,7 +73,7 @@ A cue that starts while the item is paused is delivered within 0.5 s of the item
 | --- | --- |
 | `suppressesPlayerRendering` stops the player from drawing the media | the property is kept; the player does not draw subtitles here either, so nothing changes |
 | styles and positions from `tx3g` | the text only |
-| the flush on a seek | not verified; the backport delivers nothing for the cues it passed |
+| a seek forward into a later cue | the cue active at the new time only, as in the table above | the same, for a move of more than one second; a smaller forward move while paused is treated as progression (not measured on macOS) |
 | prompt delivery on resume | within 0.5 s of resuming, see above |
 | the selection is observed by the system | read on each wake-up, so a change is seen within 2 s when no cue is pending |
 
@@ -68,6 +86,10 @@ selection is checked on the device (see the explanation page).
 `frameworks/Backports/tests/avfoundation_legible_read_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_read_main.m`
 natively on macOS and with the backport, whose read is replaced at compile time by one that fails the first time and holds a later read until the test
 releases it. The deliveries of the two runs must be identical: a failed read is retried, and a late read delivers the cue active at its selection.
+
+`frameworks/Backports/tests/avfoundation_legible_timing_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_timing_main.m`
+natively on macOS and with the backport sources, and requires the delegate deliveries (with their item times) to be identical. Each case
+starts from a ready item with the output attached and no option selected, and every select or seek is made at a known item time.
 
 `frameworks/Backports/tests/avfoundation_legible_tracks_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_tracks_main.m`
 with three subtitle tracks (`deu`, `eng`, `fra`), each with a normal and a forced option, and checks the option-to-track mapping.

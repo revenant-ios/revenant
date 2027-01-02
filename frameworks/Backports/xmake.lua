@@ -465,9 +465,12 @@ else
         audiotoolbox_listeners_race = "audiotoolbox_listeners_race_test.lua",
         avfoundation_compositing_export = "avfoundation_compositing_export_test.lua",
         avfoundation_compositing_export_defects = "avfoundation_compositing_export_defects_test.lua",
+        avfoundation_automatic_selection = "avfoundation_automatic_selection_test.lua",
         avfoundation_content_information = "avfoundation_content_information_test.lua",
         avfoundation_legible_output = "avfoundation_legible_output_test.lua",
         avfoundation_legible_tracks = "avfoundation_legible_tracks_test.lua",
+        avfoundation_playback_compositor = "avfoundation_playback_compositor_test.lua",
+        avfoundation_legible_timing = "avfoundation_legible_timing_test.lua",
         avfoundation_legible_read = "avfoundation_legible_read_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
@@ -700,6 +703,9 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_deps("backports_runtime_app", "RevenantWeakProbe", "RevenantMissingProbe", "RevenantSystemProbe", "RevenantStaleUserProbe")
         add_packages("emulator-guest", "emulator", "swiftshader")
         add_tests("hooks_installed")
+        add_tests("automatic_selection")
+        add_tests("legible_read")
+        add_tests("playback_compositor")
         add_tests("foundation_url_components")
         add_tests("foundation_url_resource_values")
         add_tests("foundation_url_local_keys")

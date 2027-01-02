@@ -5,13 +5,6 @@
 #import "RevenantVideoCompositing.h"
 
 static char revenant_export_state_key;
-static NSString *const RevenantCompositionErrorDomain = @"RevenantCompositionErrorDomain";
-
-static NSError *RevenantCompositionError(NSString *reason)
-{
-    return [NSError errorWithDomain:RevenantCompositionErrorDomain code:1
-                           userInfo:@{NSLocalizedDescriptionKey: @"The custom video compositor cannot export on iOS 6", NSLocalizedFailureReasonErrorKey: reason}];
-}
 
 static NSError *RevenantCompositionCancelledError(void)
 {
@@ -24,48 +17,6 @@ static NSMutableSet *RevenantLiveExports(void)
     static dispatch_once_t once;
     dispatch_once(&once, ^{ exports = [NSMutableSet set]; });
     return exports;
-}
-
-static Class RevenantCompositorClassOf(AVVideoComposition *composition)
-{
-    if ([composition respondsToSelector:@selector(customVideoCompositorClass)])
-        return [composition performSelector:@selector(customVideoCompositorClass)];
-    return Nil;
-}
-
-static BOOL RevenantSupportedPixelFormat(id format)
-{
-    OSType type = [format unsignedIntValue];
-    return type == kCVPixelFormatType_32BGRA || type == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        || type == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
-}
-
-static CMPersistentTrackID RevenantTrackIDOf(id value)
-{
-    if ([value isKindOfClass:[NSNumber class]])
-        return (CMPersistentTrackID)[value intValue];
-    CMPersistentTrackID trackID = kCMPersistentTrackID_Invalid;
-    [value getValue:&trackID];
-    return trackID;
-}
-
-static NSSet *RevenantRequiredTrackIDs(AVVideoComposition *composition, AVAsset *asset)
-{
-    NSMutableSet *required = [NSMutableSet set];
-    for (id instruction in composition.instructions) {
-        if ([instruction respondsToSelector:@selector(requiredSourceTrackIDs)]) {
-            NSArray *ids = [instruction performSelector:@selector(requiredSourceTrackIDs)];
-            for (id value in ids)
-                [required addObject:@(RevenantTrackIDOf(value))];
-        } else if ([instruction respondsToSelector:@selector(layerInstructions)]) {
-            for (AVVideoCompositionLayerInstruction *layer in [instruction layerInstructions])
-                [required addObject:@(layer.trackID)];
-        }
-    }
-    if (required.count == 0)
-        for (AVAssetTrack *track in [asset tracksWithMediaType:AVMediaTypeVideo])
-            [required addObject:@(track.trackID)];
-    return required;
 }
 
 @interface RevenantExportState : NSObject
