@@ -136,6 +136,19 @@ static void RevenantCKTakeZoneChanging(id entry, NSString **token, NSUInteger *l
 #pragma mark - CKFetchRecordZoneChangesOperation
 
 @implementation CKFetchRecordZoneChangesOperation
+{
+    NSDictionary<CKRecordZoneID *, CKFetchRecordZoneChangesOptions *> *_optionsByRecordZoneID;
+}
+
+- (NSDictionary<CKRecordZoneID *, CKFetchRecordZoneChangesOptions *> *)optionsByRecordZoneID
+{
+    return _optionsByRecordZoneID;
+}
+
+- (void)setOptionsByRecordZoneID:(NSDictionary<CKRecordZoneID *, CKFetchRecordZoneChangesOptions *> *)optionsByRecordZoneID
+{
+    _optionsByRecordZoneID = [optionsByRecordZoneID copy];
+}
 
 - (instancetype)init
 {
@@ -206,9 +219,9 @@ static void RevenantCKTakeZoneChanging(id entry, NSString **token, NSUInteger *l
         NSArray *keys = nil;
         RevenantCKTakeZoneChanging(self.configurationsByRecordZoneID[zoneID]
                                      ?: self.optionsByRecordZoneID[zoneID], &token, &limit, &keys);
-        previousByZone[zoneID] = token.length ? RevenantCKServerTokenFromData([token dataUsingEncoding:NSUTF8StringEncoding]) : nil;
         NSMutableDictionary *half = [NSMutableDictionary dictionaryWithObject:RevenantCKZoneIDDocument(zoneID) forKey:@"zoneID"];
         if (token.length) {
+            previousByZone[zoneID] = RevenantCKServerTokenFromData([token dataUsingEncoding:NSUTF8StringEncoding]);
             half[@"syncToken"] = token;
         }
         if (limit) {
@@ -229,88 +242,85 @@ static void RevenantCKTakeZoneChanging(id entry, NSString **token, NSUInteger *l
             [strongSelf revenant_finish];
             return;
         }
+        NSArray *answered = [answer[@"zones"] isKindOfClass:[NSArray class]] ? answer[@"zones"] : @[];
         NSMutableDictionary *failures = [NSMutableDictionary dictionary];
-        dispatch_group_t group = dispatch_group_create();
-        for (NSDictionary *document in answer[@"zones"]) {
-            CKRecordZoneID *zoneID = RevenantCKZoneIDFromDocument(document[@"zoneID"]);
-            NSError *zoneError = RevenantCKItemError(document);
-            if (zoneError && zoneID) {
-                @synchronized (failures) {
-                    failures[zoneID] = zoneError;
-                }
-                continue;
-            }
-            if (!zoneID) {
-                continue;
-            }
-            NSMutableArray<CKRecord *> *changed = [NSMutableArray array];
-            for (NSDictionary *record in document[@"records"]) {
-                NSDictionary *placed = RevenantCKAnswerInZone(record, zoneID);
-                CKRecordID *recordID = RevenantCKRecordIDFromDocument(placed);
-                if ([record[@"deleted"] boolValue]) {
-                    NSString *type = [record[@"recordType"] isKindOfClass:[NSString class]] ? record[@"recordType"] : @"";
-                    if (recordID && strongSelf.recordWithIDWasDeletedBlock) {
-                        strongSelf.recordWithIDWasDeletedBlock(recordID, type);
-                    }
-                    continue;
-                }
-                CKRecord *changedRecord = RevenantCKRecordFromResult(placed, nil);
-                if (changedRecord) {
-                    [changed addObject:changedRecord];
-                }
-            }
-            NSString *next = [document[@"syncToken"] isKindOfClass:[NSString class]] ? document[@"syncToken"] : nil;
-            CKServerChangeToken *token = next.length ? RevenantCKServerTokenFromData([next dataUsingEncoding:NSUTF8StringEncoding]) : nil;
-            CKServerChangeToken *previous = previousByZone[zoneID];
-            BOOL moreComing = [document[@"moreComing"] boolValue];
-            __block NSError *downloadError = nil;
-            dispatch_group_enter(group);
-            RevenantCKPrepareRecords(changed, strongSelf, nil,
-                ^(CKRecord *changedRecord, NSError *itemError) {
-                    if (itemError) {
-                        if (!downloadError) {
-                            downloadError = itemError;
-                        }
-                        if (strongSelf.recordWasChangedBlock) {
-                            strongSelf.recordWasChangedBlock(changedRecord.recordID, nil, itemError);
-                        }
-                        return;
-                    }
-                    if (strongSelf.recordChangedBlock) {
-                        strongSelf.recordChangedBlock(changedRecord);
-                    }
-                    if (strongSelf.recordWasChangedBlock) {
-                        strongSelf.recordWasChangedBlock(changedRecord.recordID, changedRecord, nil);
-                    }
-                },
-                ^{
-                    CKServerChangeToken *handedOut = downloadError ? previous : token;
-                    if (downloadError) {
-                        @synchronized (failures) {
-                            if (!failures[zoneID]) {
-                                failures[zoneID] = downloadError;
-                            }
-                        }
-                    } else if (strongSelf.recordZoneChangeTokensUpdatedBlock) {
-                        strongSelf.recordZoneChangeTokensUpdatedBlock(zoneID, handedOut, nil);
-                    }
-                    if (strongSelf.recordZoneFetchCompletionBlock) {
-                        strongSelf.recordZoneFetchCompletionBlock(zoneID, handedOut, nil, downloadError ? NO : moreComing, downloadError);
-                    }
-                    dispatch_group_leave(group);
-                });
-        }
-        dispatch_group_notify(group, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            NSError *overall = nil;
-            @synchronized (failures) {
-                overall = [strongSelf partialFailureWithItems:failures];
-            }
+        [strongSelf revenant_deliverZones:answered from:0 previous:previousByZone failures:failures finished:^{
             if (strongSelf.fetchRecordZoneChangesCompletionBlock) {
-                strongSelf.fetchRecordZoneChangesCompletionBlock(overall);
+                strongSelf.fetchRecordZoneChangesCompletionBlock([strongSelf partialFailureWithItems:failures]);
             }
             [strongSelf revenant_finish];
-        });
+        }];
     }];
+}
+
+- (void)revenant_deliverZones:(NSArray *)zones from:(NSUInteger)first previous:(NSDictionary *)previousByZone
+                     failures:(NSMutableDictionary *)failures finished:(void (^)(void))finished
+{
+    NSUInteger index = first;
+    CKRecordZoneID *zoneID = nil;
+    for (; index < zones.count; index++) {
+        zoneID = RevenantCKZoneIDFromDocument(zones[index][@"zoneID"]);
+        NSError *zoneError = RevenantCKItemError(zones[index]);
+        if (zoneID && !zoneError) {
+            break;
+        }
+        if (zoneID) {
+            failures[zoneID] = zoneError;
+        }
+    }
+    if (index == zones.count) {
+        finished();
+        return;
+    }
+    NSDictionary *document = zones[index];
+    NSMutableArray<CKRecord *> *changed = [NSMutableArray array];
+    for (NSDictionary *record in document[@"records"]) {
+        NSDictionary *placed = RevenantCKAnswerInZone(record, zoneID);
+        CKRecordID *recordID = RevenantCKRecordIDFromDocument(placed);
+        if ([record[@"deleted"] boolValue]) {
+            NSString *type = [record[@"recordType"] isKindOfClass:[NSString class]] ? record[@"recordType"] : @"";
+            if (recordID && self.recordWithIDWasDeletedBlock) {
+                self.recordWithIDWasDeletedBlock(recordID, type);
+            }
+            continue;
+        }
+        CKRecord *changedRecord = RevenantCKRecordFromResult(placed, nil);
+        if (changedRecord) {
+            [changed addObject:changedRecord];
+        }
+    }
+    NSString *next = [document[@"syncToken"] isKindOfClass:[NSString class]] ? document[@"syncToken"] : nil;
+    CKServerChangeToken *token = next.length ? RevenantCKServerTokenFromData([next dataUsingEncoding:NSUTF8StringEncoding]) : nil;
+    CKServerChangeToken *previous = previousByZone[zoneID];
+    BOOL moreComing = [document[@"moreComing"] boolValue];
+    __block NSError *downloadError = nil;
+    RevenantCKPrepareRecords(changed, self, nil,
+        ^(CKRecord *changedRecord, NSError *itemError) {
+            if (itemError) {
+                downloadError = downloadError ?: itemError;
+                if (self.recordWasChangedBlock) {
+                    self.recordWasChangedBlock(changedRecord.recordID, nil, itemError);
+                }
+                return;
+            }
+            if (self.recordChangedBlock) {
+                self.recordChangedBlock(changedRecord);
+            }
+            if (self.recordWasChangedBlock) {
+                self.recordWasChangedBlock(changedRecord.recordID, changedRecord, nil);
+            }
+        },
+        ^{
+            if (downloadError) {
+                failures[zoneID] = downloadError;
+            } else if (self.recordZoneChangeTokensUpdatedBlock) {
+                self.recordZoneChangeTokensUpdatedBlock(zoneID, token, nil);
+            }
+            if (self.recordZoneFetchCompletionBlock) {
+                self.recordZoneFetchCompletionBlock(zoneID, downloadError ? previous : token, nil, downloadError ? NO : moreComing, downloadError);
+            }
+            [self revenant_deliverZones:zones from:index + 1 previous:previousByZone failures:failures finished:finished];
+        });
 }
 
 @end
