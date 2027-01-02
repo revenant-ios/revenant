@@ -21,6 +21,14 @@ are provided on iOS 6.1.3 by these files:
   transform.
 - Colour: the matrix from the colorants to the D50 profile connection space, with the colorants already adapted to D50.
   A conversion is the destination's inverse matrix times the source's matrix, in double precision.
+- The 8-bit pixel path: for three-channel profiles, with 8-bit components that are not premultiplied on input and 8-bit output, a
+  conversion reads each input byte through the 256-entry table, multiplies by a single-precision copy of the matrix,
+  and encodes each output with a table of the destination curve, built once per conversion object: 2561 entries per
+  channel, 16 bits each, on a grid that is uniform within each power-of-two octave from 2^-20 to 1 (128 entries per
+  octave), interpolated between entries. The table is built from the same inverse the general path uses, and agrees
+  with it to 0.003 of an 8-bit step at the worst point. Every other layout and every grey or premultiplied input
+  keeps the general path. The memory is 15408 bytes more per conversion object (three tables of 2561 16-bit entries
+  and the matrix), from 126464 bytes to 141872 bytes.
 - Table profiles (`A2B0` and `B2A0` lookup tables) are not implemented: a profile with them gives NULL. The published
   spaces do not have them.
 - Rendering intent is not used: the profiles have no perceptual table, and the Apple answers for them do not change with
@@ -200,8 +208,40 @@ every colour; the after build is this branch. Means over the runs in brackets, t
 | Image 960 by 640 RGBA8, sRGB to Display P3 (5 runs) | not available (as above) | 475.84 ms (first 481.18 ms) |
 | Video frame 640 by 480 BGRA8, sRGB to Display P3 (20 runs) | not available (as above) | 217.15 ms (first 221.51 ms) |
 
-The image and frame rows cost about 0.75 microseconds a pixel on the phone. The Mac's frame (15 to 18 ms for 1280 by 720,
-about 0.02 microseconds a pixel) is about 40 times faster per pixel; the engine has not been tuned for the A5.
+The image and frame rows cost about 0.25 microseconds a pixel on the phone after the pixel-path change below, where the
+table above had 0.75 to 0.85. The Mac's frame (15 to 18 ms for 1280 by 720, about 0.02 microseconds a pixel) is still
+about ten times faster per pixel.
+
+## The pixel path on the phone
+
+The same programs were run on the phone, locked, before and after the pixel-path change (the branch tip before it,
+`98cb4f513`, and this change). Each row is the mean of 20, 5 or 20 runs, the two builds interleaved in two rounds, and
+the rounds are averaged:
+
+| Conversion | Before | After | Speed |
+| --- | --- | --- | --- |
+| Image 320 by 480 RGBA8, sRGB to Display P3 | 130.6 ms (0.85 us a pixel) | 40.5 ms (0.26 us a pixel) | 3.2 times |
+| Image 960 by 640 RGBA8, sRGB to Display P3 | 528.0 ms (0.86 us a pixel) | 160.2 ms (0.26 us a pixel) | 3.3 times |
+| Video frame 640 by 480 BGRA8, sRGB to Display P3 | 242.4 ms (0.79 us a pixel) | 71.3 ms (0.23 us a pixel) | 3.4 times |
+| General path: image 320 by 480 RGBA8 to RGBA16, sRGB to Display P3 | 140.4 ms (0.92 us a pixel) | 140.9 ms (0.92 us a pixel) | unchanged |
+
+The general path is the same code in both builds, so its row is the control for the machine's load.
+
+The output of the 320 by 480 image is identical to the before build's, byte for byte. The 640 by 480 frame differs in
+2400 of 1228800 bytes, always by one step.
+
+Where the time went, on the phone, per pixel, from the profiling program that includes the engine source:
+
+| Stage | Before | After |
+| --- | --- | --- |
+| Reading and writing the components through the layout | 0.33 us | inside the loop, with the byte offsets fixed per row |
+| The three inverse curve evaluations | 0.26 us | replaced by the three output tables, 0.09 us |
+| The 3x3 matrix | 0.14 us, in double precision | 0.04 us, in single precision |
+| The source lookups | 0.03 us | 0.02 us |
+| The whole conversion | 0.84 us | 0.25 us |
+
+The remaining cost is the loop's stores and its flags for alpha and premultiplication. A NEON version of the matrix and
+the encoding is not written; it is the next step, if the frame rate needs it.
 
 ## Not done
 
@@ -214,7 +254,9 @@ about 0.02 microseconds a pixel) is about 40 times faster per pixel; the engine 
 
 ## The tests
 
-- Host, comparison with macOS: `engine` (`frameworks/Backports/tests/CoreGraphics/engine_test.m`).
+- Host, comparison with macOS: `engine` (`frameworks/Backports/tests/CoreGraphics/engine_test.m`). It also compares the
+  8-bit pixel path with the general path over every pair of the spaces that are matrix and curve, with 8-bit output in
+  four layouts: the grid of 17 levels per channel and 20000 random RGBA pixels, at most one step apart, alpha exact.
 - Host, colour matching against macOS: `matching` (`frameworks/Backports/tests/CoreGraphics/matching_test.m`). It covers
   device RGB, grey and CMYK sources and destinations, sRGB to Display P3, and the pattern refusal. Before this change the
   matching code answered NULL for six device colours. After it, the largest differences from macOS are 0.00005 for
@@ -227,6 +269,7 @@ about 0.02 microseconds a pixel) is about 40 times faster per pixel; the engine 
 - Runtime on iOS 6.1.3: `frameworks/Backports/tests/runtime/cases/colour_conversion.m`, case `colour_conversion`. It
   checks the named spaces, sRGB red to Display P3 (234, 51, 35, within one step), the same-space and device NULLs, a
   chained list against two conversions in sequence, the device and CMYK matches, the pattern refusal, and a 1280 by 720
-  frame. It passed on the emulator with firmware 6.1.3+iPhone4.1, both the positive run and the negative control. The
+  frame, and the 8-bit conversion against the 16-bit conversion (the general path) on a grid and random pixels, within one
+  step. It passed on the emulator with firmware 6.1.3+iPhone4.1, both the positive run and the negative control. The
   device CMYK check is a 12-colour grid at alpha 1 and .5, each colour drawn by the system into a device RGB bitmap and
   held to our match within one 8-bit step. The device has not run the case; the phone numbers are in the timing section.
