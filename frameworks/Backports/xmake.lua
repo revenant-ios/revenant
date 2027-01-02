@@ -439,6 +439,7 @@ else
         coretelephony = "coretelephony_test.lua",
         cloudkit_record = "cloudkit_record_oracle_test.lua",
         cloudkit_request_bodies = "cloudkit_request_bodies_test.lua",
+        cloudkit_credentials = "cloudkit_credentials_test.lua",
         cryptotokenkit_tlv_atr = "cryptotokenkit_tlv_atr_test.lua",
         data_classes = "data_classes_test.lua",
         facts_folder = "facts_folder_test.lua",
