@@ -221,8 +221,15 @@ authenticate the user" (`SettingUpWebServices.html`, Composing Web Service Reque
   the server. Once the response is received, the previous token is no longer valid. It must be discarded and the new,
   returned token used in the next request." The backport keeps it in the keychain, per container and environment, and the
   old NSUserDefaults entries are removed. A private or shared request waits for the previous one of its container and
-  environment, so each request sends the token the response before it returned. A response without a new token discards
-  the stored one, as the reference says the old token is then invalid.
+  environment, so each request sends the token the response before it returned. The stored token is deleted only when the
+  server refuses it, with status 401 or 421 (`ErrorCodes.html`). A request that gets no HTTP answer (no network, a timeout, a
+  lost connection), and any other status such as a 503, keeps the stored token. An answer without a new token keeps the old
+  one too. If the server has already used that token, the next request is refused and the token is deleted then. A token the
+  keychain cannot store is kept, and the error is logged with its OSStatus; the operation reports the server's own answer,
+  and the next request is refused. The private requests of a container run one at a time, and the lane is released before
+  the completion runs, so a completion may send another private request and wait for it. Proved on the host by
+  `cloudkit_transport`, which drives the transport through a loopback server and a store that can fail: a lost connection,
+  a 503, a store failure and a request awaited inside a completion each have a check.
 - **Where the next token is read from.** The reference says a new token is provided in the response, but it does not name
   the key that carries it (`SettingUpWebServices.html`, and the Types, Querying and Modifying pages give no key either). The
   backport reads a top-level `ckWebAuthToken` in the response body, which is the backport's own assumption, taken from the
