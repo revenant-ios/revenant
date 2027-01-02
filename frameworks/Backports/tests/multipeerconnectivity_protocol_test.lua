@@ -38,6 +38,7 @@ local MODES = {
     "large",
     "resource-refused",
     "vanished",
+    "found-once",
 }
 
 local function clang()
