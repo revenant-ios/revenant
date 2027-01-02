@@ -275,6 +275,16 @@ static dispatch_queue_t RevenantRenderQueue(void)
 
 @end
 
+static BOOL RevenantPendingCovers(NSArray *jobs, NSUInteger generation, CMTime time, CMTime step)
+{
+    for (id job in jobs) {
+        RevenantPlaybackJob *pending = job;
+        if (pending.generation == generation && RevenantCovers(pending.time, time, step))
+            return YES;
+    }
+    return NO;
+}
+
 @implementation RevenantPlaybackEngine {
     __weak AVPlayerItem *_item;
     AVVideoComposition *_composition;
@@ -292,7 +302,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
     NSLock *_lock;
     id _link;
     CFAbsoluteTime _lastRead;
-    NSUInteger _inFlight;
+    NSMutableArray *_jobs;
     OSType _sourceFormat;
     OSType _renderFormat;
     OSType _poolFormat;
@@ -313,6 +323,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
         _delivered = kCMTimeInvalid;
         _presented = kCMTimeInvalid;
         _ready = [NSMutableArray array];
+        _jobs = [NSMutableArray array];
         _layers = [NSHashTable weakObjectsHashTable];
     }
     return self;
@@ -586,7 +597,8 @@ static dispatch_queue_t RevenantRenderQueue(void)
     [self requestFramesAheadOfItemTime:now];
     [_lock lock];
     RevenantReadyFrame *ready = _error ? nil : [self readyFrameAtTimeLocked:now];
-    BOOL fresh = ready && (!CMTIME_IS_VALID(_presented) || CMTimeCompare(ready.time, _presented) != 0);
+    BOOL fresh = ready && ready.generation == _generation && _composition && !RevenantPendingCovers(_jobs, _generation, now, RevenantFrameStep(_composition))
+        && (!CMTIME_IS_VALID(_presented) || CMTimeCompare(ready.time, _presented) != 0);
     CVPixelBufferRef frame = fresh ? (CVPixelBufferRef)CFRetain(ready.buffer) : NULL;
     CMTime frameTime = fresh ? ready.time : kCMTimeInvalid;
     OSType renderFormat = _renderFormat;
@@ -671,7 +683,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
         return;
     }
     CMTime step = RevenantFrameStep(_composition);
-    if (_inFlight >= 2 || (CMTIME_IS_VALID(_requestedTime) && RevenantCovers(_requestedTime, time, step))) {
+    if (_jobs.count >= 2 || (CMTIME_IS_VALID(_requestedTime) && RevenantCovers(_requestedTime, time, step))) {
         [_lock unlock];
         return;
     }
@@ -697,7 +709,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
     job.time = frameTime;
     job.source = source;
     job.request = request;
-    _inFlight++;
+    [_jobs addObject:job];
     _requestedTime = frameTime;
     id compositor = _compositor;
     [_lock unlock];
@@ -729,7 +741,7 @@ static dispatch_queue_t RevenantRenderQueue(void)
     if (!error && !cancelled && !composed)
         error = RevenantCompositionError(@"the compositor finished a request without a frame");
     [_lock lock];
-    _inFlight--;
+    [_jobs removeObjectIdenticalTo:job];
     BOOL current = job.generation == _generation;
     BOOL failed = error && current && !_error;
     if (failed)
@@ -759,8 +771,9 @@ static dispatch_queue_t RevenantRenderQueue(void)
     [self requestFramesAheadOfItemTime:time];
     [_lock lock];
     RevenantReadyFrame *frame = _error ? nil : [self readyFrameAtTimeLocked:time];
-    BOOL covers = frame && _composition && RevenantCovers(frame.time, time, CMTimeMultiply(RevenantFrameStep(_composition), 3));
-    BOOL fresh = covers && (!CMTIME_IS_VALID(_delivered) || CMTimeCompare(frame.time, _delivered) != 0);
+    BOOL fresh = frame && _composition && frame.generation == _generation && CMTimeCompare(frame.time, time) <= 0
+        && !RevenantPendingCovers(_jobs, _generation, time, RevenantFrameStep(_composition))
+        && (!CMTIME_IS_VALID(_delivered) || CMTimeCompare(frame.time, _delivered) != 0);
     [_lock unlock];
     return fresh;
 }
