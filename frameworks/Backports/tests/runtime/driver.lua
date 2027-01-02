@@ -12,6 +12,7 @@ local bundle = import("revenant.apple.bundle", {anonymous = true})
 local DEVICE = "iPhone4,1"
 local RELEASE = "6.1.3"
 local BUILD = "10B329"
+local NETWORK = "loopback"
 local IDENTIFIER = "org.revenant.backports-runtime"
 local BUNDLE = "Applications/RevenantBackportsRuntime.app"
 local BINARY = BUNDLE .. "/RevenantBackportsRuntime"
@@ -284,7 +285,7 @@ local function execute(program, firmware, libraries, app, guest, folder, saved, 
         function ()
             return emulator.boot({emulator = program, rootfs = rootfs, identifier = DEVICE, run = folder,
                                   cache = emulator.host_cache(DEVICE, BUILD),
-                                  tmpdir = path.join(folder, "tmp"), network = "isolated", icd = vulkan,
+                                  tmpdir = path.join(folder, "tmp"), network = NETWORK, icd = vulkan,
                                   scale = emulator.time_scale(), deadline = 900,
                                   stop = function ()
                                       return os.isfile(verdict_file)
@@ -400,6 +401,7 @@ function fingerprint(app, guest, libraries, program, firmware, dependencies, sel
         driver = file_hash(DRIVER),
         cases = text_hash(table.concat(case_names(), "\n")),
         selection = table.concat(selection or {}, ","),
+        network = NETWORK,
         image = image_hash(firmware),
         libraries = {},
     }
@@ -410,7 +412,7 @@ function fingerprint(app, guest, libraries, program, firmware, dependencies, sel
         table.insert(identity.dependencies, dependency.name .. "=" .. file_hash(dependency.source))
     end
     local key = text_hash(table.concat({identity.program, identity.app, identity.guest, identity.driver,
-                                        identity.cases, identity.selection, identity.image, table.concat(identity.libraries, ";"),
+                                        identity.cases, identity.selection, identity.network, identity.image, table.concat(identity.libraries, ";"),
                                         table.concat(identity.dependencies, ";")}, ";"))
     return {identity = identity, key = key}
 end
