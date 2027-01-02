@@ -63,6 +63,7 @@ static void print_domain(MACaptionAppearanceDomain domain)
     }
 }
 
+static char observer_token;
 static int local_changes;
 static int darwin_changes;
 
@@ -99,8 +100,10 @@ int main(int argc, char **argv)
             return 0;
         }
         clear_keys();
-        CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), NULL, count_local, kMACaptionAppearanceSettingsChangedNotification, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, count_darwin, kMACaptionAppearanceSettingsChangedNotification, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+        local_changes = 0;
+        darwin_changes = 0;
+        CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), &observer_token, count_local, kMACaptionAppearanceSettingsChangedNotification, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), &observer_token, count_darwin, kMACaptionAppearanceSettingsChangedNotification, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
         printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicDescribesMusicAndSoundForAccessibility UTF8String]);
         printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicTranscribesSpokenDialogForAccessibility UTF8String]);
         printf("constant %s\n", [(__bridge NSString *)MAMediaCharacteristicDescribesVideoForAccessibility UTF8String]);
@@ -130,6 +133,9 @@ int main(int argc, char **argv)
         pump();
         printf("changes after same display local %d darwin %d\n", local_changes, darwin_changes);
         clear_keys();
+        pump();
+        CFNotificationCenterRemoveObserver(CFNotificationCenterGetLocalCenter(), &observer_token, kMACaptionAppearanceSettingsChangedNotification, NULL);
+        CFNotificationCenterRemoveObserver(CFNotificationCenterGetDarwinNotifyCenter(), &observer_token, kMACaptionAppearanceSettingsChangedNotification, NULL);
     }
     return 0;
 }

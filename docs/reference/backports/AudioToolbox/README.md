@@ -53,6 +53,10 @@ A listener calls back for the (object, event) pairs it registers, with `AUListen
   and they agree line for line. The lines cover the sender rule, the object of each registration, removal, disposal, the block
   listener on the main queue, and the run-loop listener on the main run loop.
 
+- The runtime case `audiotoolbox_event_listeners` (`frameworks/Backports/tests/runtime/cases/audiotoolbox_event_listeners.m`) runs
+  `event_listeners_main.m` on the iOS 6.1.3 emulator and compares its 56 lines with `audiotoolbox_event_listeners_expected.h`, which
+  is the macOS output of the same program. It passes in both modes on the emulator.
+
 ## Not built
 
 - The notification interval (`inNotificationInterval`) is measured on macOS: interval 0 delivers every change; with interval 0.1
