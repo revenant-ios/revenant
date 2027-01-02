@@ -176,8 +176,12 @@ made to Apple's service.
 A `CKOperation` is a concurrent `NSOperation`: it is executing until it finishes with its own completion, not when its
 `main` returns. Before, the system took it as finished when `main` returned, so `-cancel` had no effect on a request in
 flight. A modify operation checks for cancellation before it uploads each asset and before it sends `records/modify`. A
-cancelled operation finishes with `CKErrorOperationCancelled` and sends no later request. A request that is already in
+cancelled operation finishes with `CKErrorOperationCancelled` and sends no later request, also when it was cancelled before
+it started. A request that is already in
 flight is not aborted: its answer is delivered as it arrives.
+
+When every request of a fetch or a modify of records fails, as without a network or an account, the operation reports that
+error itself. `CKErrorPartialFailure` means that some items failed and the operation went through.
 
 An operation keeps a strong reference to itself until it finishes, so an operation started without a queue, and released
 before its answer, still reports the answer.

@@ -735,6 +735,56 @@ static void checkCancelBeforeRecordsModify(void)
            "a cancelled operation neither uploads nor sends records/modify");
 }
 
+static void checkCancelBeforeStart(void)
+{
+    NSArray *names = @[@"modify records", @"fetch records", @"modify zones", @"query"];
+    for (NSUInteger index = 0; index < names.count; index++) {
+        resetFakes();
+        gRequest = ^(NSString *path, NSDictionary *body, RevenantCKCompletion completion) {
+            [gPaths addObject:path];
+            completion(@{}, nil);
+        };
+        CKRecordID *recordID = [[CKRecordID alloc] initWithRecordName:@"early"];
+        __block NSUInteger calls = 0;
+        __block BOOL finished = NO;
+        __block NSError *reported = nil;
+        void (^report)(NSError *) = ^(NSError *error) {
+            calls++;
+            reported = error;
+        };
+        CKDatabaseOperation *op = nil;
+        if (index == 0) {
+            CKModifyRecordsOperation *modify = [[CKModifyRecordsOperation alloc] initWithRecordsToSave:nil recordIDsToDelete:@[recordID]];
+            modify.modifyRecordsCompletionBlock = ^(NSArray *saved, NSArray *deleted, NSError *error) { report(error); };
+            op = modify;
+        } else if (index == 1) {
+            CKFetchRecordsOperation *fetch = [[CKFetchRecordsOperation alloc] initWithRecordIDs:@[recordID]];
+            fetch.fetchRecordsCompletionBlock = ^(NSDictionary *records, NSError *error) { report(error); };
+            op = fetch;
+        } else if (index == 2) {
+            CKRecordZone *zone = [[CKRecordZone alloc] initWithZoneName:@"Early"];
+            CKModifyRecordZonesOperation *modify = [[CKModifyRecordZonesOperation alloc] initWithRecordZonesToSave:@[zone] recordZoneIDsToDelete:nil];
+            modify.modifyRecordZonesCompletionBlock = ^(NSArray *saved, NSArray *deleted, NSError *error) { report(error); };
+            op = modify;
+        } else {
+            CKQuery *query = [[CKQuery alloc] initWithRecordType:@"Note" predicate:[NSPredicate predicateWithValue:YES]];
+            CKQueryOperation *find = [[CKQueryOperation alloc] initWithQuery:query];
+            find.queryCompletionBlock = ^(CKQueryCursor *cursor, NSError *error) { report(error); };
+            op = find;
+        }
+        op.database = testDatabase();
+        op.completionBlock = ^{ finished = YES; };
+        [op cancel];
+        [[[NSOperationQueue alloc] init] addOperation:op];
+        awaitFlag(&finished);
+        expect(finished && op.isFinished && !op.isExecuting,
+               [[NSString stringWithFormat:@"%@ cancelled before it starts finishes", names[index]] UTF8String]);
+        expect(calls == 1 && reported.code == CKErrorOperationCancelled,
+               [[NSString stringWithFormat:@"%@ cancelled before it starts reports CKErrorOperationCancelled once", names[index]] UTF8String]);
+        expect(gPaths.count == 0, [[NSString stringWithFormat:@"%@ cancelled before it starts sends nothing", names[index]] UTF8String]);
+    }
+}
+
 static void checkLeaks(void)
 {
     struct LeakCase {
@@ -796,6 +846,7 @@ static void checkOperationFlows(void)
     checkOperationStartedAndReleased();
     checkDeleteBlocks();
     checkCancelBeforeRecordsModify();
+    checkCancelBeforeStart();
     checkLeaks();
     uninstallFakeTransport();
     resetFakes();

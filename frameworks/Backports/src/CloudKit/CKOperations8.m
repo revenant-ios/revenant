@@ -73,10 +73,6 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 
 - (void)start
 {
-    if (self.isCancelled) {
-        [self revenant_finish];
-        return;
-    }
     [self willChangeValueForKey:@"isExecuting"];
     _revenantExecuting = YES;
     [self didChangeValueForKey:@"isExecuting"];
@@ -110,6 +106,10 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 - (void)revenant_send:(NSString *)method path:(NSString *)path body:(NSDictionary *)body
            completion:(void (^)(id answer, NSError *error))completion
 {
+    if (self.isCancelled) {
+        completion(nil, RevenantCKError(CKErrorOperationCancelled, @"The operation was cancelled", nil));
+        return;
+    }
     CKContainer *container = self.container;
     if (!container) {
         completion(nil, RevenantCKBadContainer(nil));
@@ -154,10 +154,6 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 - (void)runMethod:(NSString *)method path:(NSString *)path body:(NSDictionary *)body
       completion:(void (^)(id body, NSError *error))completion
 {
-    if (self.isCancelled) {
-        [self revenant_finish];
-        return;
-    }
     CKOperation *retainedSelf = self;
     [self revenant_send:method path:path body:body completion:^(id answer, NSError *error) {
         CKOperation *strongSelf = retainedSelf;
@@ -204,6 +200,16 @@ static NSError *RevenantCKEmptyRequestError(CKDatabase *database)
 }
 
 @end
+
+static NSError *RevenantCKFailureOfEveryRequest(NSArray *errors)
+{
+    for (id error in errors) {
+        if (![error isKindOfClass:[NSError class]]) {
+            return nil;
+        }
+    }
+    return errors.firstObject;
+}
 
 static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID *recordID, CKRecord *record, NSError *error,
                                  BOOL isDeletion, NSMutableDictionary *failures)
@@ -343,10 +349,6 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
         deletes = restDeletes;
         plans = RevenantCKModifyRecordsPlans(candidates, deletes, self.savePolicy, self.atomic, uploaded, NULL);
     }
-    if (!plans.count && !failures.count) {
-        [self revenant_finish];
-        return;
-    }
     if (self.isCancelled) {
         [self revenant_finishCancelled];
         return;
@@ -357,6 +359,7 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
     }
     CKModifyRecordsOperation *operation = self;
     NSSet *deleteIDs = [NSSet setWithArray:deletes];
+    BOOL failedBeforeRequests = failures.count > 0;
     [self revenant_sendAll:requests completion:^(NSArray *answers, NSArray *errors) {
         NSMutableArray *saved = [NSMutableArray array];
         NSMutableArray *deleted = [NSMutableArray array];
@@ -366,7 +369,9 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
             NSError *requestError = [errors[index] isKindOfClass:[NSError class]] ? errors[index] : nil;
             if (requestError) {
                 for (CKRecord *record in plan[@"saves"]) {
-                    RevenantCKFailRecord(operation, record.recordID, record, requestError, NO, failures);
+                    if (!failures[record.recordID]) {
+                        RevenantCKFailRecord(operation, record.recordID, record, requestError, NO, failures);
+                    }
                 }
                 for (CKRecordID *recordID in plan[@"deletes"]) {
                     RevenantCKFailRecord(operation, recordID, nil, requestError, YES, failures);
@@ -407,7 +412,8 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
                 }
             }
         }
-        NSError *overall = [operation partialFailureWithItems:failures];
+        NSError *overall = (failedBeforeRequests ? nil : RevenantCKFailureOfEveryRequest(errors))
+            ?: [operation partialFailureWithItems:failures];
         if (operation.modifyRecordsCompletionBlock) {
             operation.modifyRecordsCompletionBlock(saved, deleted, overall);
         }
@@ -721,7 +727,8 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
             }
         }
         if (strongSelf.fetchRecordsCompletionBlock) {
-            strongSelf.fetchRecordsCompletionBlock(found, [strongSelf partialFailureWithItems:failures]);
+            strongSelf.fetchRecordsCompletionBlock(found, RevenantCKFailureOfEveryRequest(errors)
+                                                              ?: [strongSelf partialFailureWithItems:failures]);
         }
         [strongSelf revenant_finish];
     }];
