@@ -17,6 +17,16 @@ typedef struct {
     unsigned char a;
 } RevenantSKVertex;
 
+#define RevenantSKMaximumCropDepth 8
+
+enum {
+    RevenantSKRunDraw = 0,
+    RevenantSKRunMask = 1,
+    RevenantSKRunBegin = 2,
+    RevenantSKRunChildren = 3,
+    RevenantSKRunCompose = 4,
+};
+
 typedef struct {
     __unsafe_unretained SKTexture *texture;
     CGImageRef image;
@@ -24,6 +34,9 @@ typedef struct {
     NSUInteger tile;
     NSUInteger first;
     NSUInteger count;
+    NSUInteger kind;
+    NSUInteger depth;
+    int scissor[4];
 } RevenantSKRun;
 
 typedef struct {
@@ -33,23 +46,45 @@ typedef struct {
     CGImageRef image;
     SKBlendMode blendMode;
     NSUInteger tile;
+    BOOL crop;
+    NSUInteger group;
     RevenantSKVertex vertices[6];
 } RevenantSKQuad;
+
+typedef struct {
+    RevenantSKQuad *quads;
+    NSUInteger count;
+    NSUInteger capacity;
+} RevenantSKBuffer;
+
+typedef struct {
+    RevenantSKBuffer children;
+    RevenantSKBuffer mask;
+    RevenantSKQuad **sorted;
+    NSUInteger sortedCount;
+    NSUInteger sortedCapacity;
+} RevenantSKGroup;
 
 typedef struct {
     RevenantSKVertex *vertices;
     NSUInteger vertexCount;
     RevenantSKRun *runs;
     NSUInteger runCount;
-    RevenantSKQuad *quads;
-    NSUInteger quadCount;
-    NSUInteger quadCapacity;
+    RevenantSKBuffer root;
+    NSInteger currentGroup;
+    BOOL currentMask;
+    RevenantSKGroup *groups;
+    NSUInteger groupCount;
+    NSUInteger groupCapacity;
     RevenantSKQuad **sorted;
+    NSUInteger sortedCount;
     NSUInteger sortedCapacity;
     NSUInteger runCapacity;
     NSUInteger vertexCapacity;
     NSUInteger sequence;
     NSUInteger maximumTexture;
+    NSUInteger viewWidth;
+    NSUInteger viewHeight;
 } RevenantSKDrawList;
 
 typedef struct {
@@ -87,6 +122,11 @@ NSUInteger RevenantSKTileCount(size_t width, size_t height, NSUInteger maximum);
 RevenantSKTile RevenantSKTileFor(size_t width, size_t height, NSUInteger maximum, NSUInteger index);
 
 CGAffineTransform RevenantSKSceneTransform(SKScene *scene, CGSize viewSize);
+SKCameraNode *RevenantSKActiveCamera(SKScene *scene);
+BOOL RevenantSKCameraContainsNode(SKCameraNode *camera, SKNode *node);
+NSSet *RevenantSKCameraContainedNodes(SKCameraNode *camera);
+CGPoint RevenantSKScenePointInView(SKScene *scene, CGSize viewSize, CGPoint point);
+CGPoint RevenantSKViewPointInScene(SKScene *scene, CGSize viewSize, CGPoint point);
 void RevenantSKDrawListBuild(RevenantSKDrawList *list, SKScene *scene, CGSize viewSize, NSUInteger maximumTexture);
 void RevenantSKDrawListFree(RevenantSKDrawList *list);
 
