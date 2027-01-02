@@ -427,6 +427,124 @@ Differences measured:
   `containedNodeSet`. The framework's label and shape frames (their text and path bounds) are not implemented.
 - Not checked: a camera whose scale is zero or negative, and a camera in a scene whose size is zero.
 
+## Crop: SKCropNode
+
+A crop node with a mask shows its children only where the mask is. The mask itself is not visible. The rule, measured on the macOS framework (`spritekit_render`, 14 crop scenes):
+
+- The mask's rendered alpha is a threshold: a pixel shows the children when its alpha is above 0.05 (the cut-off lies
+  between 0.05 and 0.051, so the stored alpha byte must be 13 or more). A mask colour of alpha 0.04 hides the children,
+  0.06 shows them; a texture with an alpha ramp shows from the same level. The mask's own `alpha` multiplies into its
+  rendered alpha before the threshold: a mask at alpha 0.5 shows its children in full, and a mask at alpha 0 hides them.
+- The crop node's own `alpha` has no effect on its children, at 0.03, 0.07, 0.2 and 0.5 (measured). A parent's alpha
+  does apply: a parent at 0.5 gives a white child of 127.
+- A crop with a mask is a drawing unit at the crop's `zPosition`: its children are sorted among themselves, and a sibling
+  at a higher z than the crop is drawn over all of them, even a child at a z of 3 (measured with a sibling at z 1).
+- A crop with no mask (`maskNode` nil) draws its children as an ordinary node: they sort with the rest of the scene by
+  their own z (measured: a child at z 3 inside a nil-mask crop is above a sibling at z 1).
+- A hidden mask, or a mask at alpha 0, hides all its children. Nested crops show the intersection of their masks. A mask
+  with several children is the union of them. The mask is in the crop's space, so a moved or rotated crop moves its mask
+  and its children together. Under a camera the mask is scaled with the rest of the scene.
+
+How the backport draws it (`SKGL8.m`): a crop with a mask is one group in the draw list, at the crop's z. The renderer
+draws a group one of two ways, chosen once per frame:
+
+- Stencil, when the GL has a stencil to use. The framebuffer needs 8 stencil bits, or it needs no depth buffer and the
+  GL must advertise `GL_OES_packed_depth_stencil`; then the renderer attaches a packed depth-stencil renderbuffer of the
+  framebuffer's size for that frame, clears its stencil, and detaches it at the end (discarding it when the GL has
+  `GL_EXT_discard_framebuffer`). Nesting level `n` owns stencil bit `n`. The mask is drawn with a program that discards
+  the fragments whose alpha is 0.05 or less, and sets bit `n` only where bits `0` to `n - 1` are already set, so nested
+  masks intersect and a union of mask children is the union of their bits. The children are then drawn straight onto
+  the framebuffer where bits `0` to `n` are set, with no copy, so their blend modes act on the screen as they do in
+  SpriteKit. Bit `n` is cleared in the group's bounding box when the group starts.
+- Offscreen passes, when the GL has no stencil (the iOS 6.1.3 emulator). The mask is drawn into a texture, alpha over
+  clear; the mask's alpha above 0.05 decides where the children show. When every child of the group uses the alpha
+  blend mode, the children are drawn premultiplied into a second texture, cleared to transparent, and that texture is
+  composited over the parent with `ONE, ONE_MINUS_SRC_ALPHA` wherever the mask shows. That is the same colour as
+  drawing the children onto the parent, and it needs no copy of the background. When a child uses another blend mode,
+  the background under the group is copied into the texture first, the children are drawn over the copy, and the copy
+  is drawn back over the parent where the mask shows. A pass saves the framebuffer and the viewport it starts from and
+  restores them when it composites; the textures are kept per nesting level and deleted in `dealloc`. On this path a
+  group whose bounding box is larger than `GL_MAX_TEXTURE_SIZE` is not drawn.
+- The pass textures are the next power of two when the GL advertises none of `GL_OES_texture_npot`,
+  `GL_IMG_texture_npot` or `GL_APPLE_texture_2D_limited_npot`; the composite then samples the used part only. The
+  iPhone 4S advertises none of them, so its passes are power-of-two too.
+
+Nesting is 8 levels deep on both paths; a ninth is not drawn. Both stencil and offscreen paths draw the same pixels on
+the iPhone 4S: 0 of the 614400 pixels of the measured scene differ, for the stencil with an attached buffer and with the
+framebuffer's own packed buffer.
+
+The colour of a sprite is read with `getRed:green:blue:alpha:`; a grey colour such as `whiteColor` can fail that call,
+so the renderer then reads `getWhite:alpha:`. Before this, a white mask had alpha 0 on the emulator and hid its children.
+
+The renderer does not clear the colour buffer; the view does, with its background colour, before each frame, and the
+renderer sets no clear colour of its own. A pass clears its texture with transparent black.
+
+The framebuffer of the iPhone 4S is a PowerVR SGX 543 with GL ES 2.0 (`IMGSGX543`, renderer `PowerVR SGX 543`). It
+advertises `GL_OES_packed_depth_stencil` and a complete `GL_DEPTH24_STENCIL8_OES` framebuffer, and it refuses
+`GL_STENCIL_INDEX8` (`GL_INVALID_ENUM`; no `GL_OES_stencil8`). It advertises no NPOT texture extension.
+
+Measured on the iPhone 4S (`SpriteKitCropPhone`, below). The scene is a 320 by 480 point scene drawn into a 640 by 960
+pixel framebuffer: one 100 point red child at the origin and a 50 point white mask at (25, 25), so the crop shows a
+100 by 100 pixel square. Each frame is cleared, then drawn and waited for on the GPU; 120 frames after 10 warm-up.
+Milliseconds per frame, from three runs, with the range:
+
+| framebuffer | children without the mask | crop | crop over the children |
+| --- | --- | --- | --- |
+| colour only, offscreen passes (a depth buffer makes the renderer use them) | 3.61 | 6.33 | 2.7 |
+| colour only, stencil attached by the renderer for the frame | 2.44 to 2.46 | 4.42 | 2.0 |
+| packed depth-stencil attached to the whole frame, stencil | 4.54 to 4.56 | 4.57 to 4.59 | 0.03 |
+
+Before the change, the offscreen passes copied the background for every group and used power-of-two textures without
+the NPOT extension; an earlier version of the phone check measured 85 ms per frame for that form. Attaching a packed depth-stencil buffer
+to the whole frame costs about 2.4 ms a frame on this chip even without a crop, so the renderer attaches one only for
+frames with a mask group.
+
+The phone check is `frameworks/Backports/tests/SpriteKit/crop_phone_main.m`, the target `SpriteKitCropPhone`
+(`set_group("device")`, built with the `revenant::apple-ios` rule, which links with the pinned ld64 and runs on the
+phone; the Xcode linker's output crashes there). It renders the scene in the three framebuffers, requires the stencil
+output to equal the offscreen output pixel for pixel, requires no red left of the mask, and requires that a crop drawn
+without its mask differ from the masked one. Its exit status is 0 when all hold. It is not run by `xmake test`; build it
+with `xmake build -P . SpriteKitCropPhone`, copy the binary to the phone with `xmake l frameworks/SwiftUI/tools/device.lua
+copy`, and run it with `xmake device run`, under the phone lock.
+
+The emulator's GL (`--graphics software`) has no packed depth-stencil, no stencil and no NPOT extension, so
+`spritekit_crop` runs the offscreen passes there, and it passes. On this emulator `glCopyTexSubImage2D` copies nothing
+(the copied texture stays black, with no error), and `glGetFloatv(GL_COLOR_CLEAR_VALUE)` and the framebuffer attachment
+queries fail. The renderer treats a failed query as unknown: with no attachment answer, it takes the offscreen path and
+attaches nothing. The copy is the one step the emulator gets wrong, so the emulator check does not run a group with a
+non-alpha child blend mode.
+
+The host comparison below runs the CPU rasteriser of the same draw list (`render_main.m`), which checks the mask rule
+and the order of the groups, and its negative control (a crop drawn without its mask) must differ. The GL paths are
+checked on the emulator (offscreen passes) and on the iPhone 4S (stencil and offscreen).
+
+Compared with `SKRenderer` (`spritekit_render`, the crop scenes):
+
+| scenes | largest difference | mean difference | limit (largest, mean) |
+| --- | --- | --- | --- |
+| opaque mask, nil mask, nested, two-sprite union, hidden and transparent masks, z unit, alpha, rotated and moved, under a camera, threshold 0.04 and 0.06, texture ramp | 0 | 0 | 2, 2 |
+| label mask (`Hg`, 120 points, one 400 point child) | 255 | 0.82 | 255, 1 |
+| shape mask (an ellipse, one 400 point child) | 255 | 0.22 | 255, 1 |
+
+The label and shape differences are the raster's edge pixels: an edge pixel whose alpha lies at the threshold is drawn
+in one renderer and not the other, which is a full 255 in the crop. 386 of 120000 values for the label and 175 for the
+shape. The limits in `spritekit_render_test.lua` are these measured values.
+
+Open, not done:
+
+- Blend modes other than alpha on the offscreen path. They depend on the background copy, which the emulator does not
+  run; the check on the phone never reaches that path, because the phone has the stencil. Nothing checks them.
+- The cost of the copying path (a full copy of the group's region per group) on a GL without stencil: not measured on
+  a device that has no stencil. The iPhone 3GS and 4 may be such devices; their GL was not measured.
+- The premultiplied layer path costs about 2.7 ms over the children on the iPhone 4S, the stencil 2.0 ms; both were
+  measured with one crop size only.
+- A crop inside a mask. The backport does not draw a crop inside a mask; the framework's behaviour is not measured.
+- Nesting deeper than 8, and a group whose bounding box is larger than the texture limit on the offscreen path.
+- The framework's own limit on nesting, and whether its masks are computed at the view's resolution.
+- A framebuffer with a depth buffer of its own and no stencil takes the offscreen passes; that framebuffer's depth
+  buffer is not measured.
+- The phone check is a build target with a documented run, not a test in the `xmake test` run.
+
 ## Drawing: batches and the OpenGL ES 2 layer
 
 The view draws the scene each frame in two steps. `frameworks/Backports/src/SpriteKit/SKRender8.m` (plain C and

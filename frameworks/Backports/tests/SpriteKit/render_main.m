@@ -153,8 +153,41 @@ static void Sample(TextureData *texture, float u, float v, float *out)
 
 static void Rasterise(RevenantSKDrawList *list, float *target, NSUInteger width, NSUInteger height)
 {
+    float *current = target;
+    float *parentTarget[RevenantSKMaximumCropDepth] = {NULL};
+    float *maskBuffer[RevenantSKMaximumCropDepth] = {NULL};
+    float *childBuffer[RevenantSKMaximumCropDepth] = {NULL};
     for (NSUInteger r = 0; r < list->runCount; r++) {
         RevenantSKRun run = list->runs[r];
+        NSUInteger level = run.depth;
+        if (run.kind == RevenantSKRunBegin) {
+            parentTarget[level] = current;
+            maskBuffer[level] = calloc(width * height, sizeof(float));
+            continue;
+        }
+        if (run.kind == RevenantSKRunChildren) {
+            childBuffer[level] = malloc(width * height * 3 * sizeof(float));
+            memcpy(childBuffer[level], parentTarget[level], width * height * 3 * sizeof(float));
+            current = childBuffer[level];
+            continue;
+        }
+        if (run.kind == RevenantSKRunCompose) {
+            float *mask = maskBuffer[level], *child = childBuffer[level], *parent = parentTarget[level];
+            for (int y = run.scissor[1]; y < run.scissor[1] + run.scissor[3]; y++) {
+                for (int x = run.scissor[0]; x < run.scissor[0] + run.scissor[2]; x++) {
+                    NSUInteger pixel = (height - 1 - y) * width + x;
+                    if (mask[pixel] > 0.05f) {
+                        memcpy(parent + pixel * 3, child + pixel * 3, 3 * sizeof(float));
+                    }
+                }
+            }
+            free(mask);
+            free(child);
+            maskBuffer[level] = NULL;
+            childBuffer[level] = NULL;
+            current = parent;
+            continue;
+        }
         TextureData *texture = run.image != NULL ? DataOfImage(run.image) : DataOfTexture(run.texture);
         for (NSUInteger t = run.first; t < run.first + run.count; t += 3) {
             RevenantSKVertex *a = &list->vertices[t], *b = &list->vertices[t + 1], *c = &list->vertices[t + 2];
@@ -181,8 +214,13 @@ static void Rasterise(RevenantSKDrawList *list, float *target, NSUInteger width,
                     Sample(texture, u, v, tex);
                     float src[4];
                     for (int k = 0; k < 4; k++) src[k] = tex[k] * vc[k];
-                    float *dst = target + ((height - 1 - py) * width + px) * 3;
-                    Blend(run.blendMode, src, src[3], dst);
+                    NSUInteger pixel = (height - 1 - py) * width + px;
+                    if (run.kind == RevenantSKRunMask) {
+                        float *m = maskBuffer[level] + pixel;
+                        *m = src[3] + *m * (1 - src[3]);
+                        continue;
+                    }
+                    Blend(run.blendMode, src, src[3], current + pixel * 3);
                 }
             }
         }
@@ -231,15 +269,21 @@ static void Compare(const char *label, NSData *reference, float *ours, NSUIntege
 
 typedef void (^Setup)(SKScene *scene);
 
-static void RunScene(const char *label, CGSize sceneSize, CGSize size, SKSceneScaleMode mode, CGPoint anchor, Setup setup)
+static SKScene *BuildScene(CGSize sceneSize, SKSceneScaleMode mode, CGPoint anchor, Setup setup)
 {
     SKScene *scene = [SKScene sceneWithSize:sceneSize];
     scene.scaleMode = mode;
     scene.anchorPoint = anchor;
     scene.backgroundColor = [NSColor blackColor];
     setup(scene);
+    return scene;
+}
+
+static void RunPair(const char *label, CGSize sceneSize, CGSize size, SKSceneScaleMode mode, CGPoint anchor, Setup referenceSetup, Setup backportSetup)
+{
     NSUInteger width = (NSUInteger)size.width, height = (NSUInteger)size.height;
-    NSData *reference = Reference(scene, width, height);
+    NSData *expected = Reference(BuildScene(sceneSize, mode, anchor, referenceSetup), width, height);
+    SKScene *scene = BuildScene(sceneSize, mode, anchor, backportSetup);
     RevenantSKDrawList list = {0};
     BOOL tiled = getenv("REVENANT_RENDER_NOTILE") == NULL;
     RevenantSKDrawListBuild(&list, scene, CGSizeMake(width, height), tiled ? gTextureLimit : NSUIntegerMax);
@@ -269,9 +313,14 @@ static void RunScene(const char *label, CGSize sceneSize, CGSize size, SKSceneSc
     }
     float *target = calloc(width * height * 3, sizeof(float));
     Rasterise(&list, target, width, height);
-    Compare(label, reference, target, width, height);
+    Compare(label, expected, target, width, height);
     free(target);
     RevenantSKDrawListFree(&list);
+}
+
+static void RunScene(const char *label, CGSize sceneSize, CGSize size, SKSceneScaleMode mode, CGPoint anchor, Setup setup)
+{
+    RunPair(label, sceneSize, size, mode, anchor, setup, setup);
 }
 
 static void Run(const char *label, CGSize size, SKSceneScaleMode mode, CGPoint anchor, Setup setup)
@@ -291,6 +340,27 @@ static SKCameraNode *CameraSetup(SKScene *scene, CGPoint position, CGFloat xScal
         [scene addChild:camera];
     }
     return camera;
+}
+
+static SKCropNode *CropWith(SKNode *mask)
+{
+    SKCropNode *crop = [SKCropNode node];
+    crop.maskNode = mask;
+    return crop;
+}
+
+static SKTexture *RampTexture(NSUInteger width)
+{
+    unsigned char *pixels = malloc(width * 4);
+    for (NSUInteger i = 0; i < width; i++) {
+        pixels[i * 4] = 255;
+        pixels[i * 4 + 1] = 255;
+        pixels[i * 4 + 2] = 255;
+        pixels[i * 4 + 3] = (unsigned char)((i * 255) / (width - 1));
+    }
+    SKTexture *texture = MakeTexture(width, 1, pixels);
+    free(pixels);
+    return texture;
 }
 
 static SKSpriteNode *Box(NSColor *colour, CGFloat size, CGFloat x, CGFloat y, CGFloat z)
@@ -667,6 +737,123 @@ int main(void)
             [rig addChild:camera];
             [s addChild:Box([NSColor blueColor], 30, 10, 10, 0)];
             [s addChild:Box([NSColor redColor], 20, 60, 60, 1)];
+        });
+        RunPair("negative control crop drawn without its mask", square, square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKCropNode *c = CropWith(Box([NSColor whiteColor], 50, 25, 25, 0));
+            [c addChild:Box([NSColor redColor], 100, 0, 0, 0)];
+            [s addChild:c];
+        }, ^(SKScene *s) {
+            SKCropNode *c = [SKCropNode node];
+            [c addChild:Box([NSColor redColor], 100, 0, 0, 0)];
+            [s addChild:c];
+        });
+        Run("crop opaque mask", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKCropNode *c = CropWith(Box([NSColor whiteColor], 50, 25, 25, 0));
+            [c addChild:Box([NSColor redColor], 100, 0, 0, 0)];
+            [s addChild:c];
+        });
+        Run("crop nil mask draws children", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKCropNode *c = [SKCropNode node];
+            [c addChild:Box([NSColor redColor], 40, 30, 30, 0)];
+            [s addChild:c];
+        });
+        Run("crop mask alpha 0.04 hides", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKCropNode *c = CropWith(Box([NSColor colorWithWhite:1 alpha:0.04] , 50, 25, 25, 0));
+            [c addChild:Box([NSColor redColor], 100, 0, 0, 0)];
+            [s addChild:c];
+        });
+        Run("crop mask alpha 0.06 shows", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKCropNode *c = CropWith(Box([NSColor colorWithWhite:1 alpha:0.06] , 50, 25, 25, 0));
+            [c addChild:Box([NSColor redColor], 100, 0, 0, 0)];
+            [s addChild:c];
+        });
+        Run("crop texture ramp mask", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKTexture *ramp = RampTexture(100);
+            SKSpriteNode *m = [SKSpriteNode spriteNodeWithTexture:ramp size:CGSizeMake(100, 60)];
+            m.anchorPoint = CGPointMake(0, 0);
+            m.position = CGPointMake(0, 20);
+            SKCropNode *c = CropWith(m);
+            [c addChild:Box([NSColor blueColor], 100, 0, 0, 0)];
+            [s addChild:c];
+        });
+        Run("crop nested", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKCropNode *outer = CropWith(Box([NSColor whiteColor], 60, 20, 20, 0));
+            SKCropNode *inner = CropWith(Box([NSColor whiteColor], 60, 40, 40, 0));
+            [inner addChild:Box([NSColor redColor], 100, 0, 0, 0)];
+            [outer addChild:inner];
+            [s addChild:outer];
+        });
+        Run("crop mask with two sprites", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKNode *mask = [SKNode node];
+            mask.position = CGPointMake(25, 25);
+            [mask addChild:Box([NSColor whiteColor], 20, 0, 0, 0)];
+            [mask addChild:Box([NSColor whiteColor], 20, 30, 30, 0)];
+            SKCropNode *c = CropWith(mask);
+            [c addChild:Box([NSColor redColor], 100, 0, 0, 0)];
+            [s addChild:c];
+        });
+        RunScene("crop label mask", large, large, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKLabelNode *label = [SKLabelNode labelNodeWithText:@"Hg"];
+            label.fontName = @"Helvetica-Bold";
+            label.fontSize = 120;
+            label.position = CGPointMake(30, 80);
+            label.fontColor = [NSColor whiteColor];
+            SKCropNode *c = CropWith(label);
+            [c addChild:Box([NSColor redColor], 400, 0, 0, 0)];
+            [s addChild:c];
+        });
+        RunScene("crop shape mask", large, large, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CGPathRef path = CGPathCreateWithEllipseInRect(CGRectMake(60, 60, 200, 200), NULL);
+            SKShapeNode *shape = [SKShapeNode shapeNodeWithPath:path];
+            CGPathRelease(path);
+            shape.fillColor = [NSColor whiteColor];
+            shape.strokeColor = [NSColor clearColor];
+            SKCropNode *c = CropWith(shape);
+            [c addChild:Box([NSColor redColor], 400, 0, 0, 0)];
+            [s addChild:c];
+        });
+        Run("crop hidden and transparent masks", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKSpriteNode *hidden = Box([NSColor whiteColor], 30, 0, 0, 0);
+            hidden.hidden = YES;
+            SKCropNode *c = CropWith(hidden);
+            [c addChild:Box([NSColor redColor], 100, 0, 0, 0)];
+            [s addChild:c];
+            SKSpriteNode *clear = Box([NSColor whiteColor], 30, 60, 60, 0);
+            clear.alpha = 0;
+            SKCropNode *d = CropWith(clear);
+            [d addChild:Box([NSColor blueColor], 100, 0, 0, 0)];
+            [s addChild:d];
+        });
+        Run("crop z unit below a sibling", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKCropNode *c = CropWith(Box([NSColor whiteColor], 50, 25, 25, 0));
+            c.zPosition = 0;
+            [c addChild:Box([NSColor redColor], 100, 0, 0, 3)];
+            [s addChild:c];
+            [s addChild:Box([NSColor blueColor], 60, 20, 20, 1)];
+        });
+        Run("crop child alpha and parent alpha", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKNode *parent = [SKNode node];
+            parent.alpha = 0.5;
+            [s addChild:parent];
+            SKCropNode *c = CropWith(Box([NSColor whiteColor], 50, 25, 25, 0));
+            c.alpha = 0.3;
+            SKSpriteNode *child = Box([NSColor redColor], 100, 0, 0, 0);
+            child.alpha = 0.8;
+            [c addChild:child];
+            [parent addChild:c];
+        });
+        Run("crop rotated and moved", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKCropNode *c = CropWith(Box([NSColor whiteColor], 40, 0, 0, 0));
+            c.position = CGPointMake(50, 40);
+            c.zRotation = 0.5;
+            [c addChild:Box([NSColor redColor], 100, -50, -40, 0)];
+            [s addChild:c];
+        });
+        Run("crop under camera", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            CameraSetup(s, CGPointMake(40, 40), 1.5, 1.5, 0.2, YES);
+            SKCropNode *c = CropWith(Box([NSColor whiteColor], 50, 25, 25, 0));
+            [c addChild:Box([NSColor redColor], 100, 0, 0, 0)];
+            [s addChild:c];
         });
         Run("centerRect 1/3 inset", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
             SKSpriteNode *n = [SKSpriteNode spriteNodeWithTexture:plain size:CGSizeMake(60, 60)];
