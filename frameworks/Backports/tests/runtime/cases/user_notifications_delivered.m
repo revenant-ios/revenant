@@ -58,6 +58,15 @@ REVENANT_CASE(user_notifications_delivered)
                             ![listed containsObject:@"revenant-a"] && [listed containsObject:@"revenant-b"],
                             [listed componentsJoinedByString:@","], negative);
 
+    revenant_delivered_add(center, @"revenant-b");
+    listed = revenant_delivered_identifiers(center);
+    NSUInteger listedTwice = 0;
+    for (NSString *identifier in listed)
+        if ([identifier isEqualToString:@"revenant-b"])
+            listedTwice++;
+    revenant_delivered_flag(@"a notification delivered again with an identifier it has replaces the listed one",
+                            listedTwice == 1, [listed componentsJoinedByString:@","], negative);
+
     [center removeAllDeliveredNotifications];
     listed = revenant_delivered_identifiers(center);
     revenant_delivered_flag(@"removeAllDelivered leaves nothing delivered", listed.count == 0,

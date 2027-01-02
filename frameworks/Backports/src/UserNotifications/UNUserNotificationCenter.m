@@ -1,4 +1,5 @@
 #import "RevenantUserNotificationCenter.h"
+#import "RevenantNotificationRecords.h"
 #import "../RevenantSayOnce.h"
 #import <AudioToolbox/AudioToolbox.h>
 #import <objc/runtime.h>
@@ -261,7 +262,7 @@ static void revenant_store(NSString *key, NSArray *value)
     [defaults synchronize];
 }
 
-static void revenant_record_fired(void)
+static NSSet *revenant_pending_identifiers(void)
 {
     NSMutableSet *pending = [NSMutableSet set];
     for (UILocalNotification *notification in [UIApplication sharedApplication].scheduledLocalNotifications) {
@@ -269,41 +270,65 @@ static void revenant_record_fired(void)
         if (request)
             [pending addObject:request.identifier];
     }
-    NSDate *now = [NSDate date];
-    NSMutableArray *delivered = [revenant_stored(RevenantDeliveredKey) mutableCopy];
-    BOOL changed = NO;
-    for (NSDictionary *entry in revenant_stored(RevenantScheduledKey)) {
-        UNNotificationRequest *request = [NSKeyedUnarchiver unarchiveObjectWithData:entry[@"request"]];
-        NSDate *fire = entry[@"fire"];
-        if (![request isKindOfClass:[UNNotificationRequest class]] || [pending containsObject:request.identifier])
-            continue;
-        if ([fire compare:now] == NSOrderedDescending)
-            continue;
-        UNNotification *notification = [UNNotification notificationWithRequest:request date:fire];
-        [delivered addObject:[NSKeyedArchiver archivedDataWithRootObject:notification]];
-        changed = YES;
-    }
-    if (changed)
-        revenant_store(RevenantDeliveredKey, delivered);
+    return pending;
 }
 
-static void revenant_snapshot_scheduled(void)
+static void revenant_record_fired(void)
+{
+    NSArray *remaining = nil;
+    NSArray *fired = RevenantFiredRecords(revenant_stored(RevenantScheduledKey), revenant_pending_identifiers(), [NSDate date], &remaining);
+    if (!fired.count)
+        return;
+    NSArray *delivered = revenant_stored(RevenantDeliveredKey);
+    for (NSDictionary *record in fired)
+        delivered = RevenantRecordDelivered(delivered, record);
+    revenant_store(RevenantDeliveredKey, delivered);
+    revenant_store(RevenantScheduledKey, remaining);
+}
+
+static NSArray *revenant_snapshot_entries(void)
 {
     NSMutableArray *entries = [NSMutableArray array];
     for (UILocalNotification *notification in [UIApplication sharedApplication].scheduledLocalNotifications) {
         UNNotificationRequest *request = revenant_request_of(notification);
-        if (request && notification.fireDate)
-            [entries addObject:@{@"request": [NSKeyedArchiver archivedDataWithRootObject:request], @"fire": notification.fireDate}];
+        if (!request || !notification.fireDate)
+            continue;
+        NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithDictionary:@{
+            @"identifier": request.identifier,
+            @"request": [NSKeyedArchiver archivedDataWithRootObject:request],
+            @"fire": notification.fireDate,
+            @"unit": @(notification.repeatInterval)}];
+        if (notification.repeatCalendar)
+            entry[@"calendar"] = [NSKeyedArchiver archivedDataWithRootObject:notification.repeatCalendar];
+        [entries addObject:entry];
+    }
+    return entries;
+}
+
+static void revenant_snapshot_scheduled(NSString *replaced)
+{
+    NSMutableDictionary *stored = [NSMutableDictionary dictionary];
+    for (NSDictionary *entry in revenant_stored(RevenantScheduledKey))
+        stored[entry[@"identifier"]] = entry;
+    NSMutableArray *entries = [NSMutableArray array];
+    for (NSDictionary *snapshot in revenant_snapshot_entries()) {
+        NSDictionary *entry = snapshot;
+        NSDictionary *old = stored[snapshot[@"identifier"]];
+        if (old && [snapshot[@"unit"] unsignedIntegerValue] && ![snapshot[@"identifier"] isEqualToString:replaced]
+            && [old[@"fire"] compare:snapshot[@"fire"]] == NSOrderedDescending) {
+            NSMutableDictionary *kept = [snapshot mutableCopy];
+            kept[@"fire"] = old[@"fire"];
+            entry = kept;
+        }
+        [entries addObject:entry];
     }
     revenant_store(RevenantScheduledKey, entries);
 }
 
 static void revenant_record_delivered(UNNotificationRequest *request, NSDate *date)
 {
-    UNNotification *notification = [UNNotification notificationWithRequest:request date:date];
-    NSMutableArray *delivered = [revenant_stored(RevenantDeliveredKey) mutableCopy];
-    [delivered addObject:[NSKeyedArchiver archivedDataWithRootObject:notification]];
-    revenant_store(RevenantDeliveredKey, delivered);
+    NSDictionary *record = @{@"identifier": request.identifier, @"request": [NSKeyedArchiver archivedDataWithRootObject:request], @"date": date};
+    revenant_store(RevenantDeliveredKey, RevenantRecordDelivered(revenant_stored(RevenantDeliveredKey), record));
 }
 
 static void revenant_cancel_presented(NSString *identifier)
@@ -315,21 +340,13 @@ static void revenant_cancel_presented(NSString *identifier)
     [[UIApplication sharedApplication] cancelLocalNotification:presented];
 }
 
-static void revenant_remove_delivered(BOOL (^matches)(UNNotification *notification))
+static void revenant_remove_delivered(NSSet *identifiers)
 {
     revenant_record_fired();
-    NSMutableArray *kept = [NSMutableArray array];
-    for (NSData *archived in revenant_stored(RevenantDeliveredKey)) {
-        UNNotification *notification = [NSKeyedUnarchiver unarchiveObjectWithData:archived];
-        if (![notification isKindOfClass:[UNNotification class]])
-            continue;
-        if (matches(notification)) {
-            revenant_cancel_presented(notification.request.identifier);
-            continue;
-        }
-        [kept addObject:archived];
-    }
-    revenant_store(RevenantDeliveredKey, kept);
+    for (NSDictionary *record in revenant_stored(RevenantDeliveredKey))
+        if (!identifiers || [identifiers containsObject:record[@"identifier"]])
+            revenant_cancel_presented(record[@"identifier"]);
+    revenant_store(RevenantDeliveredKey, RevenantRemoveDelivered(revenant_stored(RevenantDeliveredKey), identifiers));
 }
 
 static NSInteger revenant_highest_unit(NSDateComponents *components)
@@ -762,7 +779,7 @@ static id <UNUserNotificationCenterDelegate> revenant_responder(id <UNUserNotifi
                     revenant_record_delivered(request, [NSDate date]);
                     revenant_presented_notifications()[request.identifier] = notification;
                 }
-                revenant_snapshot_scheduled();
+                revenant_snapshot_scheduled(request.identifier);
             });
     }
     dispatch_async(revenant_center_queue(), ^{
@@ -823,7 +840,7 @@ static id <UNUserNotificationCenterDelegate> revenant_responder(id <UNUserNotifi
             if (request && [wanted containsObject:request.identifier])
                 [application cancelLocalNotification:pending];
         }
-        revenant_snapshot_scheduled();
+        revenant_snapshot_scheduled(nil);
     });
     [[RevenantRegionMonitor revenant_sharedMonitor] revenant_removeRequestsWithIdentifiers:wanted];
 }
@@ -836,7 +853,7 @@ static id <UNUserNotificationCenterDelegate> revenant_responder(id <UNUserNotifi
         for (UILocalNotification *pending in application.scheduledLocalNotifications)
             if (revenant_request_of(pending))
                 [application cancelLocalNotification:pending];
-        revenant_snapshot_scheduled();
+        revenant_snapshot_scheduled(nil);
     });
     [[RevenantRegionMonitor revenant_sharedMonitor] revenant_removeRequestsWithIdentifiers:nil];
 }
@@ -846,10 +863,10 @@ static id <UNUserNotificationCenterDelegate> revenant_responder(id <UNUserNotifi
     __block NSMutableArray *notifications = [NSMutableArray array];
     revenant_on_main(^{
         revenant_record_fired();
-        for (NSData *archived in revenant_stored(RevenantDeliveredKey)) {
-            UNNotification *notification = [NSKeyedUnarchiver unarchiveObjectWithData:archived];
-            if ([notification isKindOfClass:[UNNotification class]])
-                [notifications addObject:notification];
+        for (NSDictionary *record in revenant_stored(RevenantDeliveredKey)) {
+            UNNotificationRequest *request = [NSKeyedUnarchiver unarchiveObjectWithData:record[@"request"]];
+            if ([request isKindOfClass:[UNNotificationRequest class]])
+                [notifications addObject:[UNNotification notificationWithRequest:request date:record[@"date"]]];
         }
     });
     void (^done)(NSArray *) = [completionHandler copy];
@@ -862,18 +879,14 @@ static id <UNUserNotificationCenterDelegate> revenant_responder(id <UNUserNotifi
 {
     NSSet *wanted = [NSSet setWithArray:identifiers ?: @[]];
     revenant_on_main(^{
-        revenant_remove_delivered(^BOOL(UNNotification *notification) {
-            return [wanted containsObject:notification.request.identifier];
-        });
+        revenant_remove_delivered(wanted);
     });
 }
 
 - (void)removeAllDeliveredNotifications
 {
     revenant_on_main(^{
-        revenant_remove_delivered(^BOOL(UNNotification *notification) {
-            return YES;
-        });
+        revenant_remove_delivered(nil);
     });
 }
 
@@ -896,6 +909,7 @@ static id <UNUserNotificationCenterDelegate> revenant_responder(id <UNUserNotifi
         }];
         return;
     }
+    revenant_remove_delivered([NSSet setWithObject:request.identifier]);
     id <UNUserNotificationCenterDelegate> responder =
         revenant_responder(_delegate, @selector(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:));
     UNNotificationResponse *response = [UNNotificationResponse responseWithNotification:notification
