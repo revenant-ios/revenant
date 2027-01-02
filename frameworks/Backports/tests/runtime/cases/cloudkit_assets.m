@@ -206,6 +206,7 @@ static unsigned long long AssetsPartialBytes(void)
 @property (nonatomic, strong) CKFetchRecordsOperation *operation;
 @property (nonatomic, strong) CKRecord *record;
 @property (nonatomic, strong) NSError *error;
+@property (nonatomic, strong) NSError *operationError;
 @property (nonatomic, strong) NSMutableArray *events;
 @property (nonatomic, assign) NSInteger deliveries;
 @property (nonatomic, assign) BOOL finished;
@@ -217,6 +218,7 @@ static unsigned long long AssetsPartialBytes(void)
 @synthesize operation = _operation;
 @synthesize record = _record;
 @synthesize error = _error;
+@synthesize operationError = _operationError;
 @synthesize events = _events;
 @synthesize deliveries = _deliveries;
 @synthesize finished = _finished;
@@ -255,6 +257,7 @@ static AssetsFetch *AssetsStartFetch(CKDatabase *database, NSString *name)
     };
     operation.fetchRecordsCompletionBlock = ^(NSDictionary *records, NSError *error) {
         @synchronized (fetch) {
+            fetch.operationError = error;
             fetch.finished = YES;
             fetch.finishedAt = CFAbsoluteTimeGetCurrent();
         }
@@ -288,11 +291,17 @@ static void AssetsCheckOk(CKDatabase *database, int negative, unsigned long long
     AssetsExpect(@"the file holds the bytes the server sent, in full",
                  received != nil && [received isEqualToString:expected], [NSString stringWithFormat:@"%@ vs %@", received, expected], negative);
     BOOL intermediate = NO;
+    NSUInteger ones = 0;
     for (NSString *event in fetch.events) {
         if ([event hasPrefix:@"progress "] && ![event isEqualToString:@"progress 1.000"] && ![event isEqualToString:@"progress 0.000"]) {
             intermediate = YES;
         }
+        if ([event isEqualToString:@"progress 1.000"]) {
+            ones++;
+        }
     }
+    AssetsExpect(@"progress 1.0 is reported once for a record, not once per step", ones == 1,
+                 [NSString stringWithFormat:@"%lu reports", (unsigned long)ones], negative);
     AssetsExpect(@"progress reports values between 0 and 1 while the asset downloads", intermediate, [fetch.events description], negative);
     NSInteger before = [AssetsDownloads[@"ok.bin"] integerValue];
     AssetsFetch *again = AssetsStartFetch(database, @"ok");
@@ -352,6 +361,9 @@ static void AssetsCheckCancel(CKDatabase *database, int negative)
     AssetsExpect(@"a cancelled download stops at once, not at the end of the file",
                  finished && fetch.finishedAt - cancelledAt < 5, [NSString stringWithFormat:@"%.1f s", fetch.finishedAt - cancelledAt], negative);
     AssetsExpect(@"a cancelled download leaves no partial file", !AssetsHasPartial(), @"a partial file remains", negative);
+    AssetsExpect(@"a cancelled fetch reports CKErrorOperationCancelled as its operation error, not a partial failure",
+                 finished && fetch.operationError.domain == CKErrorDomain && fetch.operationError.code == CKErrorOperationCancelled,
+                 [fetch.operationError description], negative);
 }
 
 static void AssetsCheckList(CKDatabase *database, int negative)
