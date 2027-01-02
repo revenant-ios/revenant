@@ -1,4 +1,5 @@
 #import "RevenantSpriteKit.h"
+#import "RevenantSKDraw.h"
 
 @interface SKTexture ()
 @property (nonatomic, readonly) CGRect textureRect;
@@ -40,6 +41,11 @@ static RevenantSKImageToken *RevenantSKPlaceholderToken(void);
     BOOL _usesMipmaps;
     NSData *_pixelData;
     RevenantSKImageToken *_token;
+    BOOL _hasAtlasFrame;
+    CGPoint _spriteOffset;
+    CGSize _frameImageSize;
+    CGSize _framePixelSize;
+    BOOL _frameRotated;
 }
 
 @synthesize textureRect = _textureRect;
@@ -140,10 +146,68 @@ static RevenantSKImageToken *RevenantSKPlaceholderToken(void);
     copy->_filteringMode = _filteringMode;
     copy->_pixelData = _pixelData;
     copy->_token = _token;
+    copy->_hasAtlasFrame = _hasAtlasFrame;
+    copy->_spriteOffset = _spriteOffset;
+    copy->_frameImageSize = _frameImageSize;
+    copy->_framePixelSize = _framePixelSize;
+    copy->_frameRotated = _frameRotated;
     return copy;
 }
 
++ (instancetype)revenantAtlasFrameWithToken:(RevenantSKImageToken *)token sheet:(CGSize)sheet pixelRect:(CGRect)pixelRect sourceSize:(CGSize)sourceSize offset:(CGPoint)offset rotated:(BOOL)rotated scale:(CGFloat)scale
+{
+    SKTexture *result = [[self alloc] init];
+    result->_token = token;
+    result->_imageSize = sheet;
+    result->_textureRect = RevenantSKAtlasNormalisedRect(pixelRect, sheet);
+    result->_size = sourceSize;
+    result->_hasAtlasFrame = YES;
+    result->_spriteOffset = offset;
+    CGSize pixels = rotated ? CGSizeMake(pixelRect.size.height, pixelRect.size.width) : pixelRect.size;
+    result->_framePixelSize = pixels;
+    result->_frameImageSize = CGSizeMake(pixels.width / scale, pixels.height / scale);
+    result->_frameRotated = rotated;
+    return result;
+}
+
++ (instancetype)revenantPlaceholder
+{
+    SKTexture *placeholder = [[self alloc] init];
+    placeholder->_token = RevenantSKPlaceholderToken();
+    placeholder->_imageSize = CGSizeMake(128, 128);
+    placeholder->_size = placeholder->_imageSize;
+    return placeholder;
+}
+
+- (BOOL)revenantTrimOffset:(CGPoint *)offset imageSize:(CGSize *)imageSize pixelSize:(CGSize *)pixelSize rotated:(BOOL *)rotated
+{
+    if (!_hasAtlasFrame) {
+        return NO;
+    }
+    *offset = _spriteOffset;
+    *imageSize = _frameImageSize;
+    *pixelSize = _framePixelSize;
+    *rotated = _frameRotated;
+    return YES;
+}
+
 @end
+
+
+SKTexture *RevenantSKAtlasFrameTexture(RevenantSKImageToken *token, CGSize sheet, CGRect pixelRect, CGSize sourceSize, CGPoint offset, BOOL rotated, CGFloat scale)
+{
+    return [SKTexture revenantAtlasFrameWithToken:token sheet:sheet pixelRect:pixelRect sourceSize:sourceSize offset:offset rotated:rotated scale:scale];
+}
+
+SKTexture *RevenantSKPlaceholderTexture(void)
+{
+    return [SKTexture revenantPlaceholder];
+}
+
+BOOL RevenantSKTextureTrim(SKTexture *texture, CGPoint *offset, CGSize *imageSize, CGSize *pixelSize, BOOL *rotated)
+{
+    return [texture revenantTrimOffset:offset imageSize:imageSize pixelSize:pixelSize rotated:rotated];
+}
 
 static void RevenantSKReleasePixels(void *info, const void *data, size_t size)
 {
