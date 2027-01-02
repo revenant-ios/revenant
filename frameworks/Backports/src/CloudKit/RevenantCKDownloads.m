@@ -3,27 +3,6 @@
 
 #import <CommonCrypto/CommonDigest.h>
 
-static NSOperationQueue *RevenantCKTransferQueue(void)
-{
-    static NSOperationQueue *queue;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        queue = [[NSOperationQueue alloc] init];
-        queue.maxConcurrentOperationCount = 1;
-    });
-    return queue;
-}
-
-static NSMutableSet *RevenantCKActiveTransfers(void)
-{
-    static NSMutableSet *active;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        active = [NSMutableSet set];
-    });
-    return active;
-}
-
 static NSURL *RevenantCKAssetCacheURL(NSDictionary *document)
 {
     id key = document[@"fileChecksum"];
@@ -41,89 +20,114 @@ static NSURL *RevenantCKAssetCacheURL(NSDictionary *document)
     return [NSURL fileURLWithPath:[folder stringByAppendingPathComponent:name]];
 }
 
-static unsigned long long RevenantCKDocumentSize(NSDictionary *document)
+static unsigned long long RevenantCKFileSize(NSString *path)
 {
-    id size = document[@"size"];
-    return [size isKindOfClass:[NSNumber class]] ? [size unsignedLongLongValue] : 0;
+    NSDictionary *attributes = [[NSFileManager defaultManager] attributesOfItemAtPath:path error:NULL];
+    return [attributes[NSFileSize] unsignedLongLongValue];
+}
+
+static BOOL RevenantCKTransferURLAllowed(NSURL *url)
+{
+    if ([url.scheme isEqualToString:@"https"]) {
+        return YES;
+    }
+    return [url.scheme isEqualToString:@"http"] && [RevenantCKHost hasPrefix:@"http:"];
 }
 
 @interface RevenantCKAssetTransfer : NSObject <NSURLConnectionDataDelegate>
 - (void)startWithAsset:(CKAsset *)asset document:(NSDictionary *)document operation:(CKOperation *)operation
-              progress:(void (^)(double fraction))progress completion:(void (^)(NSError *error))completion;
+         callbackQueue:(dispatch_queue_t)callbackQueue progress:(void (^)(double fraction))progress
+            completion:(void (^)(NSError *error))completion;
 @end
 
 @implementation RevenantCKAssetTransfer
 {
     CKAsset *_asset;
-    NSDictionary *_document;
     NSURL *_destination;
     NSURL *_partial;
+    NSOperationQueue *_queue;
     NSFileHandle *_handle;
     NSURLConnection *_connection;
     CKOperation *_operation;
-    BOOL _observing;
-    BOOL _finished;
-    unsigned long long _received;
-    unsigned long long _expected;
+    dispatch_queue_t _callbackQueue;
     void (^_progress)(double fraction);
     void (^_completion)(NSError *error);
+    unsigned long long _received;
+    unsigned long long _expected;
+    BOOL _observing;
+    BOOL _finished;
+    RevenantCKAssetTransfer *_keepAlive;
 }
 
 - (void)startWithAsset:(CKAsset *)asset document:(NSDictionary *)document operation:(CKOperation *)operation
-              progress:(void (^)(double fraction))progress completion:(void (^)(NSError *error))completion
+         callbackQueue:(dispatch_queue_t)callbackQueue progress:(void (^)(double fraction))progress
+            completion:(void (^)(NSError *error))completion
 {
     _asset = asset;
-    _document = document;
+    _operation = operation;
+    _callbackQueue = callbackQueue;
     _progress = [progress copy];
     _completion = [completion copy];
     _destination = RevenantCKAssetCacheURL(document);
-    _partial = [NSURL fileURLWithPath:[_destination.path stringByAppendingPathExtension:@"partial"]];
-    _expected = RevenantCKDocumentSize(document);
+    _keepAlive = self;
+    _queue = [[NSOperationQueue alloc] init];
+    _queue.maxConcurrentOperationCount = 1;
     NSURL *url = [document[@"downloadURL"] isKindOfClass:[NSString class]] ? [NSURL URLWithString:document[@"downloadURL"]] : nil;
-    if (!url || !([url.scheme isEqualToString:@"https"] || [url.scheme isEqualToString:@"http"])) {
-        [self finishWithError:RevenantCKError(CKErrorInternalError, @"The asset answer names no http downloadURL", nil)];
+    if (!url || !RevenantCKTransferURLAllowed(url)) {
+        [self finishWithError:RevenantCKError(CKErrorInternalError, @"The asset answer names no downloadURL this backport may fetch", nil)];
         return;
     }
-    if (![document[@"size"] isKindOfClass:[NSNumber class]]) {
+    id size = document[@"size"];
+    if (![size isKindOfClass:[NSNumber class]]) {
         [self finishWithError:RevenantCKError(CKErrorInternalError, @"The asset answer names no size", nil)];
         return;
     }
-    if (operation.isCancelled) {
+    _expected = [size unsignedLongLongValue];
+    [_queue addOperationWithBlock:^{
+        [self setUpWithURL:url];
+    }];
+}
+
+- (void)setUpWithURL:(NSURL *)url
+{
+    if (_operation.isCancelled) {
         [self finishWithError:RevenantCKError(CKErrorOperationCancelled, @"The operation was cancelled before an asset was downloaded", nil)];
         return;
     }
     NSFileManager *files = [NSFileManager defaultManager];
-    NSDictionary *cached = [files attributesOfItemAtPath:_destination.path error:NULL];
-    if (cached && [cached[NSFileSize] unsignedLongLongValue] == _expected) {
+    if ([files fileExistsAtPath:_destination.path] && RevenantCKFileSize(_destination.path) == _expected) {
         [self finishWithError:nil];
         return;
     }
-    [files removeItemAtURL:_partial error:NULL];
-    NSError *opened = nil;
+    NSString *partialName = [NSString stringWithFormat:@"%@.%@.partial", _destination.lastPathComponent, [[NSUUID UUID] UUIDString]];
+    _partial = [_destination.URLByDeletingLastPathComponent URLByAppendingPathComponent:partialName];
     if (![files createFileAtPath:_partial.path contents:nil attributes:nil]) {
         [self finishWithError:RevenantCKError(CKErrorInternalError, @"The asset file could not be created", nil)];
         return;
     }
+    NSError *opened = nil;
     _handle = [NSFileHandle fileHandleForWritingToURL:_partial error:&opened];
     if (!_handle) {
         [self finishWithError:opened ?: RevenantCKError(CKErrorInternalError, @"The asset file could not be opened", nil)];
         return;
     }
-    [RevenantCKActiveTransfers() addObject:self];
-    if (operation) {
-        _operation = operation;
-        [operation addObserver:self forKeyPath:@"isCancelled" options:0 context:NULL];
+    if (_operation) {
+        [_operation addObserver:self forKeyPath:@"isCancelled" options:NSKeyValueObservingOptionInitial context:NULL];
         _observing = YES;
     }
+    if (_operation.isCancelled) {
+        [self finishWithError:RevenantCKError(CKErrorOperationCancelled, @"The operation was cancelled during an asset download", nil)];
+        return;
+    }
     _connection = [[NSURLConnection alloc] initWithRequest:[NSURLRequest requestWithURL:url] delegate:self startImmediately:NO];
-    [_connection setDelegateQueue:RevenantCKTransferQueue()];
+    [_connection setDelegateQueue:_queue];
     [_connection start];
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
 {
     if ([keyPath isEqualToString:@"isCancelled"] && _operation.isCancelled) {
-        [RevenantCKTransferQueue() addOperationWithBlock:^{
+        [_queue addOperationWithBlock:^{
             [self finishWithError:RevenantCKError(CKErrorOperationCancelled, @"The operation was cancelled during an asset download", nil)];
         }];
     }
@@ -144,15 +148,19 @@ static unsigned long long RevenantCKDocumentSize(NSDictionary *document)
     [_handle closeFile];
     _handle = nil;
     if (error) {
-        [[NSFileManager defaultManager] removeItemAtURL:_partial error:NULL];
+        if (_partial) {
+            [[NSFileManager defaultManager] removeItemAtURL:_partial error:NULL];
+        }
     } else {
         RevenantCKAssetSetFileURL(_asset, _destination);
     }
-    [RevenantCKActiveTransfers() removeObject:self];
     void (^completion)(NSError *) = _completion;
     _completion = nil;
     _progress = nil;
-    completion(error);
+    dispatch_async(_callbackQueue, ^{
+        completion(error);
+    });
+    _keepAlive = nil;
 }
 
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response
@@ -177,7 +185,7 @@ static unsigned long long RevenantCKDocumentSize(NSDictionary *document)
         return;
     }
     _received += data.length;
-    if (_expected && _received > _expected) {
+    if (_received > _expected) {
         [self finishWithError:RevenantCKError(CKErrorInternalError, @"The asset download is larger than the size its answer names", nil)];
         return;
     }
@@ -185,11 +193,16 @@ static unsigned long long RevenantCKDocumentSize(NSDictionary *document)
         [_handle writeData:data];
     }
     @catch (NSException *exception) {
-        [self finishWithError:RevenantCKError(CKErrorInternalError, [NSString stringWithFormat:@"The asset file could not be written: %@", exception.reason], nil)];
+        [self finishWithError:RevenantCKError(CKErrorInternalError,
+                                              [NSString stringWithFormat:@"The asset file could not be written: %@", exception.reason], nil)];
         return;
     }
-    if (_expected && _progress) {
-        _progress(MIN(1.0, (double)_received / (double)_expected));
+    double fraction = (double)_received / (double)_expected;
+    if (_progress && fraction < 1.0) {
+        void (^progress)(double) = _progress;
+        dispatch_async(_callbackQueue, ^{
+            progress(fraction);
+        });
     }
 }
 
@@ -198,21 +211,28 @@ static unsigned long long RevenantCKDocumentSize(NSDictionary *document)
     if (_finished) {
         return;
     }
-    if (_received != _expected) {
-        [self finishWithError:RevenantCKError(CKErrorInternalError, @"The asset download ended before the size its answer names", nil)];
-        return;
-    }
     [_handle closeFile];
     _handle = nil;
     NSFileManager *files = [NSFileManager defaultManager];
-    [files removeItemAtURL:_destination error:NULL];
-    NSError *moved = nil;
-    if (![files moveItemAtURL:_partial toURL:_destination error:&moved]) {
-        [self finishWithError:moved ?: RevenantCKError(CKErrorInternalError, @"The asset file could not be placed", nil)];
+    if (_received != _expected || RevenantCKFileSize(_partial.path) != _expected) {
+        [self finishWithError:RevenantCKError(CKErrorInternalError, @"The asset download ended before the size its answer names", nil)];
         return;
     }
-    if (_progress) {
-        _progress(1.0);
+    NSError *placed = nil;
+    if ([files fileExistsAtPath:_destination.path]) {
+        if (RevenantCKFileSize(_destination.path) == _expected) {
+            [files removeItemAtURL:_partial error:NULL];
+            [self finishWithError:nil];
+            return;
+        }
+        if (![files replaceItemAtURL:_destination withItemAtURL:_partial backupItemName:nil
+                             options:0 resultingItemURL:nil error:&placed]) {
+            [self finishWithError:placed ?: RevenantCKError(CKErrorInternalError, @"The asset file could not be replaced", nil)];
+            return;
+        }
+    } else if (![files moveItemAtURL:_partial toURL:_destination error:&placed]) {
+        [self finishWithError:placed ?: RevenantCKError(CKErrorInternalError, @"The asset file could not be placed", nil)];
+        return;
     }
     [self finishWithError:nil];
 }
@@ -223,6 +243,50 @@ static unsigned long long RevenantCKDocumentSize(NSDictionary *document)
 }
 
 @end
+
+@interface RevenantCKPipeline : NSObject
+- (instancetype)initWithRecords:(NSArray<CKRecord *> *)records operation:(CKOperation *)operation
+                       progress:(RevenantCKRecordProgress)progress deliver:(RevenantCKRecordDelivery)deliver
+                       finished:(void (^)(void))finished;
+- (void)start;
+@end
+
+@implementation RevenantCKPipeline
+{
+    NSArray<CKRecord *> *_records;
+    CKOperation *_operation;
+    RevenantCKRecordProgress _progress;
+    RevenantCKRecordDelivery _deliver;
+    void (^_finished)(void);
+    dispatch_queue_t _queue;
+    NSUInteger _index;
+    CKRecord *_current;
+    NSArray<CKAsset *> *_assets;
+    NSUInteger _assetIndex;
+}
+
+- (instancetype)initWithRecords:(NSArray<CKRecord *> *)records operation:(CKOperation *)operation
+                       progress:(RevenantCKRecordProgress)progress deliver:(RevenantCKRecordDelivery)deliver
+                       finished:(void (^)(void))finished
+{
+    self = [super init];
+    if (self) {
+        _records = [records copy];
+        _operation = operation;
+        _progress = [progress copy];
+        _deliver = [deliver copy];
+        _finished = [finished copy];
+        _queue = dispatch_queue_create("org.revenant.cloudkit.callbacks", DISPATCH_QUEUE_SERIAL);
+    }
+    return self;
+}
+
+- (void)start
+{
+    dispatch_async(_queue, ^{
+        [self run];
+    });
+}
 
 static NSArray<CKAsset *> *RevenantCKDownloadableAssets(CKRecord *record)
 {
@@ -239,75 +303,81 @@ static NSArray<CKAsset *> *RevenantCKDownloadableAssets(CKRecord *record)
     return assets;
 }
 
-static void RevenantCKPrepareFrom(NSArray<CKRecord *> *records, NSUInteger index, CKOperation *operation,
-                                  RevenantCKRecordProgress progress, RevenantCKRecordDelivery deliver,
-                                  void (^finished)(void));
-
-static void RevenantCKDownloadFrom(CKRecord *record, NSArray<CKAsset *> *assets, NSUInteger index, NSUInteger count,
-                                   NSArray<CKRecord *> *records, NSUInteger recordIndex, CKOperation *operation,
-                                   RevenantCKRecordProgress progress, RevenantCKRecordDelivery deliver,
-                                   void (^finished)(void))
+- (void)run
 {
-    if (index == assets.count) {
-        if (progress) {
-            progress(record, 1.0);
+    while (_index < _records.count) {
+        CKRecord *record = _records[_index];
+        if (_operation.isCancelled) {
+            _deliver(record, RevenantCKError(CKErrorOperationCancelled, @"The operation was cancelled", nil));
+            _index++;
+            continue;
         }
-        deliver(record, nil);
-        RevenantCKPrepareFrom(records, recordIndex + 1, operation, progress, deliver, finished);
+        NSArray<CKAsset *> *assets = RevenantCKDownloadableAssets(record);
+        if (!assets.count) {
+            if (_progress) {
+                _progress(record, 1.0);
+            }
+            _deliver(record, nil);
+            _index++;
+            continue;
+        }
+        _current = record;
+        _assets = assets;
+        _assetIndex = 0;
+        [self startAsset];
         return;
     }
-    CKAsset *asset = assets[index];
+    void (^finished)(void) = _finished;
+    _finished = nil;
+    finished();
+}
+
+- (void)startAsset
+{
+    CKAsset *asset = _assets[_assetIndex];
     NSDictionary *document = RevenantCKAssetServerDocument(asset);
-    if (![document[@"downloadURL"] isKindOfClass:[NSString class]]) {
-        deliver(record, RevenantCKError(CKErrorInternalError, @"The answer gives no downloadURL for an asset of this record", nil));
-        RevenantCKPrepareFrom(records, recordIndex + 1, operation, progress, deliver, finished);
-        return;
-    }
+    NSUInteger recordIndex = _index;
+    NSUInteger count = _assets.count;
+    NSUInteger assetIndex = _assetIndex;
+    CKRecord *record = _current;
     RevenantCKAssetTransfer *transfer = [[RevenantCKAssetTransfer alloc] init];
-    [transfer startWithAsset:asset document:document operation:operation
+    [transfer startWithAsset:asset document:document operation:_operation callbackQueue:_queue
                     progress:^(double fraction) {
-        if (progress) {
-            progress(record, ((double)index + fraction) / (double)count);
+        if (self->_progress && recordIndex == self->_index) {
+            self->_progress(record, ((double)assetIndex + fraction) / (double)count);
         }
     }
                   completion:^(NSError *error) {
-        if (error) {
-            deliver(record, error);
-            RevenantCKPrepareFrom(records, recordIndex + 1, operation, progress, deliver, finished);
-            return;
-        }
-        RevenantCKDownloadFrom(record, assets, index + 1, count, records, recordIndex, operation, progress, deliver, finished);
+        [self assetDone:error];
     }];
 }
 
-static void RevenantCKPrepareFrom(NSArray<CKRecord *> *records, NSUInteger index, CKOperation *operation,
-                                  RevenantCKRecordProgress progress, RevenantCKRecordDelivery deliver,
-                                  void (^finished)(void))
+- (void)assetDone:(NSError *)error
 {
-    if (index == records.count) {
-        finished();
+    if (error) {
+        _deliver(_current, error);
+        _index++;
+        [self run];
         return;
     }
-    CKRecord *record = records[index];
-    if (operation.isCancelled) {
-        deliver(record, RevenantCKError(CKErrorOperationCancelled, @"The operation was cancelled", nil));
-        RevenantCKPrepareFrom(records, index + 1, operation, progress, deliver, finished);
+    _assetIndex++;
+    if (_assetIndex < _assets.count) {
+        [self startAsset];
         return;
     }
-    NSArray<CKAsset *> *assets = RevenantCKDownloadableAssets(record);
-    if (!assets.count) {
-        if (progress) {
-            progress(record, 1.0);
-        }
-        deliver(record, nil);
-        RevenantCKPrepareFrom(records, index + 1, operation, progress, deliver, finished);
-        return;
+    if (_progress) {
+        _progress(_current, 1.0);
     }
-    RevenantCKDownloadFrom(record, assets, 0, assets.count, records, index, operation, progress, deliver, finished);
+    _deliver(_current, nil);
+    _index++;
+    [self run];
 }
+
+@end
 
 void RevenantCKPrepareRecords(NSArray<CKRecord *> *records, CKOperation *operation, RevenantCKRecordProgress progress,
                               RevenantCKRecordDelivery deliver, void (^finished)(void))
 {
-    RevenantCKPrepareFrom(records, 0, operation, progress, deliver, finished);
+    [[[RevenantCKPipeline alloc] initWithRecords:records operation:operation progress:progress deliver:deliver
+                                        finished:finished] start];
 }

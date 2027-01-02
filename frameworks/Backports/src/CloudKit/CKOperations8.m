@@ -748,9 +748,17 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
                 }
             },
             ^{
+                NSError *operationError = RevenantCKFailureOfEveryRequest(errors);
+                if (!operationError) {
+                    for (NSError *itemError in failures.allValues) {
+                        if ([itemError.domain isEqualToString:CKErrorDomain] && itemError.code == CKErrorOperationCancelled) {
+                            operationError = RevenantCKError(CKErrorOperationCancelled, @"The operation was cancelled", nil);
+                            break;
+                        }
+                    }
+                }
                 if (strongSelf.fetchRecordsCompletionBlock) {
-                    strongSelf.fetchRecordsCompletionBlock(delivered, RevenantCKFailureOfEveryRequest(errors)
-                                                                      ?: [strongSelf partialFailureWithItems:failures]);
+                    strongSelf.fetchRecordsCompletionBlock(delivered, operationError ?: [strongSelf partialFailureWithItems:failures]);
                 }
                 [strongSelf revenant_finish];
             });
@@ -1111,7 +1119,8 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
     NSDictionary *body = RevenantCKFetchChangesDocument(self.recordZoneID, syncToken, self.resultsLimit, self.desiredKeys);
     NSSet *desired = self.desiredKeys ? [NSSet setWithArray:self.desiredKeys] : nil;
     CKFetchRecordChangesOperation *retainedSelf = self;
-    [self runMethod:@"POST" path:@"changes/zone" body:body completion:^(id answer, NSError *error) {
+    CKServerChangeToken *previous = self.previousServerChangeToken;
+    [self revenant_send:@"POST" path:@"changes/zone" body:body completion:^(id answer, NSError *error) {
         CKFetchRecordChangesOperation *strongSelf = retainedSelf;
         NSDictionary *zone = [answer[@"zones"] isKindOfClass:[NSArray class]] ? [answer[@"zones"] firstObject] : nil;
         NSError *zoneError = error ?: RevenantCKItemError(zone) ?: (zone ? nil : RevenantCKError(CKErrorInternalError, @"The changes answered no zone", nil));
@@ -1119,8 +1128,10 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
             if (strongSelf.fetchRecordChangesCompletionBlock) {
                 strongSelf.fetchRecordChangesCompletionBlock(nil, nil, zoneError);
             }
+            [strongSelf revenant_finish];
             return;
         }
+        NSMutableArray<CKRecord *> *changed = [NSMutableArray array];
         for (NSDictionary *document in zone[@"records"]) {
             NSDictionary *placed = RevenantCKAnswerInZone(document, strongSelf.recordZoneID);
             CKRecordID *recordID = RevenantCKRecordIDFromDocument(placed);
@@ -1131,16 +1142,33 @@ static void RevenantCKFailRecord(CKModifyRecordsOperation *operation, CKRecordID
                 continue;
             }
             CKRecord *record = RevenantCKRecordFromResult(placed, desired);
-            if (record && strongSelf.recordChangedBlock) {
-                strongSelf.recordChangedBlock(record);
+            if (record) {
+                [changed addObject:record];
             }
         }
         NSString *next = [zone[@"syncToken"] isKindOfClass:[NSString class]] ? zone[@"syncToken"] : nil;
         CKServerChangeToken *token = next.length ? RevenantCKServerTokenFromData([next dataUsingEncoding:NSUTF8StringEncoding]) : nil;
-        [strongSelf takeMoreComing:[zone[@"moreComing"] boolValue]];
-        if (strongSelf.fetchRecordChangesCompletionBlock) {
-            strongSelf.fetchRecordChangesCompletionBlock(token, nil, nil);
-        }
+        BOOL moreComing = [zone[@"moreComing"] boolValue];
+        __block NSError *downloadError = nil;
+        RevenantCKPrepareRecords(changed, strongSelf, nil,
+            ^(CKRecord *record, NSError *itemError) {
+                if (itemError) {
+                    if (!downloadError) {
+                        downloadError = itemError;
+                    }
+                    return;
+                }
+                if (strongSelf.recordChangedBlock) {
+                    strongSelf.recordChangedBlock(record);
+                }
+            },
+            ^{
+                [strongSelf takeMoreComing:downloadError ? NO : moreComing];
+                if (strongSelf.fetchRecordChangesCompletionBlock) {
+                    strongSelf.fetchRecordChangesCompletionBlock(downloadError ? previous : token, nil, downloadError);
+                }
+                [strongSelf revenant_finish];
+            });
     }];
 }
 

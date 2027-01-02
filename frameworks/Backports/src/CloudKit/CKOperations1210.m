@@ -199,12 +199,14 @@ static void RevenantCKTakeZoneChanging(id entry, NSString **token, NSUInteger *l
         return;
     }
     NSMutableArray *zones = [NSMutableArray array];
+    NSMutableDictionary *previousByZone = [NSMutableDictionary dictionary];
     for (CKRecordZoneID *zoneID in self.recordZoneIDs) {
         NSString *token = nil;
         NSUInteger limit = 0;
         NSArray *keys = nil;
         RevenantCKTakeZoneChanging(self.configurationsByRecordZoneID[zoneID]
                                      ?: self.optionsByRecordZoneID[zoneID], &token, &limit, &keys);
+        previousByZone[zoneID] = token.length ? RevenantCKServerTokenFromData([token dataUsingEncoding:NSUTF8StringEncoding]) : nil;
         NSMutableDictionary *half = [NSMutableDictionary dictionaryWithObject:RevenantCKZoneIDDocument(zoneID) forKey:@"zoneID"];
         if (token.length) {
             half[@"syncToken"] = token;
@@ -218,21 +220,30 @@ static void RevenantCKTakeZoneChanging(id entry, NSString **token, NSUInteger *l
         [zones addObject:half];
     }
     CKFetchRecordZoneChangesOperation *retainedSelf = self;
-    [self runMethod:@"POST" path:@"changes/zone" body:@{@"zones": zones} completion:^(id answer, NSError *error) {
+    [self revenant_send:@"POST" path:@"changes/zone" body:@{@"zones": zones} completion:^(id answer, NSError *error) {
         CKFetchRecordZoneChangesOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.fetchRecordZoneChangesCompletionBlock) {
                 strongSelf.fetchRecordZoneChangesCompletionBlock(error);
             }
+            [strongSelf revenant_finish];
             return;
         }
         NSMutableDictionary *failures = [NSMutableDictionary dictionary];
+        dispatch_group_t group = dispatch_group_create();
         for (NSDictionary *document in answer[@"zones"]) {
             CKRecordZoneID *zoneID = RevenantCKZoneIDFromDocument(document[@"zoneID"]);
             NSError *zoneError = RevenantCKItemError(document);
             if (zoneError && zoneID) {
-                failures[zoneID] = zoneError;
+                @synchronized (failures) {
+                    failures[zoneID] = zoneError;
+                }
+                continue;
             }
+            if (!zoneID) {
+                continue;
+            }
+            NSMutableArray<CKRecord *> *changed = [NSMutableArray array];
             for (NSDictionary *record in document[@"records"]) {
                 NSDictionary *placed = RevenantCKAnswerInZone(record, zoneID);
                 CKRecordID *recordID = RevenantCKRecordIDFromDocument(placed);
@@ -243,30 +254,62 @@ static void RevenantCKTakeZoneChanging(id entry, NSString **token, NSUInteger *l
                     }
                     continue;
                 }
-                CKRecord *changed = RevenantCKRecordFromResult(placed, nil);
-                if (changed && strongSelf.recordChangedBlock) {
-                    strongSelf.recordChangedBlock(changed);
+                CKRecord *changedRecord = RevenantCKRecordFromResult(placed, nil);
+                if (changedRecord) {
+                    [changed addObject:changedRecord];
                 }
-                if (changed && strongSelf.recordWasChangedBlock) {
-                    strongSelf.recordWasChangedBlock(changed.recordID, changed, nil);
-                }
-            }
-            if (zoneID && zoneError) {
-                continue;
             }
             NSString *next = [document[@"syncToken"] isKindOfClass:[NSString class]] ? document[@"syncToken"] : nil;
             CKServerChangeToken *token = next.length ? RevenantCKServerTokenFromData([next dataUsingEncoding:NSUTF8StringEncoding]) : nil;
-            if (zoneID && strongSelf.recordZoneChangeTokensUpdatedBlock) {
-                strongSelf.recordZoneChangeTokensUpdatedBlock(zoneID, token, nil);
-            }
-            if (zoneID && strongSelf.recordZoneFetchCompletionBlock) {
-                strongSelf.recordZoneFetchCompletionBlock(zoneID, token, nil, [document[@"moreComing"] boolValue], nil);
-            }
+            CKServerChangeToken *previous = previousByZone[zoneID];
+            BOOL moreComing = [document[@"moreComing"] boolValue];
+            __block NSError *downloadError = nil;
+            dispatch_group_enter(group);
+            RevenantCKPrepareRecords(changed, strongSelf, nil,
+                ^(CKRecord *changedRecord, NSError *itemError) {
+                    if (itemError) {
+                        if (!downloadError) {
+                            downloadError = itemError;
+                        }
+                        if (strongSelf.recordWasChangedBlock) {
+                            strongSelf.recordWasChangedBlock(changedRecord.recordID, nil, itemError);
+                        }
+                        return;
+                    }
+                    if (strongSelf.recordChangedBlock) {
+                        strongSelf.recordChangedBlock(changedRecord);
+                    }
+                    if (strongSelf.recordWasChangedBlock) {
+                        strongSelf.recordWasChangedBlock(changedRecord.recordID, changedRecord, nil);
+                    }
+                },
+                ^{
+                    CKServerChangeToken *handedOut = downloadError ? previous : token;
+                    if (downloadError) {
+                        @synchronized (failures) {
+                            if (!failures[zoneID]) {
+                                failures[zoneID] = downloadError;
+                            }
+                        }
+                    } else if (strongSelf.recordZoneChangeTokensUpdatedBlock) {
+                        strongSelf.recordZoneChangeTokensUpdatedBlock(zoneID, handedOut, nil);
+                    }
+                    if (strongSelf.recordZoneFetchCompletionBlock) {
+                        strongSelf.recordZoneFetchCompletionBlock(zoneID, handedOut, nil, downloadError ? NO : moreComing, downloadError);
+                    }
+                    dispatch_group_leave(group);
+                });
         }
-        NSError *overall = [strongSelf partialFailureWithItems:failures];
-        if (strongSelf.fetchRecordZoneChangesCompletionBlock) {
-            strongSelf.fetchRecordZoneChangesCompletionBlock(overall);
-        }
+        dispatch_group_notify(group, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            NSError *overall = nil;
+            @synchronized (failures) {
+                overall = [strongSelf partialFailureWithItems:failures];
+            }
+            if (strongSelf.fetchRecordZoneChangesCompletionBlock) {
+                strongSelf.fetchRecordZoneChangesCompletionBlock(overall);
+            }
+            [strongSelf revenant_finish];
+        });
     }];
 }
 
