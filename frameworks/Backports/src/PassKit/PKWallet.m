@@ -46,16 +46,25 @@ static void revenant_chain_attach(PKAddPassesViewController *controller, Revenan
         }
         void (^done)(PKPassLibraryAddPassesStatus) = self.completion;
         self.completion = nil;
-        if (self.first)
-            [self.first dismissViewControllerAnimated:YES completion:^{
+        UIViewController *presenter = self.first.presentingViewController;
+        if (presenter)
+            [presenter dismissViewControllerAnimated:YES completion:^{
                 done(status);
             }];
         else
             done(status);
         return;
     }
-    if ([self.appDelegate respondsToSelector:@selector(addPassesViewControllerDidFinish:)])
-        [self.appDelegate addPassesViewControllerDidFinish:self.first];
+    if ([self.appDelegate respondsToSelector:@selector(addPassesViewControllerDidFinish:)]) {
+        id <PKAddPassesViewControllerDelegate> appDelegate = self.appDelegate;
+        PKAddPassesViewController *first = self.first;
+        if (first.presentedViewController)
+            [first dismissViewControllerAnimated:NO completion:^{
+                [appDelegate addPassesViewControllerDidFinish:first];
+            }];
+        else
+            [appDelegate addPassesViewControllerDidFinish:first];
+    }
 }
 
 @end

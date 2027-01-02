@@ -730,6 +730,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("coreaudiokit_screens")
         add_tests("passkit_wallet")
         add_tests("user_notifications_delivered")
+        add_tests("passkit_chain_hierarchy")
         on_test(function (target, opt)
             local case = path.filename(opt.name)
             local failures = import("driver", {rootdir = RUNTIME, anonymous = true}).failures(case, target)

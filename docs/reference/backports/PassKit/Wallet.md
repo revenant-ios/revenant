@@ -46,8 +46,12 @@ has, so on iOS 7 and later the release's own members are used.
 ## What is not checked
 
 - A real pass cannot be made on the emulator or the Mac (a pass needs a signature), so the chain of several passes and the
-  sheet of `addPasses:` with passes are not run. The code path is the same as the one-pass sheet, and the delegate wrap is not
-  exercised by the test.
+  sheet of `addPasses:` with passes are not run. Creating a `PKPass` from data on the emulator ends the process with SIGSYS, so
+  the release's pass path is not reachable there either.
+- The dismissal of a chain has a case of its own, `frameworks/Backports/tests/runtime/cases/passkit_chain_hierarchy.m`, which
+  builds the same view-controller structure (an app, a first sheet and the sheet that it presents) in a window and checks the
+  calls that `PKWallet.m` makes: the completion of `addPasses:` dismisses the first sheet from its presenter, and the app-delegate
+  path dismisses what the first sheet presents before the app is told. The delegate wrap is not exercised by that case.
 - `initWithPasses:` with one pass returns the release's `initWithPass:` unchanged, so a nil for a valid pass comes from the
   release's check of that pass. No signed pass exists in the emulator, so that answer is not reproduced.
 - iPad is not run. The emulator profile is an iPhone (`iPhone4,1`), so the iPad answers come from the release alone.
