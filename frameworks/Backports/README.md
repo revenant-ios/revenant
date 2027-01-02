@@ -259,8 +259,8 @@ initializer `initWithValidatedFormat:validFormatSpecifiers:locale:arguments:erro
 `CGColorConversionInfoCreateFromList` and its `va_list` variant `CGColorConversionInfoCreateFromListWithArguments` are
 implemented in `src/CoreGraphics/CGColorConversionInfo10.m` over the colour conversion type, which the backports register
 with the runtime. The conversions come from the ICC profiles of the spaces, read by `src/CoreGraphics/revenant_colour.c`;
-a chained list reads the output of each conversion as the next source, as macOS does. The colour conversion is not
-implemented for tone mapping (NULL, no error) and the options of `CreateWithOptions` are not read.
+a chained list reads the output of each conversion as the next source, as macOS does. `CGColorConversionInfoCreateForToneMapping` is not provided,
+so an app that calls it fails to link; the options of `CreateWithOptions` are accepted and not read.
 
 The backports' host test `frameworks/Backports/tests/CoreFoundation/validated_format_test.m` checks the two functions
 against the renderer (four checks).
