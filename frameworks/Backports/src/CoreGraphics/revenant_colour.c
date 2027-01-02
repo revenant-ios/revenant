@@ -5,6 +5,8 @@
 #include <string.h>
 
 #define REVENANT_LUT 2048
+#define REVENANT_TABLE 1024
+#define REVENANT_RESOLUTION (0.5 / 65535.0)
 
 #define TAG_RXYZ 0x7258595Au
 #define TAG_GXYZ 0x6758595Au
@@ -49,6 +51,11 @@ typedef struct {
 typedef struct {
     float forward[REVENANT_LUT];
     float inverse[REVENANT_LUT];
+    uint32_t samples;
+    float table[REVENANT_TABLE];
+    int kind;
+    int para;
+    double p[7];
 } revenant_curve;
 
 struct revenant_profile {
@@ -215,8 +222,73 @@ static double evaluate(const revenant_curve_description *curve, double x)
     }
 }
 
+static double curve_value(const revenant_curve *curve, double x)
+{
+    if (curve->samples > 0) {
+        if (x <= 0)
+            return curve->table[0];
+        if (x >= 1)
+            return curve->table[curve->samples - 1];
+        double position = x * (curve->samples - 1);
+        uint32_t index = (uint32_t)position;
+        double fraction = position - index;
+        return curve->table[index] + fraction * (curve->table[index + 1] - curve->table[index]);
+    }
+    revenant_curve_description description;
+    memset(&description, 0, sizeof description);
+    description.kind = curve->kind;
+    description.para = curve->para;
+    memcpy(description.p, curve->p, sizeof description.p);
+    return evaluate(&description, x);
+}
+
+static float forward_exact(const revenant_curve *curve, float x)
+{
+    if (curve->samples == 0 && curve->kind == 0)
+        return x;
+    double y = curve_value(curve, x);
+    return (float)(y < 0 ? 0 : y > 1 ? 1 : y);
+}
+
+static double curve_inverse(const revenant_curve *curve, double y)
+{
+    if (y < REVENANT_RESOLUTION)
+        return 0;
+    if (curve->kind == 0 && curve->samples == 0)
+        return y;
+    if (curve->samples == 0 && curve->kind == 1 && curve->para == 0 && curve->p[0] > 0)
+        return pow(y, 1 / curve->p[0]);
+    if (curve->samples == 0 && curve->kind == 1 && curve->para == 3 && curve->p[1] > 0 && curve->p[3] > 0) {
+        if (y < curve->p[3] * curve->p[4])
+            return y / curve->p[3];
+        return (pow(y, 1 / curve->p[0]) - curve->p[2]) / curve->p[1];
+    }
+    double lo = 0, hi = 1;
+    for (int k = 0; k < 60; k++) {
+        double mid = (lo + hi) / 2;
+        if (curve_value(curve, mid) < y)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return (lo + hi) / 2;
+}
+
 static bool build_curve(const revenant_curve_description *description, revenant_curve *curve)
 {
+    curve->samples = 0;
+    curve->kind = description->kind;
+    curve->para = description->para;
+    memcpy(curve->p, description->p, sizeof curve->p);
+    if (description->kind == 2) {
+        curve->samples = description->count <= REVENANT_TABLE ? description->count : REVENANT_TABLE;
+        for (uint32_t i = 0; i < curve->samples; i++) {
+            if (description->count <= REVENANT_TABLE)
+                curve->table[i] = (float)(read_u16(description->table + 2 * i) / 65535.0);
+            else
+                curve->table[i] = (float)evaluate(description, (double)i / (curve->samples - 1));
+        }
+    }
     for (int i = 0; i < REVENANT_LUT; i++) {
         double x = (double)i / (REVENANT_LUT - 1);
         double y = evaluate(description, x);
@@ -229,6 +301,14 @@ static bool build_curve(const revenant_curve_description *description, revenant_
         if (i > 0 && y + 1e-6 < curve->forward[i - 1])
             return false;
         curve->forward[i] = (float)y;
+    }
+    if (curve->samples > 0 || curve->kind != 2) {
+        for (int j = 0; j < REVENANT_LUT; j++) {
+            double root = (double)j / (REVENANT_LUT - 1);
+            double x = curve_inverse(curve, root * root * root * root);
+            curve->inverse[j] = (float)(x < 0 ? 0 : x > 1 ? 1 : x);
+        }
+        return true;
     }
     int index = 0;
     for (int j = 0; j < REVENANT_LUT; j++) {
@@ -413,7 +493,7 @@ revenant_transform *revenant_transform_create(const revenant_profile *source, co
         transform->destination[c] = destination->curves[c];
     for (int c = 0; c < transform->source_channels; c++)
         for (int i = 0; i < 256; i++)
-            transform->source8[c][i] = forward_value(&transform->source[c], (float)i / 255.0f);
+            transform->source8[c][i] = forward_exact(&transform->source[c], (float)i / 255.0f);
     return transform;
 }
 
@@ -616,7 +696,7 @@ bool revenant_transform_rows(const revenant_transform *transform, size_t width, 
                         values[c] = alpha > 0 ? values[c] / alpha : 0;
                 }
                 for (int c = 0; c < channels; c++)
-                    linear[c] = forward_value(&transform->source[c], values[c] < 0 ? 0 : values[c] > 1 ? 1 : values[c]);
+                    linear[c] = forward_exact(&transform->source[c], values[c] < 0 ? 0 : values[c] > 1 ? 1 : values[c]);
             }
             if (channels == 1)
                 linear[1] = linear[2] = 0;

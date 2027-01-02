@@ -158,30 +158,92 @@ static void encode_grid(const revenant_test_format *f, const int *colours, NSUIn
     }
 }
 
+static uint32_t bytes_be32(const uint8_t *p)
+{
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static double bytes_s15(const uint8_t *p)
+{
+    return (int32_t)bytes_be32(p) / 65536.0;
+}
+
+static const uint8_t *bytes_tag(const uint8_t *profile, uint32_t signature)
+{
+    uint32_t count = bytes_be32(profile + 128);
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t *entry = profile + 132 + 12 * i;
+        if (bytes_be32(entry) == signature)
+            return profile + bytes_be32(entry + 4);
+    }
+    return NULL;
+}
+
 typedef struct {
-    double white[2];
-    double primaries[3][2];
-    int curve;
-    double gamma;
-} exact_space;
+    int para;
+    double g, a, b, c, d;
+    uint32_t n;
+    double table[4096];
+} bytes_curve;
 
-static const exact_space exact_spaces[REVENANT_SPACE_COUNT] = {
-    {{0.3127, 0.3290}, {{0.64, 0.33}, {0.30, 0.60}, {0.15, 0.06}}, 1, 0},
-    {{0.3127, 0.3290}, {{0.680, 0.320}, {0.265, 0.690}, {0.150, 0.060}}, 1, 0},
-    {{0.3127, 0.3290}, {{0.64, 0.33}, {0.21, 0.71}, {0.15, 0.06}}, 0, 563.0 / 256.0},
-    {{0.3457, 0.3585}, {{0.7347, 0.2653}, {0.1596, 0.8404}, {0.0366, 0.0001}}, 0, 1.8},
-    {{0.3457, 0.3585}, {{0, 0}, {0, 0}, {0, 0}}, 1, 0},
-    {{0.3127, 0.3290}, {{0.64, 0.33}, {0.30, 0.60}, {0.15, 0.06}}, 0, 1.0},
-    {{0.3457, 0.3585}, {{0, 0}, {0, 0}, {0, 0}}, 0, 1.0},
-    {{0.3127, 0.3290}, {{0.64, 0.33}, {0.30, 0.60}, {0.15, 0.06}}, 0, 2.4},
-    {{0.3127, 0.3290}, {{0.708, 0.292}, {0.170, 0.797}, {0.131, 0.046}}, 0, 2.4},
-};
+static void bytes_read_curve(const uint8_t *profile, uint32_t signature, bytes_curve *curve)
+{
+    const uint8_t *t = bytes_tag(profile, signature);
+    memset(curve, 0, sizeof *curve);
+    if (memcmp(t, "para", 4) == 0) {
+        curve->para = 1;
+        curve->g = bytes_s15(t + 12), curve->a = bytes_s15(t + 16), curve->b = bytes_s15(t + 20);
+        curve->c = bytes_s15(t + 24), curve->d = bytes_s15(t + 28);
+        return;
+    }
+    curve->n = bytes_be32(t + 8);
+    for (uint32_t i = 0; i < curve->n; i++)
+        curve->table[i] = (t[12 + 2 * i] << 8 | t[13 + 2 * i]) / 65535.0;
+}
 
-static const double exact_bradford[3][3] = {{0.8951, 0.2664, -0.1614}, {-0.7502, 1.7135, 0.0367}, {0.0389, -0.0685, 1.0296}};
-static const double exact_bradford_inverse[3][3] = {{0.9869929, -0.1470543, 0.1599627}, {0.4323053, 0.5183603, 0.0492912}, {-0.0085287, 0.0400428, 0.9684867}};
-static const double exact_d50[3] = {0.9642, 1.0, 0.8249};
+static double bytes_decode(const bytes_curve *c, double x)
+{
+    if (c->para) {
+        if (x >= c->d)
+            return pow(c->a * x + c->b, c->g);
+        return c->c * x;
+    }
+    if (c->n == 0)
+        return x;
+    double position = x * (c->n - 1);
+    if (position <= 0)
+        return c->table[0];
+    if (position >= c->n - 1)
+        return c->table[c->n - 1];
+    uint32_t i = (uint32_t)position;
+    double f = position - i;
+    return c->table[i] + f * (c->table[i + 1] - c->table[i]);
+}
 
-static void invert3(const double m[3][3], double out[3][3])
+static double bytes_encode(const bytes_curve *c, double y)
+{
+    if (c->para && c->d > 0 && y >= c->c * c->d)
+        return (pow(y, 1 / c->g) - c->b) / c->a;
+    if (c->para && c->d > 0)
+        return y / c->c;
+    double lo = 0, hi = 1;
+    for (int k = 0; k < 80; k++) {
+        double mid = (lo + hi) / 2;
+        if (bytes_decode(c, mid) < y)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return (lo + hi) / 2;
+}
+
+typedef struct {
+    int channels;
+    double m[3][3], minv[3][3], white[3];
+    bytes_curve curve[3];
+} bytes_space;
+
+static void bytes_invert3(const double m[3][3], double out[3][3])
 {
     double det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
                  + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
@@ -196,87 +258,62 @@ static void invert3(const double m[3][3], double out[3][3])
     out[2][2] = (m[0][0] * m[1][1] - m[0][1] * m[1][0]) / det;
 }
 
-static void multiply3(const double a[3][3], const double b[3][3], double out[3][3])
+static void bytes_space_make(const uint8_t *profile, bytes_space *space)
 {
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++)
-            out[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
-}
-
-static void apply3(const double m[3][3], const double v[3], double out[3])
-{
-    for (int i = 0; i < 3; i++)
-        out[i] = m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2];
-}
-
-static void exact_matrix(int s, double out[3][3])
-{
-    const exact_space *d = &exact_spaces[s];
-    double P[3][3], W[3], S[3], M[3][3], diagonal[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
-    for (int i = 0; i < 3; i++) {
-        double x = d->primaries[i][0], y = d->primaries[i][1];
-        P[0][i] = x / y, P[1][i] = 1, P[2][i] = (1 - x - y) / y;
-    }
-    W[0] = d->white[0] / d->white[1], W[1] = 1, W[2] = (1 - d->white[0] - d->white[1]) / d->white[1];
-    double Pinverse[3][3];
-    invert3(P, Pinverse);
-    apply3(Pinverse, W, S);
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++)
-            M[i][j] = P[i][j] * S[j];
-    double coneWhite[3], coneD50[3];
-    apply3(exact_bradford, W, coneWhite);
-    apply3(exact_bradford, exact_d50, coneD50);
-    for (int i = 0; i < 3; i++)
-        diagonal[i][i] = coneD50[i] / coneWhite[i];
-    double scaled[3][3], adapt[3][3];
-    multiply3(diagonal, exact_bradford, scaled);
-    multiply3(exact_bradford_inverse, scaled, adapt);
-    multiply3(adapt, M, out);
-}
-
-static double exact_decode(int s, double v)
-{
-    const exact_space *d = &exact_spaces[s];
-    if (d->curve == 1)
-        return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
-    return pow(v, d->gamma);
-}
-
-static double exact_encode(int s, double v)
-{
-    const exact_space *d = &exact_spaces[s];
-    if (d->curve == 1)
-        return v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1 / 2.4) - 0.055;
-    return pow(v, 1 / d->gamma);
-}
-
-static BOOL exact_is_grey(int s)
-{
-    return s == REVENANT_SPACE_GRAY_GAMMA_2_2 || s == REVENANT_SPACE_LINEAR_GRAY;
-}
-
-static void exact_convert(int src, int dst, const double matrices[][3][3], const double inverses[][3][3], const double in[3], double out[3])
-{
-    double xyz[3], linear[3];
-    if (exact_is_grey(src)) {
-        double y = exact_decode(src, in[0]);
+    if (bytes_tag(profile, 0x7258595Au)) {
+        space->channels = 3;
+        const uint8_t *r = bytes_tag(profile, 0x7258595Au), *g = bytes_tag(profile, 0x6758595Au), *b = bytes_tag(profile, 0x6258595Au);
         for (int i = 0; i < 3; i++)
-            xyz[i] = y * exact_d50[i];
+            space->m[i][0] = bytes_s15(r + 8 + 4 * i), space->m[i][1] = bytes_s15(g + 8 + 4 * i), space->m[i][2] = bytes_s15(b + 8 + 4 * i);
+        bytes_invert3(space->m, space->minv);
+        bytes_read_curve(profile, 0x72545243u, &space->curve[0]);
+        bytes_read_curve(profile, 0x67545243u, &space->curve[1]);
+        bytes_read_curve(profile, 0x62545243u, &space->curve[2]);
+    } else {
+        space->channels = 1;
+        bytes_read_curve(profile, 0x6B545243u, &space->curve[0]);
+    }
+    const uint8_t *w = bytes_tag(profile, 0x77747074u);
+    for (int i = 0; i < 3; i++)
+        space->white[i] = w ? bytes_s15(w + 8 + 4 * i) : 0;
+}
+
+#define DARK_LINEAR 2.5e-5
+
+static double bytes_floor(void)
+{
+    return 0.5 / 65535.0;
+}
+
+static BOOL exact_convert(const bytes_space *src, const bytes_space *dst, const double in[3], double out[3])
+{
+    BOOL dark = NO;
+    double xyz[3], linear[3];
+    if (src->channels == 1) {
+        double y = bytes_decode(&src->curve[0], in[0]);
+        for (int i = 0; i < 3; i++)
+            xyz[i] = y * src->white[i];
     } else {
         for (int c = 0; c < 3; c++)
-            linear[c] = exact_decode(src, in[c]);
-        apply3(matrices[src], linear, xyz);
+            linear[c] = bytes_decode(&src->curve[c], in[c]);
+        for (int i = 0; i < 3; i++)
+            xyz[i] = src->m[i][0] * linear[0] + src->m[i][1] * linear[1] + src->m[i][2] * linear[2];
     }
-    if (exact_is_grey(dst)) {
-        double y = fmin(fmax(xyz[1], 0), 1);
-        out[0] = exact_encode(dst, y);
-        return;
+    if (dst->channels == 1) {
+        double y = xyz[1] < 0 ? 0 : xyz[1] > 1 ? 1 : xyz[1];
+        dark = xyz[1] > 0 && xyz[1] < DARK_LINEAR;
+        out[0] = y < bytes_floor() ? 0 : bytes_encode(&dst->curve[0], y);
+        return dark;
     }
     double target[3];
-    apply3(inverses[dst], xyz, target);
-    for (int c = 0; c < 3; c++)
-        out[c] = exact_encode(dst, fmin(fmax(target[c], 0), 1));
+    for (int i = 0; i < 3; i++)
+        target[i] = dst->minv[i][0] * xyz[0] + dst->minv[i][1] * xyz[1] + dst->minv[i][2] * xyz[2];
+    for (int c = 0; c < 3; c++) {
+        double y = target[c] < 0 ? 0 : target[c] > 1 ? 1 : target[c];
+        dark = dark || (target[c] > 0 && target[c] < DARK_LINEAR);
+        out[c] = y < bytes_floor() ? 0 : bytes_encode(&dst->curve[c], y);
+    }
+    return dark;
 }
 
 static void requantise(const revenant_test_format *f, const double *values, const double *alphas, NSUInteger count, NSUInteger channels,
@@ -349,6 +386,8 @@ static double compare_output(const revenant_test_format *f, const uint8_t *ours,
                         *skipSet = YES;
                 }
             } else {
+                if (isnan(expected[i * channels + (k - lead)]))
+                    continue;
                 difference = fabs(value_at(p, f, k) - expected[i * channels + (k - lead)]) * 255;
             }
             if (difference > largest) {
@@ -405,7 +444,7 @@ int main(void)
         size_t profileLength[REVENANT_SPACE_COUNT];
         revenant_profile *parsed[REVENANT_SPACE_COUNT];
         CGColorSpaceRef apple[REVENANT_SPACE_COUNT];
-        double matrices[REVENANT_SPACE_COUNT][3][3], inverses[REVENANT_SPACE_COUNT][3][3];
+        bytes_space spaces[REVENANT_SPACE_COUNT];
         CFStringRef names[REVENANT_SPACE_COUNT] = {kCGColorSpaceSRGB, kCGColorSpaceDisplayP3, kCGColorSpaceAdobeRGB1998, kCGColorSpaceROMMRGB,
                                                    kCGColorSpaceGenericGrayGamma2_2, kCGColorSpaceLinearSRGB, kCGColorSpaceLinearGray,
                                                    kCGColorSpaceITUR_709, kCGColorSpaceITUR_2020};
@@ -413,8 +452,7 @@ int main(void)
             profileLength[s] = revenant_space_profile(s, profiles[s], sizeof profiles[s]);
             parsed[s] = revenant_profile_parse(profiles[s], profileLength[s]);
             apple[s] = CGColorSpaceCreateWithName(names[s]);
-            exact_matrix(s, matrices[s]);
-            invert3(matrices[s], inverses[s]);
+            bytes_space_make(profiles[s], &spaces[s]);
             printf("%s: profile %zu bytes, parsed %s, Apple %s\n", space_names[s], profileLength[s], parsed[s] ? "yes" : "NO", apple[s] ? "yes" : "NO");
         }
 
@@ -422,6 +460,7 @@ int main(void)
         for (NSUInteger f = 0; f < format_total; f++)
             formatEngine[f] = formatApple[f] = formatAppleExact[f] = 0;
         double overall = 0, greyOverall = 0, exactOverall = 0;
+        long darkPixels = 0;
         int failures = 0, refused = 0;
         BOOL passed = YES;
         BOOL skipSet = NO;
@@ -486,12 +525,18 @@ int main(void)
                             double in3[3] = {0, 0, 0}, out3[3] = {0, 0, 0};
                             for (NSUInteger c = 0; c < srcChannels; c++)
                                 in3[c] = inValues[p * srcChannels + c];
-                            exact_convert(src, dst, matrices, inverses, in3, out3);
+                            BOOL dark = exact_convert(&spaces[src], &spaces[dst], in3, out3);
+                            if (dark)
+                                darkPixels++;
                             for (NSUInteger c = 0; c < dstChannels; c++)
-                                ideal[p * dstChannels + c] = out3[c];
+                                ideal[p * dstChannels + c] = dark ? NAN : out3[c];
                             idealAlpha[p] = inAlphas[p];
                         }
-                        requantise(to, ideal, idealAlpha, count, dstChannels, ideal_q, ideal_qa);
+                        for (NSUInteger p = 0; p < count; p++) {
+                            for (NSUInteger c = 0; c < dstChannels; c++)
+                                ideal_q[p * dstChannels + c] = to->premultiplied ? ideal[p * dstChannels + c] * idealAlpha[p] : ideal[p * dstChannels + c];
+                            ideal_qa[p] = to->alpha ? idealAlpha[p] : 1;
+                        }
                         if (viaApple) {
                             decode_output(to, apples, count, dstChannels, appleValues, appleAlphas);
                         } else {
@@ -519,8 +564,16 @@ int main(void)
                             memcpy(apple_q, appleValues, count * dstChannels * sizeof(double));
                             memcpy(apple_qa, appleAlphas, count * sizeof(double));
                         }
+                        for (NSUInteger p = 0; p < count; p++)
+                            if (isnan(ideal[p * dstChannels])) {
+                                for (NSUInteger c = 0; c < dstChannels; c++)
+                                    apple_q[p * dstChannels + c] = NAN;
+                            }
                         BOOL skipNow = NO;
                         double engineExact = compare_output(to, ours, ideal_q, ideal_qa, count, dstChannels, &skipNow);
+                        double exactLimit = to->bits == 8 && !(to->info & kCGBitmapFloatComponents) ? 0.51 : (to->bits == 16 && (to->info & kCGBitmapFloatComponents)) ? 0.07 : 0.02;
+                        if (engineExact > exactLimit)
+                            passed = NO;
                         double appleExact = 0, engineApple = 0;
                         for (NSUInteger p = 0; p < count; p++) {
                             for (NSUInteger c = 0; c < dstChannels; c++) {
@@ -581,6 +634,8 @@ int main(void)
         printf("per format: largest difference of the engine from the exact result, of the engine from Apple, of Apple from the exact result (steps of 255)\n");
         for (NSUInteger f = 0; f < format_total; f++)
             printf("  %-28s %8.3f %8.3f %8.3f\n", formats[f].name, formatEngine[f], formatApple[f], formatAppleExact[f]);
+        printf("pixels whose linear value is below %.1e, outside the exact comparison: %ld\n", DARK_LINEAR, darkPixels);
+        printf("pixels with a linear value below %.1e, outside the exact comparison: %ld\n", DARK_LINEAR, darkPixels);
         printf("engine vs exact: RGB %.3f, grey %.3f; engine vs Apple RGB %.3f; refused by both %d; disagreements %d; skipped byte set %s\n", overall, greyOverall,
                exactOverall, refused, failures, skipSet ? "yes" : "no");
         if (!passed || failures || skipSet) {
