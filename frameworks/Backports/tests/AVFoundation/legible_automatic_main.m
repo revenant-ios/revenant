@@ -15,6 +15,15 @@ static long RevenantTrackOf(AVMediaSelectionOption *option)
     return option ? (long)[(id)option trackID] : -1;
 }
 
+static void RevenantAutomatic(AVPlayerItem *item, AVMediaSelectionGroup *group)
+{
+#ifdef REVENANT_DIRECT
+    RevenantSelectAutomatically(item, group);
+#else
+    [item selectMediaOptionAutomaticallyInMediaSelectionGroup:group];
+#endif
+}
+
 int main(int argc, char **argv)
 {
     setlinebuf(stdout);
@@ -37,15 +46,19 @@ int main(int argc, char **argv)
         printf("START %ld\n", RevenantTrackOf([item selectedMediaOptionInMediaSelectionGroup:group]));
         [item selectMediaOption:group.options[4] inMediaSelectionGroup:group];
         printf("MANUAL %ld\n", RevenantTrackOf([item selectedMediaOptionInMediaSelectionGroup:group]));
-#ifdef REVENANT_DIRECT
-        RevenantSelectAutomatically(item, group);
-#else
-        [item selectMediaOptionAutomaticallyInMediaSelectionGroup:group];
-#endif
-        RevenantPumpUntil(^BOOL{ return NO; }, 0.3);
+        NSDate *called = [NSDate date];
+        RevenantAutomatic(item, group);
+        printf("RETURNS %s\n", -[called timeIntervalSinceNow] < 0.25 ? "at once" : "late");
+        long automatic = RevenantTrackOf([fresh selectedMediaOptionInMediaSelectionGroup:group]);
+        RevenantPumpUntil(^BOOL{ return RevenantTrackOf([item selectedMediaOptionInMediaSelectionGroup:group]) == automatic; }, 10);
         long after = RevenantTrackOf([item selectedMediaOptionInMediaSelectionGroup:group]);
         printf("AFTER %ld\n", after);
-        printf("MATCH %s\n", after == RevenantTrackOf([fresh selectedMediaOptionInMediaSelectionGroup:group]) ? "yes" : "no");
+        printf("MATCH %s\n", after == automatic ? "yes" : "no");
+
+        RevenantAutomatic(item, group);
+        [item selectMediaOption:group.options[4] inMediaSelectionGroup:group];
+        RevenantPumpUntil(^BOOL{ return NO; }, 1.5);
+        printf("LATER MANUAL %ld\n", RevenantTrackOf([item selectedMediaOptionInMediaSelectionGroup:group]));
     }
     return 0;
 }

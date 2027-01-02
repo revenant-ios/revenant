@@ -43,14 +43,15 @@ function main()
     local reference = lines(os.iorunv(build(work, "reference", {MAIN}), {movie}))
     local exchanged = lines(os.iorunv(build(work, "exchanged", table.join({MAIN}, LEGIBLE)), {movie}))
     local direct = lines(os.iorunv(build(work, "direct", table.join({MAIN}, LEGIBLE), {"-DREVENANT_DIRECT"}), {movie}))
-    assert(#reference == 5 and reference[5] == "MATCH yes", "macOS: automatic selection after a manual choice must give the automatic choice: " .. table.concat(reference, " | "))
-    assert(reference[3] == "MANUAL 12" and reference[4] == "AFTER 11", "macOS: the manual choice is the French option and the automatic one is English: " .. table.concat(reference, " | "))
+    assert(#reference == 7 and reference[6] == "MATCH yes", "macOS: automatic selection after a manual choice must give the automatic choice: " .. table.concat(reference, " | "))
+    assert(reference[3] == "MANUAL 12" and reference[5] == "AFTER 11", "macOS: the manual choice is the French option and the automatic one is English: " .. table.concat(reference, " | "))
+    assert(reference[4] == "RETURNS at once" and reference[7] == "LATER MANUAL 12", "macOS: the call returns at once and a later manual choice stays: " .. table.concat(reference, " | "))
     for _, run in ipairs({{"exchanged", exchanged}, {"direct", direct}}) do
-        assert(#run[2] == 5, run[1] .. " printed " .. #run[2] .. " lines")
-        for index = 1, 5 do
+        assert(#run[2] == 7, run[1] .. " printed " .. #run[2] .. " lines")
+        for index = 1, 7 do
             assert(run[2][index] == reference[index], run[1] .. " differs from macOS on line " .. index .. ": expected '" .. reference[index] .. "', got '" .. tostring(run[2][index]) .. "'")
         end
     end
     os.tryrm(work)
-    print("AVFOUNDATION_AUTOMATIC_SELECTION_TEST passed (after a manual choice, automatic selection gives the automatic choice on macOS, the exchanged path and the added path)")
+    print("AVFOUNDATION_AUTOMATIC_SELECTION_TEST passed (after a manual choice, automatic selection gives the automatic choice on macOS, the exchanged path and the added path; the call returns at once, and a later manual choice stays)")
 end

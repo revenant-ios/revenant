@@ -88,6 +88,24 @@ static NSUInteger RevenantCount(NSString *prefix)
 @implementation RevenantOtherCompositor
 @end
 
+@interface RevenantSlowStartCompositor : RevenantInvertCompositor
+@end
+
+@implementation RevenantSlowStartCompositor
+
+- (instancetype)init
+{
+    [NSThread sleepForTimeInterval:0.5];
+    return [super init];
+}
+
+- (void)renderContextChanged:(AVVideoCompositionRenderContext *)newRenderContext
+{
+    RevenantNote(@"slow context");
+}
+
+@end
+
 @interface RevenantCheckInstruction : NSObject <AVVideoCompositionInstruction>
 @property (nonatomic, assign) CMTimeRange timeRange;
 @property (nonatomic, assign) CMPersistentTrackID trackID;
@@ -289,6 +307,13 @@ int main(int argc, char **argv)
         RevenantCheck("seeked_frame_inverted", RevenantInvertedEqual(composed, plain));
         if (composed) CVBufferRelease(composed);
         if (plain) CVBufferRelease(plain);
+
+        item.videoComposition = RevenantComposition(asset, [RevenantSlowStartCompositor class], CGSizeMake(320, 240));
+        composed = RevenantFrameAt(player, output, 2.0);
+        if (composed) CVBufferRelease(composed);
+        composed = RevenantFrameAt(player, output, 1.0);
+        if (composed) CVBufferRelease(composed);
+        RevenantCheck("replacement_survives_a_seek", RevenantWait(^BOOL{ return RevenantCount(@"slow context") > 0; }, 5));
 
         NSUInteger contexts = RevenantCount(@"context ");
         item.videoComposition = RevenantComposition(asset, [RevenantOtherCompositor class], CGSizeMake(160, 120));

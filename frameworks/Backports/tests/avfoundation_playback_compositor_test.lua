@@ -18,7 +18,7 @@ local PLAYBACK = {
     path.join(SOURCES, "AVVideoCompositionRenderContext9.m"),
     path.join(SOURCES, "AVVideoComposition+CustomCompositor9.m"),
 }
-local CHECKS = 13
+local CHECKS = 14
 local TRACKS = path.join(TESTS, "AVFoundation", "playback_tracks_main.m")
 local LAYER = path.join(TESTS, "AVFoundation", "playback_layer_main.m")
 local LAYER_CHECKS = 6
@@ -28,6 +28,8 @@ local ASYNC = path.join(TESTS, "AVFoundation", "playback_async_main.m")
 local ASYNC_CHECKS = 9
 local FORMATS = path.join(TESTS, "AVFoundation", "playback_formats_main.m")
 local FORMAT_CHECKS = 6
+local CONVERT = path.join(TESTS, "AVFoundation", "playback_convert_main.m")
+local CONVERT_CHECKS = 8
 
 local function clang()
     return os.iorunv("xcrun", {"--sdk", "macosx", "--find", "clang"}):trim()
@@ -37,11 +39,11 @@ local function macos_sdk()
     return os.iorunv("xcrun", {"--sdk", "macosx", "--show-sdk-path"}):trim()
 end
 
-local function build(work, name, sources)
+local function build(work, name, sources, extra)
     local output = path.join(work, name)
     local flags = {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-I", SOURCES, "-framework", "Foundation", "-framework", "AVFoundation",
                    "-framework", "CoreMedia", "-framework", "CoreVideo", "-framework", "CoreGraphics", "-framework", "QuartzCore"}
-    os.vrunv(clang(), table.join(flags, sources, {"-o", output}))
+    os.vrunv(clang(), table.join(flags, extra or {}, sources, {"-o", output}))
     return output
 end
 
@@ -129,6 +131,11 @@ function main()
     assert(#overlay == OVERLAY_CHECKS, "the overlay check printed " .. #overlay .. " checks, expected " .. OVERLAY_CHECKS .. ": " .. table.concat(overlay, " | "))
     for _, line in ipairs(overlay) do
         assert(string.match(line, " yes$"), "the overlay lifecycle does not hold: " .. line)
+    end
+    local convert = checks(build(work, "convert", {CONVERT, path.join(SOURCES, "RevenantCompositing9.m")}, {"-g", "-fsanitize=address"}), movie)
+    assert(#convert == CONVERT_CHECKS, "the conversion check printed " .. #convert .. " checks, expected " .. CONVERT_CHECKS)
+    for _, line in ipairs(convert) do
+        assert(string.match(line, " yes$"), "a pixel format conversion does not hold: " .. line)
     end
     os.tryrm(work)
     print(string.format("AVFOUNDATION_PLAYBACK_COMPOSITOR_TEST passed (%d checks of playback with a custom compositor agree with macOS; two video tracks at once fail the item with an error; the layer overlay holds composed frames; %d async and %d pixel-format checks agree with macOS; %d overlay lifecycle checks hold)", CHECKS, ASYNC_CHECKS, FORMAT_CHECKS, OVERLAY_CHECKS))
