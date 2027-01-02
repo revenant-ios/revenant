@@ -22,6 +22,7 @@
 @synthesize body = _body;
 @synthesize filePath = _filePath;
 @synthesize closesWithoutAnswer = _closesWithoutAnswer;
+@synthesize secondsPerChunk = _secondsPerChunk;
 
 + (instancetype)responseWithStatus:(NSInteger)status body:(NSData *)body
 {
@@ -237,6 +238,9 @@
     while ((count = fread(chunk, 1, sizeof chunk, file)) > 0) {
         if (![self sendBytes:chunk length:count to:client]) {
             break;
+        }
+        if (response.secondsPerChunk > 0) {
+            [NSThread sleepForTimeInterval:response.secondsPerChunk];
         }
     }
     fclose(file);
