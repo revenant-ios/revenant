@@ -12,6 +12,7 @@
     BOOL _cancelled;
     CVPixelBufferRef _composed;
     NSError *_error;
+    void (^_completion)(void);
 }
 
 - (instancetype)initWithRevenantRenderContext:(AVVideoCompositionRenderContext *)renderContext
@@ -85,6 +86,7 @@
         dispatch_semaphore_signal(_finished);
     }
     [_lock unlock];
+    [self runCompletion];
 }
 
 - (void)finishWithError:(NSError *)error
@@ -96,6 +98,7 @@
         dispatch_semaphore_signal(_finished);
     }
     [_lock unlock];
+    [self runCompletion];
 }
 
 - (void)finishCancelledRequest
@@ -107,6 +110,27 @@
         dispatch_semaphore_signal(_finished);
     }
     [_lock unlock];
+    [self runCompletion];
+}
+
+- (void)runCompletion
+{
+    [_lock lock];
+    void (^completion)(void) = _completion;
+    _completion = nil;
+    [_lock unlock];
+    if (completion)
+        completion();
+}
+
+- (void)revenant_setCompletion:(void (^)(void))completion
+{
+    [_lock lock];
+    _completion = [completion copy];
+    BOOL done = _done;
+    [_lock unlock];
+    if (done)
+        [self runCompletion];
 }
 
 - (CVPixelBufferRef)revenant_composedFrame

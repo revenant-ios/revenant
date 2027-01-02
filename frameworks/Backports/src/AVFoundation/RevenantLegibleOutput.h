@@ -17,3 +17,17 @@ NSString *RevenantLegibleText(NSData *bytes);
 - (void)revenant_tick;
 - (void)revenant_selectionChanged;
 @end
+
+@interface RevenantAutomaticChoice : NSObject
+- (AVMediaSelectionGroup *)group;
+- (void)cancel;
+@end
+
+void RevenantSelectAutomatically(AVPlayerItem *item, AVMediaSelectionGroup *group);
+
+@interface AVPlayerItem (RevenantLegibleSelection)
+- (void)revenant_selectMediaOption:(AVMediaSelectionOption *)option inMediaSelectionGroup:(AVMediaSelectionGroup *)group;
+- (void)revenant_selectionDidChange;
+- (void)revenant_replaceAutomaticChoiceInGroup:(AVMediaSelectionGroup *)group with:(RevenantAutomaticChoice *)choice;
+- (void)revenant_finishAutomaticChoice:(RevenantAutomaticChoice *)choice;
+@end
