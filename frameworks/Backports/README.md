@@ -224,9 +224,10 @@ into their class, and from the objects with `nm`, which lists each method implem
 - A global is copied once, when the library loads, so a system value that changes later is not seen.
 - A Swift function stub is linked with the library and has no forwarder, so on iOS 7 and later it shadows the system's
   Swift symbol.
-- A variadic C function has no symbol in the backports unless `frameworks/Backports/src/` implements it. The two the iOS 6.1.3
-  release lacks are listed under [Variadic C functions](#variadic-c-functions); `CGColorConversionInfoCreateFromList` is
-  not implemented there.
+- A variadic C function has no symbol in the backports unless `frameworks/Backports/src/` implements it. The variadic
+  functions the iOS 6.1.3 release lacks are listed under [Variadic C functions](#variadic-c-functions); the colour
+  conversion list is computed by the backport's own engine, and [its reference](../../docs/reference/backports/CoreGraphics/ColorConversionInfo.md)
+  says what it measured against macOS and what it does not do.
 - A Swift member that is unavailable on iOS is not detected: the digester's JSON carries `intro_iOS` and `declAttributes`
   but no iOS-unavailable marker, so the Swift stubs cover every Swift symbol the SDK declares.
 
@@ -245,15 +246,21 @@ cache the device release of the lowering reads:
 | `SCDynamicStoreKeyCreate` | SystemConfiguration | not annotated | exported | none, the system's |
 | `_NSDictionaryOfVariableBindings` | UIKit | iOS 6.0 | exported by Foundation | none, the system's |
 | `CFStringCreateStringWithValidatedFormat` | CoreFoundation | iOS 16.0 | not exported | `src/CoreFoundation/CFStringCreateStringWithValidatedFormat.m`, over the `va_list` variant |
-| `CGColorConversionInfoCreateFromList` | CoreGraphics | iOS 10.0 | not exported; the release has no `CGColorConversionInfo` | not implemented |
+| `CGColorConversionInfoCreateFromList` | CoreGraphics | iOS 10.0 | not exported; the release has no `CGColorConversionInfo` | `src/CoreGraphics/CGColorConversionInfo10.m` over `src/CoreGraphics/revenant_colour.c`, see [the reference](../../docs/reference/backports/CoreGraphics/ColorConversionInfo.md) |
 
 The `va_list` variant of the validated-format function, `CFStringCreateStringWithValidatedFormatAndArguments` (iOS 16.0),
 is implemented in `src/CoreFoundation/CFStringCreateStringWithValidatedFormatAndArguments.m` with the NSString renderer
 of `NSString (RevenantValidatedFormat)`, so it needs FoundationBackports at run time. Its `formatOptions` dictionary is
-not read: the SDK headers name no key of it, so a locale cannot be taken from it, and the renderer uses no locale.
-`CGColorConversionInfoCreateFromList` and its `va_list` variant `CGColorConversionInfoCreateFromListWithArguments` need the
-colour conversion type, which the release lacks, so the backports do not provide them. Whether an app that calls one of them
-links against the release without a weak reference is not verified here.
+not read, and that is what macOS does: the two functions render the same with any dictionary, including one with
+`NSStringFormatLocaleKey` set to a German locale, one with an unknown key, and one whose locale is a string, and they
+raise no error for it (measured on macOS with `%@` of an `NSDecimalNumber`, which the Foundation initializer with that
+locale renders as `1234,5`, while the CF functions render `1234.5`). The locale is taken only by the Foundation
+initializer `initWithValidatedFormat:validFormatSpecifiers:locale:arguments:error:`, which is the one the renderer serves.
+`CGColorConversionInfoCreateFromList` and its `va_list` variant `CGColorConversionInfoCreateFromListWithArguments` are
+implemented in `src/CoreGraphics/CGColorConversionInfo10.m` over the colour conversion type, which the backports register
+with the runtime. The conversions come from the ICC profiles of the spaces, read by `src/CoreGraphics/revenant_colour.c`;
+a chained list reads the output of each conversion as the next source, as macOS does. The colour conversion is not
+implemented for tone mapping (NULL, no error) and the options of `CreateWithOptions` are not read.
 
 The backports' host test `frameworks/Backports/tests/CoreFoundation/validated_format_test.m` checks the two functions
 against the renderer (four checks).
