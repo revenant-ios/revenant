@@ -199,6 +199,8 @@ is delivered:
   the batch again. Records already delivered come again, and a record whose download succeeded is not skipped. The headers do
   not say what an application should do; this is the backport's choice. The operation's top-level error is
   `CKErrorPartialFailure` for the zone operation and the download's error for the older one. Not proved against Apple.
+- **One block at a time.** The zones of a changes operation are delivered one after another, so its blocks never run at the
+  same time. `cloudkit_assets` checks it with six zones.
 - **Cancellation.** Cancelling the operation cancels the running transfer. The record whose download was running, and each
   record not yet downloaded, gets `CKErrorOperationCancelled`, and a fetch's operation error is also `CKErrorOperationCancelled`
   rather than a partial failure. The headers do not document this, and Apple's pages for `CKErrorOperationCancelled` and
