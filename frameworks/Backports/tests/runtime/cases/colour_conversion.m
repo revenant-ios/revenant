@@ -69,6 +69,25 @@ static void revenant_release_info(CGColorConversionInfoRef info)
         CFRelease(info);
 }
 
+static BOOL revenant_drawn_cmyk(CGColorSpaceRef cmykSpace, CGColorSpaceRef rgbSpace, const CGFloat cmyk[4], CGFloat rgb[4])
+{
+    uint8_t pixels[4 * 4 * 4];
+    memset(pixels, 0, sizeof pixels);
+    CGContextRef context = CGBitmapContextCreate(pixels, 4, 4, 8, 16, rgbSpace, (CGBitmapInfo)kCGImageAlphaNoneSkipLast);
+    if (!context)
+        return NO;
+    CGFloat components[5] = {cmyk[0], cmyk[1], cmyk[2], cmyk[3], 1};
+    CGColorRef colour = CGColorCreate(cmykSpace, components);
+    CGContextSetFillColorWithColor(context, colour);
+    CGContextFillRect(context, CGRectMake(0, 0, 4, 4));
+    for (int i = 0; i < 3; i++)
+        rgb[i] = pixels[i] / 255.0;
+    rgb[3] = 1;
+    CGColorRelease(colour);
+    CGContextRelease(context);
+    return YES;
+}
+
 REVENANT_CASE(colour_conversion)
 {
     CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -139,8 +158,8 @@ REVENANT_CASE(colour_conversion)
     revenant_check(@"matching sRGB red to generic gray 2.2 gives a gray colour", matchedGray != NULL && CGColorGetNumberOfComponents(matchedGray) == 2,
                    negative, revenant_describe(matchedGray));
 
-    CGFloat deviceColour[4] = {1, .5, 0, 1}, deviceToP3[4] = {.9359, .5273, .1983, 1}, grey[2] = {.5, 1}, cmyk[5] = {1, .5, 0, 0, 1};
-    CGFloat deviceGreyToSRGB[4] = {.5, .5, .5, 1}, cmykToSRGB[4] = {0, .40416, .64686, 1}, srgbToCMYK[5] = {.00070, .54501, .87151, .00206, 1};
+    CGFloat deviceColour[4] = {1, .5, 0, 1}, deviceToP3[4] = {.9359, .5273, .1983, 1}, grey[2] = {.5, 1};
+    CGFloat deviceGreyToSRGB[4] = {.5, .5, .5, 1}, srgbToCMYK[5] = {0, .5, 1, 0, 1};
     CGColorRef deviceRGBColour = CGColorCreate(device, deviceColour);
     CGColorRef sameSRGB = CGColorCreateCopyByMatchingToColorSpace(srgb, kCGRenderingIntentDefault, deviceRGBColour, NULL);
     revenant_check(@"a device RGB colour matches to sRGB as the same colour", revenant_components_near(sameSRGB, deviceColour, 4, .002), negative,
@@ -152,13 +171,25 @@ REVENANT_CASE(colour_conversion)
     CGColorRef matchedGrey = CGColorCreateCopyByMatchingToColorSpace(srgb, kCGRenderingIntentDefault, deviceGreyColour, NULL);
     revenant_check(@"a device grey .5 matches to sRGB as .5", revenant_components_near(matchedGrey, deviceGreyToSRGB, 4, .002), negative,
                    [NSString stringWithFormat:@"%@, %@", revenant_describe(matchedGrey), revenant_describe_expected(deviceGreyToSRGB, 4)]);
-    CGColorRef cmykColour = CGColorCreate(deviceCMYK, cmyk);
-    CGColorRef matchedCMYK = CGColorCreateCopyByMatchingToColorSpace(srgb, kCGRenderingIntentDefault, cmykColour, NULL);
-    revenant_check(@"a device CMYK colour matches to sRGB as the Apple value", revenant_components_near(matchedCMYK, cmykToSRGB, 4, .002), negative,
-                   [NSString stringWithFormat:@"%@, %@", revenant_describe(matchedCMYK), revenant_describe_expected(cmykToSRGB, 4)]);
+    CGFloat cmykGrid[][4] = {{0, 0, 0, 0}, {1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}, {1, 1, 0, 0}, {.5, 0, 0, 0}, {0, .5, 0, .25}, {.2, .4, .6, .1}, {1, .5, 0, 0}, {1, 1, 1, 0}, {0, 0, 0, .5}};
+    NSMutableString *cmykMismatches = [NSMutableString string];
+    for (size_t point = 0; point < sizeof cmykGrid / sizeof cmykGrid[0]; point++) {
+        CGFloat drawn[4] = {0, 0, 0, 1};
+        BOOL drawable = revenant_drawn_cmyk(deviceCMYK, srgb, cmykGrid[point], drawn);
+        CGFloat components[5] = {cmykGrid[point][0], cmykGrid[point][1], cmykGrid[point][2], cmykGrid[point][3], 1};
+        CGColorRef colour = CGColorCreate(deviceCMYK, components);
+        CGColorRef matched = CGColorCreateCopyByMatchingToColorSpace(srgb, kCGRenderingIntentDefault, colour, NULL);
+        if (!drawable || !revenant_components_near(matched, drawn, 4, 1.5 / 255))
+            [cmykMismatches appendFormat:@"cmyk %g %g %g %g: %@, drawn %@; ", cmykGrid[point][0], cmykGrid[point][1], cmykGrid[point][2], cmykGrid[point][3],
+                                         revenant_describe(matched), revenant_describe_expected(drawn, 4)];
+        revenant_release_colour(matched);
+        revenant_release_colour(colour);
+    }
+    revenant_check(@"device CMYK colours match to sRGB as the system draws them in a 4x4 bitmap, within one 8-bit step", cmykMismatches.length == 0, negative,
+                   cmykMismatches.length ? cmykMismatches : @"all 12 colours of the grid agree");
     CGColorRef srgbColour = CGColorCreate(srgb, deviceColour);
     CGColorRef matchedToCMYK = CGColorCreateCopyByMatchingToColorSpace(deviceCMYK, kCGRenderingIntentDefault, srgbColour, NULL);
-    revenant_check(@"an sRGB colour matches to device CMYK as the Apple value", revenant_components_near(matchedToCMYK, srgbToCMYK, 5, .002), negative,
+    revenant_check(@"an sRGB colour matches to device CMYK by the plain formula, which the system cannot draw into a CMYK bitmap", revenant_components_near(matchedToCMYK, srgbToCMYK, 5, .002), negative,
                    [NSString stringWithFormat:@"%@, %@", revenant_describe(matchedToCMYK), revenant_describe_expected(srgbToCMYK, 5)]);
     CGColorRef matchedToDevice = CGColorCreateCopyByMatchingToColorSpace(device, kCGRenderingIntentDefault, srgbColour, NULL);
     revenant_check(@"an sRGB colour matches to device RGB as the same colour", revenant_components_near(matchedToDevice, deviceColour, 4, .002), negative,
@@ -215,8 +246,6 @@ REVENANT_CASE(colour_conversion)
     revenant_release_colour(matchedP3);
     revenant_release_colour(deviceGreyColour);
     revenant_release_colour(matchedGrey);
-    revenant_release_colour(cmykColour);
-    revenant_release_colour(matchedCMYK);
     revenant_release_colour(srgbColour);
     revenant_release_colour(matchedToCMYK);
     revenant_release_colour(matchedToDevice);

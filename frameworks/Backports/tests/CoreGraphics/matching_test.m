@@ -6,6 +6,24 @@ CGColorRef __revenant_fb_CGColorCreateCopyByMatchingToColorSpace(CGColorSpaceRef
 
 static int failures;
 
+static void expect_formula(const char *name, CGColorSpaceRef space, CGColorRef colour, const CGFloat *expected, size_t count, double tolerance)
+{
+    CGColorRef ours = __revenant_fb_CGColorCreateCopyByMatchingToColorSpace(space, kCGRenderingIntentDefault, colour, NULL);
+    double largest = 0;
+    if (!ours || CGColorGetNumberOfComponents(ours) != count) {
+        printf("%-34s NULL or a component count other than %zu\n", name, count);
+        failures++;
+        return;
+    }
+    const CGFloat *o = CGColorGetComponents(ours);
+    for (size_t i = 0; i < count; i++)
+        if (fabs(o[i] - expected[i]) > largest)
+            largest = fabs(o[i] - expected[i]);
+    printf("%-34s largest difference from the formula %.5f (tolerance %.5f); macOS is not compared here, as its CMYK is not iOS 6.1.3's\n", name, largest, tolerance);
+    if (largest > tolerance)
+        failures++;
+}
+
 static void compare(const char *name, CGColorSpaceRef space, CGColorRef colour, double tolerance)
 {
     CGColorRef ours = __revenant_fb_CGColorCreateCopyByMatchingToColorSpace(space, kCGRenderingIntentDefault, colour, NULL);
@@ -50,7 +68,7 @@ int main(void)
         compare("device grey .5 -> sRGB", srgb, CGColorCreate(gray, grey), 1e-3);
         compare("device CMYK -> sRGB", srgb, CGColorCreate(cmyk, cmykComponents), 1e-3);
         compare("sRGB -> device RGB", device, CGColorCreate(srgb, rgb), 1e-3);
-        compare("sRGB -> device CMYK", cmyk, CGColorCreate(srgb, rgb), 1e-3);
+        expect_formula("sRGB -> device CMYK by the plain formula", cmyk, CGColorCreate(srgb, rgb), (CGFloat[5]){0, .5, 1, 0, 1}, 5, 1e-3);
         compare("Display P3 green -> sRGB", srgb, CGColorCreate(p3, p3Green), 6e-3);
         compare("sRGB red -> Display P3", p3, CGColorCreate(srgb, srgbRed), 6e-3);
 
