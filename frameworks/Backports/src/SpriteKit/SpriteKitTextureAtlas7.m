@@ -35,7 +35,7 @@ static CGImageRef RevenantAtlasLoadImage(NSString *path)
     size_t width = CGImageGetWidth(encoded);
     size_t height = CGImageGetHeight(encoded);
     size_t stride = width * 4;
-    unsigned char *pixels = malloc(stride * height);
+    unsigned char *pixels = calloc(height, stride);
     if (pixels == NULL) {
         CGImageRelease(encoded);
         return NULL;
@@ -184,27 +184,40 @@ static NSString *RevenantAtlasDeviceSuffix(void)
     }
 }
 
+- (RevenantSKImageToken *)revenant_loadedSheet:(NSString *)path
+{
+    @synchronized (RevenantAtlasLock) {
+        RevenantSKImageToken *owned = _ownedSheets[path];
+        if (owned == nil) {
+            owned = [RevenantAtlasSheets objectForKey:path];
+            if (owned != nil) {
+                _ownedSheets[path] = owned;
+            }
+        }
+        return owned;
+    }
+}
+
 - (RevenantSKImageToken *)revenant_tokenForSheet:(NSString *)path
 {
     if (path == nil) {
         return nil;
     }
+    RevenantSKImageToken *loaded = [self revenant_loadedSheet:path];
+    if (loaded != nil) {
+        return loaded;
+    }
+    CGImageRef image = RevenantAtlasLoadImage(path);
+    if (image == NULL) {
+        return nil;
+    }
+    RevenantSKImageToken *token = [[RevenantSKImageToken alloc] initWithImage:image];
+    CGImageRelease(image);
     @synchronized (RevenantAtlasLock) {
-        RevenantSKImageToken *owned = _ownedSheets[path];
-        if (owned != nil) {
-            return owned;
+        loaded = [self revenant_loadedSheet:path];
+        if (loaded != nil) {
+            return loaded;
         }
-        RevenantSKImageToken *shared = [RevenantAtlasSheets objectForKey:path];
-        if (shared != nil) {
-            _ownedSheets[path] = shared;
-            return shared;
-        }
-        CGImageRef image = RevenantAtlasLoadImage(path);
-        if (image == NULL) {
-            return nil;
-        }
-        RevenantSKImageToken *token = [[RevenantSKImageToken alloc] initWithImage:image];
-        CGImageRelease(image);
         [RevenantAtlasSheets setObject:token forKey:path];
         _ownedSheets[path] = token;
         return token;
