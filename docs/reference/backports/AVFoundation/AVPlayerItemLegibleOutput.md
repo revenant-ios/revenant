@@ -34,8 +34,6 @@ delivers the text of its own track.
 - A jump (a move of the item's time backwards, a move forward of more than one second, or the first check after an option is
   selected or the track changes) delivers the cue active at the new time, with that cue's start as `itemTime`, unless it is the cue
   delivered last. The cues the jump passed are not delivered.
-- The delegate is called on the queue given to `setDelegate:queue:`, with `legibleOutput:didOutputAttributedStrings:nativeSampleBuffers:forItemTime:`.
-  `nativeSampleBuffers` carries the sample when the output was created with a subtype list, and is empty otherwise.
 - Measured on macOS with a subtitle movie (cues `A` at 0.5 s, `B` at 1.5 s, `C` at 2.5 s, each followed by an empty sample):
 
 | Case | macOS delivers | The backport |
@@ -45,6 +43,17 @@ delivers the text of its own track.
 | seek back from 2.2 s (an empty cue) to 0.8 s | `A` at 0.500 | the same |
 | seek forward from 0 s to 2.2 s | the empty cue at 2.000 only; `B` is not delivered | the same |
 | play through from 0 s | an empty array at 0.000, `A` at 0.5, empty at 1.0, `B` at 1.5, and so on | the same |
+- The delegate is called on the queue given to `setDelegate:queue:`, with `legibleOutput:didOutputAttributedStrings:nativeSampleBuffers:forItemTime:`.
+  `nativeSampleBuffers` carries the sample when the output was created with a subtype list, and is empty otherwise.
+- A backward jump of the item's time (a seek) moves the next cue to the first one that starts after the new time.
+
+- The cues of the selected track are read on a background queue, never in the tick that delivers them. A read that fails (the
+  reader cannot be created or started, or ends with an error) is not taken for a track without cues: the output retries it after
+  0.5 s, then after twice the last delay, up to 32 s, so a movie the reader can never open (a remote one) costs little. A track
+  without cues delivers nothing. A track selected while an older read still runs is read at once, and the older read is dropped.
+- When the cues arrive after the item has passed some of them, the output delivers the cue active at the moment the cues arrive,
+  once, as it does for a selection made at that time. The cues that already ended are not delivered. Measured on macOS: a selection at
+  0.8 s inside a cue that starts at 0.5 s delivers that cue at 0.500; the backport does the same when the read is delayed.
 
 ## When it wakes up
 
@@ -59,9 +68,8 @@ A cue that starts while the item is paused is delivered within 0.5 s of the item
 | --- | --- |
 | `suppressesPlayerRendering` stops the player from drawing the media | the property is kept; the player does not draw subtitles here either, so nothing changes |
 | styles and positions from `tx3g` | the text only |
-| prompt delivery on resume | within 0.5 s of resuming, see above |
 | a seek forward into a later cue | the cue active at the new time only, as in the table above | the same, for a move of more than one second; a smaller forward move while paused is treated as progression (not measured on macOS) |
-| `selectMediaOptionAutomaticallyInMediaSelectionGroup:` | where the release has it, the system makes the choice and the outputs are told after it; on iOS 6, which lacks it, the library adds it: a fresh item on the same asset makes the automatic choice, which is applied to this item, so an earlier manual choice is undone. Host: `avfoundation_automatic_selection` (macOS, the exchanged path and the added path agree). Phone: after a manual choice of the French option, automatic selection gave the device's own automatic choice (`MATCH yes`). |
+| prompt delivery on resume | within 0.5 s of resuming, see above |
 | the selection is observed by the system | read on each wake-up, so a change is seen within 2 s when no cue is pending |
 
 The host cannot select an option of a subtitle-only asset: on macOS, selecting it makes the item fail (`AVFoundationErrorDomain
@@ -69,6 +77,10 @@ The host cannot select an option of a subtitle-only asset: on macOS, selecting i
 selection is checked on the device (see the explanation page).
 
 ## Host suite
+
+`frameworks/Backports/tests/avfoundation_legible_read_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_read_main.m`
+natively on macOS and with the backport, whose read is replaced at compile time by one that fails the first time and holds a later read until the test
+releases it. The deliveries of the two runs must be identical: a failed read is retried, and a late read delivers the cue active at its selection.
 
 `frameworks/Backports/tests/avfoundation_legible_timing_test.lua` runs `frameworks/Backports/tests/AVFoundation/legible_timing_main.m`
 natively on macOS and with the backport sources, and requires the delegate deliveries (with their item times) to be identical. Each case

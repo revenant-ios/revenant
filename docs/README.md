@@ -163,6 +163,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [UserNotifications: attachments on iOS 6](reference/backports/UserNotifications/Attachments.md) | what `UNNotificationAttachment` validates and keeps, and what iOS 6 does not show |
 | [UserNotifications: delegate on iOS 6](reference/backports/UserNotifications/Delegate.md) | which delegate calls a local notification makes, what each presentation option does on iOS 6, and the default delegate that lowers the protocol |
 | [UserNotifications: authorization on iOS 6](reference/backports/UserNotifications/Authorization.md) | how the status is read from the enabled remote notification types, how a request waits for the prompt, and the limits |
+| [UserNotifications: delivered notifications on iOS 6](reference/backports/UserNotifications/Delivered.md) | what the class records as delivered, how the list and the removals work, and what iOS 6 cannot show |
 | [ActivityKit](reference/backports/ActivityKit/README.md) | the package `revenant@activitykit` |
 | [ActivityKit: availability](reference/backports/ActivityKit/ActivityKit/Availability.md) | the availability of Live Activities, and what the module answers where there is none |
 | [ActivityKit: reuse](reference/backports/ActivityKit/ActivityKit/Reuse.md) | what ActivityKit was compared against, and why |
@@ -179,6 +180,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [AuthenticationServices: answers](reference/backports/AuthenticationServices/Answers.md) | what each passkey, security key, account creation and web browser API answers on iOS 6, and why |
 | [CloudKit: CKError](reference/backports/CloudKit/CKError.md) | `CKError` |
 | [CloudKit: CKRecord](reference/backports/CloudKit/CKRecord.md) | the records of CloudKit in Swift and their behaviour compared with macOS: identifiers, references, assets, zones, values, encrypted values, archives, and the answers without an account |
+| [CloudKit: Web Services requests](reference/backports/CloudKit/WebServices.md) | the requests and answers of the CloudKit Web Services, compared with Apple's reference, and what is not proved |
 | [ContactsUI: the picker and the card](reference/backports/ContactsUI/README.md) | the contact picker and the contact card over iOS 6's own screens, and the differences from iOS 9 |
 | [ContactsUI: the Swift module](reference/backports/ContactsUI/SwiftModule.md) | `ContactAccessButton` and the access picker under the permission model of iOS 6 |
 | [Core Data on iOS 6](reference/backports/CoreData/README.md) | the model kept inside a store, so that a store written with an older model opens |
@@ -204,8 +206,9 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [Network: nw_connection](reference/backports/Network/connection.md) | what a connection reports when it is refused, restarted, cancelled or closed by its peer, compared with Apple's library |
 | [NetworkExtension on iOS 6](reference/backports/NetworkExtension/README.md) | the on-demand rules and VPN protocol value classes compared with the macOS framework, and the VPN services not built |
 | [SpriteKit on iOS 6](reference/backports/SpriteKit/README.md) | SKAction (follow-path, colour, resize, textures, timing), the frame order, the constraints, both checked against the framework; the sound, physics and reach actions that report once; and the Box2D physics plan |
-| [MultipeerConnectivity on iOS 6](reference/backports/MultipeerConnectivity/README.md) | MCPeerID's name rules and identity compared with the macOS framework, and the session, browser and advertiser services not built |
+| [MultipeerConnectivity on iOS 6](reference/backports/MultipeerConnectivity/README.md) | MCPeerID's name rules and identity compared with the macOS framework, the protocol with its limits, the mesh's security, resources and streams, the session, protocol and hostile-input checks on the host, the session and UI cases on the emulator, and what is not verified |
 | [PassKit](reference/backports/PassKit/README.md) | the `capability3DS`, `capabilityEMV`, `capabilityCredit` and `capabilityDebit` aliases of `PKMerchantCapability` |
+| [PassKit: Wallet on iOS 6](reference/backports/PassKit/Wallet.md) | `canAddPasses`, `initWithPasses:`, `addPasses:withCompletionHandler:`, `passesOfType:`, and the no-NFC answers of `PKPassLibrary` and `PKPass` |
 | [RealityFoundation: SceneKit](reference/backports/RealityFoundation/SceneKit.md) | RealityFoundation and RealityKit over the SceneKit library of the backports |
 | [RealityFoundation: host comparison](reference/backports/RealityFoundation/host-comparison.md) | the clients compared with Apple's RealityKit on the Mac, what the check fixed, and what is still different or not compared |
 | [SafariServices](reference/backports/SafariServices/README.md) | `SSReadingList` on top of Safari's Reading List, checked on a jailbroken iOS 6 device |

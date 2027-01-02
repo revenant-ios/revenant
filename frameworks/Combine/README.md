@@ -27,7 +27,7 @@ The build, the emulator and device runs, the gyb check and the helper checks are
 ## tools/
 
 - `tools/discover.lua`: reads OpenCombine's `test(...)`/`test("name", .../async)` and `#if`/`#available` lines out of `tests/`
-  and writes the `main.swift` that runs them, honouring `tests/data/skip.txt`; called from `CombineGenerated`'s `on_load`.
+  and writes the `main.swift` that runs them; called from `CombineGenerated`'s `on_load`.
 - `tools/helpers.lua`: builds `COpenCombineHelpers.cpp` and runs a Swift program against it on the host, failing if a line
   starts with `FAIL`; called from `CombineHelpersTests`'s test.
 
