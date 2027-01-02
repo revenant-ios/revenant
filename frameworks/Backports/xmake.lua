@@ -738,6 +738,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("photos_live_photo_view")
         add_tests("healthkit_activity_ring")
         add_tests("coreaudiokit_screens")
+        add_tests("user_defaults_saving")
         add_tests("passkit_wallet")
         add_tests("user_notifications_delivered")
         add_tests("passkit_chain_hierarchy")
