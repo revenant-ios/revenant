@@ -458,12 +458,14 @@ static NSUInteger fast_against_general_from(const revenant_test_format *from)
         {"8 XRGB", 8, 32, kCGImageAlphaNoneSkipFirst, NO, NO, NO},
         {"8 BGRA", 8, 32, kCGImageAlphaFirst | kCGBitmapByteOrder32Little, NO, YES, NO},
         {"8 RGBA premultiplied", 8, 32, kCGImageAlphaPremultipliedLast, YES, YES, NO},
+        {"8 ARGB", 8, 32, kCGImageAlphaFirst, NO, YES, NO},
     };
     static const revenant_test_format wideOut[] = {
         {"16 RGBA", 16, 64, kCGImageAlphaLast | kCGBitmapByteOrder16Big, NO, YES, NO},
         {"16 XRGB", 16, 64, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder16Big, NO, NO, NO},
         {"16 ARGB", 16, 64, kCGImageAlphaFirst | kCGBitmapByteOrder16Big, NO, YES, NO},
         {"16 RGBA premultiplied", 16, 64, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder16Big, YES, YES, NO},
+        {"16 ARGB", 16, 64, kCGImageAlphaFirst | kCGBitmapByteOrder16Big, NO, YES, NO},
     };
     static const int pairs[][2] = {{REVENANT_SPACE_SRGB, REVENANT_SPACE_DISPLAY_P3}, {REVENANT_SPACE_DISPLAY_P3, REVENANT_SPACE_SRGB},
                                    {REVENANT_SPACE_ROMM_RGB, REVENANT_SPACE_ADOBE_RGB}, {REVENANT_SPACE_ADOBE_RGB, REVENANT_SPACE_SRGB},
@@ -501,6 +503,13 @@ static NSUInteger fast_against_general_from(const revenant_test_format *from)
             printf("fast path %-12s to %-12s %-22s worst difference %d step, disagreements %lu\n", space_names[pairs[pair][0]],
                    space_names[pairs[pair][1]], eightOut[out].name, worst, (unsigned long)disagree);
             bad += disagree;
+            uint8_t *same = malloc(count * 4);
+            memcpy(same, input, count * 4);
+            if (!convert_ours(transform, from, &eightOut[out], same, count, same) || memcmp(same, eight, count * 4)) {
+                printf("fast path: converting %s to %s in place gives other pixels\n", from->name, eightOut[out].name);
+                bad++;
+            }
+            free(same);
             free(eight);
             free(wide);
         }

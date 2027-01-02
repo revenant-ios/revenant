@@ -726,7 +726,8 @@ static void rows_eight_bit(const revenant_transform *transform, size_t width, si
         for (size_t x = 0; x < width; x++) {
             const uint8_t *pixel = row + x * source_layout->pixel_bytes;
             uint8_t *target = outRow + x * destination_layout->pixel_bytes;
-            float alpha = alphaCopied ? pixel[alphaIn] * (1.0f / 255.0f) : 1.0f;
+            uint8_t alphaByte = alphaCopied ? pixel[alphaIn] : 255;
+            float alpha = alphaByte * (1.0f / 255.0f);
             float l0, l1, l2;
             if (premultipliedInput) {
                 float inverse = alpha > 0 ? 1.0f / alpha : 0.0f;
@@ -759,7 +760,7 @@ static void rows_eight_bit(const revenant_transform *transform, size_t width, si
             target[out1] = (uint8_t)((c1 * 255u + 32767u) / 65535u);
             target[out2] = (uint8_t)((c2 * 255u + 32767u) / 65535u);
             if (keepAlpha)
-                target[alphaOut] = alphaCopied ? pixel[alphaIn] : 255;
+                target[alphaOut] = alphaByte;
             else if (zeroAlpha)
                 target[alphaOut] = 0;
         }
