@@ -19,6 +19,8 @@ __attribute__((visibility("default")))
 @property (nonatomic) BOOL breaksOnServerAuth;
 @property (nonatomic) BOOL breaksOnCertificateRequest;
 @property (nonatomic, nullable) sec_identity_t localIdentity;
+@property (nonatomic) BOOL ephemeralIdentity;
+@property (nonatomic) BOOL requestsPeerCertificate;
 - (nullable SecIdentityRef)revenantCopyIdentityRef CF_RETURNS_RETAINED;
 - (NSArray<NSNumber *> *)revenantCiphersuiteGroups;
 - (nullable const char *)revenantUnsupportedSettingForServer:(BOOL)server;

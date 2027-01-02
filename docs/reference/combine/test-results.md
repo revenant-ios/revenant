@@ -7,8 +7,9 @@ the project's own `import Combine` probe, and OpenCombine's own test suite.
 ## The upstream suite
 
 The suite runs in the [emulator](https://github.com/revenant-ios/emulator) as an iPhone 4S with iOS 6.1.3
-(`xmake emulate run /private/var/revenant/libexec/CombineTests`). All 1455 tests it runs pass, and the program exits with 0
-(1454 before `DispatchQueueSchedulerTests.testScheduleActionOnceNow` was let run; the URLSession class stays out, see below).
+(`xmake emulate run /private/var/revenant/libexec/CombineTests`). With the pin `bb0e5c2d98` of the fork (see
+[the package](package.md)), one run executes 1471 tests, 0 fail and 0 are skipped, and the program exits with 0. Before this
+change the same run executed 1454, with the 16 URLSession tests and the QoS test left out.
 
 `Int` is 32 bits wide on armv7, so two answers differ from a 64-bit device:
 
@@ -34,23 +35,29 @@ emulation:
 - `PassthroughSubject`, `CurrentValueSubject`, `map`, `removeDuplicates`,
   `eraseToAnyPublisher`, `assign(to:on:)`, `scan`, `Zip`, `Future` + `flatMap`.
 
-## What the run leaves out
+## What the run covers
 
-`frameworks/Combine/tests/data/skip.txt` names what the `CombineTests` daemon does not run. One entry remains:
+Nothing is left out: the daemon runs every test that upstream's suite declares. The URLSession data task publisher
+was the last group excluded, and its tests now run on the device. What was wrong, and where each part is fixed:
 
-- `URLSessionTests` (16 tests). The test classes subclass `URLSession`, which on this toolchain is the clang import
-  `NSURLSession`; the backports supply that class. Measured on the 6.1.3 emulator with the class run: `testDataTaskPublisherFromURL`
-  and `testDataTaskPublisherFromRequest` pass; six tests fail on the reflected name of the subscription, which is
-  `(extension in Combine):__C.NSURLSession.DataTaskPublisher...` where the test expects `DataTaskPublisher`; and the process
-  traps (signal 5) in `testReceiveResponseAndUnrelatedError`, which delivers a Swift error that is not a `URLError`, so the run
-  ends there and the tests after it are not reached. The trap is not symbolicated (the emulator keeps a frame image only), so
-  it is not attributed to a library. What would make the class runnable: a name for `DataTaskPublisher` that the test accepts,
-  which needs the Swift `URLSession` declared by the Foundation overlay rather than the clang import, and a fix for the trap.
-  Neither is in the backports, and both are outside this change.
+- **The trap.** The publisher completed a failed task with `URLError(_nsError: error as NSError)`. `URLError(_nsError:)`
+  asserts `NSURLErrorDomain`, so an error of any other domain (the test's `TestingError`) trapped the process. Apple's
+  `URLError(_nsError:)` traps on the same input on the Mac, and Apple's own publisher never makes that call: on the Mac it
+  completes with `URLError` code -1 (`NSURLErrorUnknown`). The fork now completes with `URLError(.unknown)` unless the
+  domain is `NSURLErrorDomain` (`2d51aaa`).
+- **The name.** The subscription's `String(describing:)` is `DataTaskPublisher`, on the Mac and now on the device. The
+  reflected type name differs in its module prefix (`(extension in Foundation)` on the Mac, `(extension in Combine)` here),
+  because the extension is declared in another module; the tests compare the description, which is the one Apple
+  prints, so the fix is the description (`2d51aaa`, `bb0e5c2`).
+- **Completion and demand.** A completion with neither data, response nor error is `URLError(.unknown)`, as on the Mac (it was
+  `badServerResponse`). Each positive demand resumes the task, as the Mac's does; the demand accumulates (`a8a7552`, `83c8a48`).
+- **The reflection.** The subscription's mirror has `task`, `downstream`, `parent` and `demand`, and clears them on completion
+  or cancellation, as the Mac's does (`a8a7552`).
 
-The entry for `DispatchQueueSchedulerTests.testScheduleActionOnceNow` (`DispatchQueue.async(qos:)`, an iOS 8 API) is gone: the
-test passes on the 6.1.3 emulator, where AppleCompat provides `dispatch_block_create_with_qos_class` and
-`dispatch_get_global_queue`.
+The run with the URLSession class was first made to pass on the device in this order: the trap, the name, the completion
+and demand, and the mirror. The `CombineTests` daemon runs upstream's whole suite with no skip list, and its run on the
+6.1.3 emulator is the result at the top of this page.
+
 
 ## Why `-disable-availability-checking` stays
 
