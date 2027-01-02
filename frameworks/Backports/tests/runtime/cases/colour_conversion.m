@@ -174,23 +174,32 @@ REVENANT_CASE(colour_conversion)
     CGFloat cmykGrid[][4] = {{0, 0, 0, 0}, {1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}, {1, 1, 0, 0}, {.5, 0, 0, 0}, {0, .5, 0, .25}, {.2, .4, .6, .1}, {1, .5, 0, 0}, {1, 1, 1, 0}, {0, 0, 0, .5}};
     NSMutableString *cmykMismatches = [NSMutableString string];
     for (size_t point = 0; point < sizeof cmykGrid / sizeof cmykGrid[0]; point++) {
-        CGFloat drawn[4] = {0, 0, 0, 1};
-        BOOL drawable = revenant_drawn_cmyk(deviceCMYK, srgb, cmykGrid[point], drawn);
-        CGFloat components[5] = {cmykGrid[point][0], cmykGrid[point][1], cmykGrid[point][2], cmykGrid[point][3], 1};
-        CGColorRef colour = CGColorCreate(deviceCMYK, components);
-        CGColorRef matched = CGColorCreateCopyByMatchingToColorSpace(srgb, kCGRenderingIntentDefault, colour, NULL);
-        if (!drawable || !revenant_components_near(matched, drawn, 4, 1.5 / 255))
-            [cmykMismatches appendFormat:@"cmyk %g %g %g %g: %@, drawn %@; ", cmykGrid[point][0], cmykGrid[point][1], cmykGrid[point][2], cmykGrid[point][3],
-                                         revenant_describe(matched), revenant_describe_expected(drawn, 4)];
-        revenant_release_colour(matched);
-        revenant_release_colour(colour);
+        for (int alphaStep = 0; alphaStep < 2; alphaStep++) {
+            CGFloat alpha = alphaStep ? .5 : 1;
+            CGFloat drawn[4] = {0, 0, 0, 1};
+            BOOL drawable = revenant_drawn_cmyk(deviceCMYK, device, cmykGrid[point], drawn);
+            drawn[3] = alpha;
+            CGFloat components[5] = {cmykGrid[point][0], cmykGrid[point][1], cmykGrid[point][2], cmykGrid[point][3], alpha};
+            CGColorRef colour = CGColorCreate(deviceCMYK, components);
+            CGColorRef matched = CGColorCreateCopyByMatchingToColorSpace(srgb, kCGRenderingIntentDefault, colour, NULL);
+            if (!drawable || !revenant_components_near(matched, drawn, 4, 1.5 / 255))
+                [cmykMismatches appendFormat:@"cmyk %g %g %g %g alpha %g: %@, drawn %@; ", cmykGrid[point][0], cmykGrid[point][1], cmykGrid[point][2], cmykGrid[point][3], alpha,
+                                             revenant_describe(matched), revenant_describe_expected(drawn, 4)];
+            revenant_release_colour(matched);
+            revenant_release_colour(colour);
+        }
     }
-    revenant_check(@"device CMYK colours match to sRGB as the system draws them in a 4x4 bitmap, within one 8-bit step", cmykMismatches.length == 0, negative,
-                   cmykMismatches.length ? cmykMismatches : @"all 12 colours of the grid agree");
+    revenant_check(@"device CMYK colours match to sRGB as the system draws them in a device RGB bitmap, within one 8-bit step, at alpha 1 and .5", cmykMismatches.length == 0, negative,
+                   cmykMismatches.length ? cmykMismatches : @"all 24 colours of the grid agree, the alpha .5 ones with half the alpha");
     CGColorRef srgbColour = CGColorCreate(srgb, deviceColour);
     CGColorRef matchedToCMYK = CGColorCreateCopyByMatchingToColorSpace(deviceCMYK, kCGRenderingIntentDefault, srgbColour, NULL);
     revenant_check(@"an sRGB colour matches to device CMYK by the plain formula, which the system cannot draw into a CMYK bitmap", revenant_components_near(matchedToCMYK, srgbToCMYK, 5, .002), negative,
                    [NSString stringWithFormat:@"%@, %@", revenant_describe(matchedToCMYK), revenant_describe_expected(srgbToCMYK, 5)]);
+    CGFloat srgbHalf[4] = {1, .5, 0, .5}, srgbToCMYKHalf[5] = {0, .5, 1, 0, .5};
+    CGColorRef matchedToCMYKHalf = CGColorCreateCopyByMatchingToColorSpace(deviceCMYK, kCGRenderingIntentDefault, CGColorCreate(srgb, srgbHalf), NULL);
+    revenant_check(@"an sRGB colour at alpha .5 matches to device CMYK by the formula with alpha .5", revenant_components_near(matchedToCMYKHalf, srgbToCMYKHalf, 5, .002), negative,
+                   [NSString stringWithFormat:@"%@, %@", revenant_describe(matchedToCMYKHalf), revenant_describe_expected(srgbToCMYKHalf, 5)]);
+    revenant_release_colour(matchedToCMYKHalf);
     CGColorRef matchedToDevice = CGColorCreateCopyByMatchingToColorSpace(device, kCGRenderingIntentDefault, srgbColour, NULL);
     revenant_check(@"an sRGB colour matches to device RGB as the same colour", revenant_components_near(matchedToDevice, deviceColour, 4, .002), negative,
                    [NSString stringWithFormat:@"%@, %@", revenant_describe(matchedToDevice), revenant_describe_expected(deviceColour, 4)]);

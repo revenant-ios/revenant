@@ -126,42 +126,79 @@ static CGColorRef revenant_match_by_system(CGColorSpaceRef space, CGColorRenderi
     return matched;
 }
 
-static CGColorRef revenant_match_by_drawing(CGColorSpaceRef space, CGColorRef color)
+static CGColorRef revenant_drawn_rgb(CGColorRef color)
 {
-    size_t channels = CGColorSpaceGetNumberOfComponents(space);
-    if (channels != 1 && channels != 3)
-        return NULL;
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGColorRef opaque = CGColorCreateCopyWithAlpha(color, 1);
     uint8_t pixel[4] = {0, 0, 0, 0};
-    uint32_t info = channels == 3 ? kCGImageAlphaNoneSkipLast : kCGImageAlphaNone;
-    size_t bytesPerPixel = channels == 3 ? 4 : 1;
-    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, bytesPerPixel, space, info);
-    if (!context)
-        return NULL;
-    CGContextSetFillColorWithColor(context, color);
-    CGContextFillRect(context, CGRectMake(0, 0, 1, 1));
-    CGContextRelease(context);
-    CGFloat components[4] = {0, 0, 0, 1};
-    for (size_t i = 0; i < channels; i++)
-        components[i] = pixel[i] / 255.0;
-    return CGColorCreate(space, components);
+    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, rgb, kCGImageAlphaNoneSkipLast);
+    CGColorRef drawn = NULL;
+    if (context && opaque) {
+        CGContextSetFillColorWithColor(context, opaque);
+        CGContextFillRect(context, CGRectMake(0, 0, 1, 1));
+        CGFloat components[4] = {pixel[0] / 255.0, pixel[1] / 255.0, pixel[2] / 255.0, CGColorGetAlpha(color)};
+        drawn = CGColorCreate(rgb, components);
+    }
+    if (context)
+        CGContextRelease(context);
+    if (opaque)
+        CGColorRelease(opaque);
+    CGColorSpaceRelease(rgb);
+    return drawn;
 }
 
-static CGColorRef revenant_match_by_formula(CGColorSpaceRef space, CGColorRef color)
+static CGColorRef revenant_rgb_of(CGColorRef color, CGColorRenderingIntent intent, CFDictionaryRef options)
 {
-    size_t inputs = CGColorGetNumberOfComponents(color) - 1;
-    const CGFloat *components = CGColorGetComponents(color);
-    CGFloat r, g, b;
-    if (inputs == 1) {
-        r = g = b = components[0];
-    } else if (inputs == 3) {
-        r = components[0], g = components[1], b = components[2];
-    } else {
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CFDataRef sourceData = revenant_profile_data(CGColorGetColorSpace(color)), rgbData = revenant_profile_data(rgb);
+    CGColorRef matched = NULL;
+    if (sourceData && rgbData)
+        matched = CFEqual(sourceData, rgbData) ? CGColorRetain(color) : revenant_match_by_engine(rgb, color, sourceData, rgbData);
+    else
+        matched = revenant_match_by_system(rgb, intent, color, options);
+    if (sourceData)
+        CFRelease(sourceData);
+    if (rgbData)
+        CFRelease(rgbData);
+    CGColorSpaceRelease(rgb);
+    return matched;
+}
+
+static CGColorRef revenant_match_by_formula(CGColorSpaceRef space, CGColorRef rgb)
+{
+    if (CGColorGetNumberOfComponents(rgb) != 4)
         return NULL;
-    }
+    const CGFloat *components = CGColorGetComponents(rgb);
+    CGFloat r = components[0], g = components[1], b = components[2];
     CGFloat key = 1 - fmax(r, fmax(g, b));
     CGFloat scale = key < 1 ? 1 / (1 - key) : 0;
-    CGFloat out[6] = {(1 - r - key) * scale, (1 - g - key) * scale, (1 - b - key) * scale, key, 1, 1};
+    CGFloat out[5] = {(1 - r - key) * scale, (1 - g - key) * scale, (1 - b - key) * scale, key, components[3]};
     return CGColorCreate(space, out);
+}
+
+static CGColorRef revenant_match_to_cmyk(CGColorSpaceRef space, CGColorRenderingIntent intent, CGColorRef color, CFDictionaryRef options)
+{
+    CGColorRef rgb = revenant_rgb_of(color, intent, options);
+    if (!rgb)
+        return NULL;
+    CGColorRef matched = revenant_match_by_formula(space, rgb);
+    CGColorRelease(rgb);
+    return matched;
+}
+
+static CGColorRef revenant_match_profiled(CGColorSpaceRef space, CGColorRenderingIntent intent, CGColorRef color, CFDictionaryRef options)
+{
+    CFDataRef sourceData = revenant_profile_data(CGColorGetColorSpace(color)), destinationData = revenant_profile_data(space);
+    CGColorRef matched = NULL;
+    if (sourceData && destinationData)
+        matched = CFEqual(sourceData, destinationData) ? CGColorRetain(color) : revenant_match_by_engine(space, color, sourceData, destinationData);
+    else
+        matched = revenant_match_by_system(space, intent, color, options);
+    if (sourceData)
+        CFRelease(sourceData);
+    if (destinationData)
+        CFRelease(destinationData);
+    return matched;
 }
 
 CGColorRef BACKPORT_IMPL(CGColorCreateCopyByMatchingToColorSpace)(CGColorSpaceRef space, CGColorRenderingIntent intent, CGColorRef color, CFDictionaryRef options)
@@ -174,20 +211,15 @@ CGColorRef BACKPORT_IMPL(CGColorCreateCopyByMatchingToColorSpace)(CGColorSpaceRe
     CGColorSpaceModel sourceModel = CGColorSpaceGetModel(source), destinationModel = CGColorSpaceGetModel(space);
     if (sourceModel == kCGColorSpaceModelCMYK && destinationModel == kCGColorSpaceModelCMYK)
         return CGColorRetain(color);
-    if (destinationModel == kCGColorSpaceModelCMYK && sourceModel != kCGColorSpaceModelCMYK)
-        return revenant_match_by_formula(space, color);
-    CFDataRef sourceData = revenant_profile_data(source), destinationData = revenant_profile_data(space);
-    CGColorRef matched = NULL;
-    if (sourceModel == kCGColorSpaceModelCMYK && sourceData == NULL && destinationData)
-        matched = revenant_match_by_drawing(space, color);
-    else if (sourceData && destinationData) {
-        matched = CFEqual(sourceData, destinationData) ? CGColorRetain(color) : revenant_match_by_engine(space, color, sourceData, destinationData);
-    } else {
-        matched = revenant_match_by_system(space, intent, color, options);
+    if (destinationModel == kCGColorSpaceModelCMYK)
+        return revenant_match_to_cmyk(space, intent, color, options);
+    if (sourceModel == kCGColorSpaceModelCMYK) {
+        CGColorRef drawn = revenant_drawn_rgb(color);
+        if (!drawn)
+            return NULL;
+        CGColorRef matched = revenant_match_profiled(space, intent, drawn, options);
+        CGColorRelease(drawn);
+        return matched;
     }
-    if (sourceData)
-        CFRelease(sourceData);
-    if (destinationData)
-        CFRelease(destinationData);
-    return matched;
+    return revenant_match_profiled(space, intent, color, options);
 }

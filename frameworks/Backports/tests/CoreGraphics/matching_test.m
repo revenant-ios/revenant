@@ -24,6 +24,17 @@ static void expect_formula(const char *name, CGColorSpaceRef space, CGColorRef c
         failures++;
 }
 
+static void formula_of(CGFloat r, CGFloat g, CGFloat b, CGFloat alpha, CGFloat out[5])
+{
+    CGFloat key = 1 - fmax(r, fmax(g, b));
+    CGFloat scale = key < 1 ? 1 / (1 - key) : 0;
+    out[0] = (1 - r - key) * scale;
+    out[1] = (1 - g - key) * scale;
+    out[2] = (1 - b - key) * scale;
+    out[3] = key;
+    out[4] = alpha;
+}
+
 static void compare(const char *name, CGColorSpaceRef space, CGColorRef colour, double tolerance)
 {
     CGColorRef ours = __revenant_fb_CGColorCreateCopyByMatchingToColorSpace(space, kCGRenderingIntentDefault, colour, NULL);
@@ -71,6 +82,26 @@ int main(void)
         expect_formula("sRGB -> device CMYK by the plain formula", cmyk, CGColorCreate(srgb, rgb), (CGFloat[5]){0, .5, 1, 0, 1}, 5, 1e-3);
         compare("Display P3 green -> sRGB", srgb, CGColorCreate(p3, p3Green), 6e-3);
         compare("sRGB red -> Display P3", p3, CGColorCreate(srgb, srgbRed), 6e-3);
+        CGFloat deviceRGBHalf[4] = {1, .5, 0, .5}, greyHalf[2] = {.5, .5}, cmykHalf[5] = {1, .5, 0, 0, .5}, srgbRedHalf[4] = {1, 0, 0, .5};
+        compare("device RGB alpha .5 -> sRGB", srgb, CGColorCreate(device, deviceRGBHalf), 1e-3);
+        compare("device grey alpha .5 -> sRGB", srgb, CGColorCreate(gray, greyHalf), 1e-3);
+        compare("device CMYK alpha .5 -> sRGB", srgb, CGColorCreate(cmyk, cmykHalf), 1e-3);
+        compare("device CMYK -> device RGB", device, CGColorCreate(cmyk, cmykComponents), 3.0 / 255);
+        compare("sRGB red alpha .5 -> Display P3", p3, CGColorCreate(srgb, srgbRedHalf), 6e-3);
+        CGFloat formulaHalf[5];
+        formula_of(1, .5, 0, .5, formulaHalf);
+        expect_formula("sRGB alpha .5 -> device CMYK", cmyk, CGColorCreate(srgb, deviceRGBHalf), formulaHalf, 5, 1e-3);
+        CGColorRef p3GreenRGB = CGColorCreateCopyByMatchingToColorSpace(srgb, kCGRenderingIntentDefault, CGColorCreate(p3, p3Green), NULL);
+        if (p3GreenRGB && CGColorGetNumberOfComponents(p3GreenRGB) == 4) {
+            const CGFloat *rgbOfP3 = CGColorGetComponents(p3GreenRGB);
+            CGFloat fromP3[5];
+            formula_of(rgbOfP3[0], rgbOfP3[1], rgbOfP3[2], 1, fromP3);
+            expect_formula("Display P3 green -> device CMYK", cmyk, CGColorCreate(p3, p3Green), fromP3, 5, 6e-3);
+        } else {
+            printf("%-34s the sRGB match is NULL\n", "Display P3 green -> device CMYK");
+            failures++;
+        }
+        CGColorRelease(p3GreenRGB);
 
         CGColorSpaceRef pattern = CGColorSpaceCreatePattern(NULL);
         CGColorRef patternColour = CGColorCreateGenericRGB(1, 0, 0, 1);
