@@ -17,9 +17,6 @@ const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureDigestPSSSHA384) = C
 const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureDigestPSSSHA512) = CFSTR("algid:sign:RSA:digest-PSS:SHA512:SHA512:64");
 const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureMessagePSSSHA1) = CFSTR("algid:sign:RSA:message-PSS:SHA1:SHA1:20");
 const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureMessagePSSSHA224) = CFSTR("algid:sign:RSA:message-PSS:SHA224:SHA224:24");
-const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureMessagePSSSHA256) = CFSTR("algid:sign:RSA:message-PSS:SHA256:SHA256:32");
-const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureMessagePSSSHA384) = CFSTR("algid:sign:RSA:message-PSS:SHA384:SHA384:48");
-const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureMessagePSSSHA512) = CFSTR("algid:sign:RSA:message-PSS:SHA512:SHA512:64");
 
 const CFStringRef BACKPORT_IMPL(kSecAttrPersistantReference) = CFSTR("persistref");
 const CFStringRef BACKPORT_IMPL(kSecAttrPersistentReference) = CFSTR("persistref");

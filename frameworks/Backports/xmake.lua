@@ -418,6 +418,7 @@ if is_plat("iphoneos") and not SELECTED then
 else
     backports_tests("backports", {
         archived_settings = "archived_settings_test.lua",
+        library_links = "library_links_test.lua",
         alias_protocols = "alias_protocols_test.lua",
         assetimage = "asset_image_backport_test.lua",
         ast_names = "ast_names_test.lua",

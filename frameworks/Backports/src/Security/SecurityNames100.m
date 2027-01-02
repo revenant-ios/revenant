@@ -55,11 +55,7 @@ const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureDigestPKCS1v15SHA224
 const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureDigestPKCS1v15SHA256) = CFSTR("algid:sign:RSA:digest-PKCS1v15:SHA256");
 const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureDigestPKCS1v15SHA384) = CFSTR("algid:sign:RSA:digest-PKCS1v15:SHA384");
 const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureDigestPKCS1v15SHA512) = CFSTR("algid:sign:RSA:digest-PKCS1v15:SHA512");
-const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureMessagePKCS1v15SHA1) = CFSTR("algid:sign:RSA:message-PKCS1v15:SHA1");
 const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureMessagePKCS1v15SHA224) = CFSTR("algid:sign:RSA:message-PKCS1v15:SHA224");
-const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureMessagePKCS1v15SHA256) = CFSTR("algid:sign:RSA:message-PKCS1v15:SHA256");
-const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureMessagePKCS1v15SHA384) = CFSTR("algid:sign:RSA:message-PKCS1v15:SHA384");
-const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureMessagePKCS1v15SHA512) = CFSTR("algid:sign:RSA:message-PKCS1v15:SHA512");
 const CFStringRef BACKPORT_IMPL(kSecKeyAlgorithmRSASignatureRaw) = CFSTR("algid:sign:RSA:raw");
 const CFStringRef BACKPORT_IMPL(kSecKeyKeyExchangeParameterRequestedSize) = CFSTR("requestedSize");
 const CFStringRef BACKPORT_IMPL(kSecKeyKeyExchangeParameterSharedInfo) = CFSTR("sharedInfo");
