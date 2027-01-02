@@ -898,7 +898,8 @@ local function host_tests(folder, tests, library, frameworks, options)
                 add_files(path.join(TESTS, source))
             end
             for _, source in ipairs(sources) do
-                add_files(path.join(SRC, library or folder, source))
+                local defines = options.file_defines and options.file_defines[source]
+                add_files(path.join(SRC, library or folder, source), defines and {defines = defines} or nil)
             end
             add_includedirs(TESTS, path.join(os.scriptdir(), "tests", "Foundation"), path.join(SRC, "Foundation"), path.join(SRC, library or folder))
             add_mflags("-fobjc-arc")
@@ -936,6 +937,8 @@ if not is_plat("iphoneos") then
     host_tests("CoreFoundation", {validated_format = {"CFStringCreateStringWithValidatedFormat.m", "CFStringCreateStringWithValidatedFormatAndArguments.m", "../Foundation/NSString+ValidatedFormat.m"}}, nil, {"Foundation", "CoreFoundation"})
     host_tests("AVFoundation", {qr_decoder ={"RevenantQRCode.c", "RevenantQRECI.c"}, audio_preset = {"RevenantAudioUnitPreset.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "AudioToolbox"})
     host_tests("AVFoundation", {track_frame_duration = {"AVAssetTrackFrameDuration7.m"}}, nil, {"Foundation", "AVFoundation", "CoreMedia", "CoreVideo"})
+    host_tests("AVFoundation", {audio_converter = {"AVAudioConverter.m"}}, nil, {"Foundation", "AVFAudio", "AudioToolbox"}, {file_defines = {["AVAudioConverter.m"] = "AVAudioConverter=RevenantUnderTestAVAudioConverter"}})
+    host_tests("AVFoundation", {compressed_buffer = {"AVAudioCompressedBuffer8.m", "AVAudioBuffer8.m"}}, nil, {"Foundation", "AVFAudio", "AudioToolbox"}, {file_defines = {["AVAudioCompressedBuffer8.m"] = "AVAudioCompressedBuffer=RevenantUnderTestAVAudioCompressedBuffer"}})
     if is_arch("arm64", "x86_64") then
         host_tests("Vision", {barcode = {"VNBarcodeDecoderCore.cpp", "VNBarcodeDecoder.mm", "VNGrayscale.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "CoreVideo"}, {extension = "mm", packages = {"zxing-cpp"}, cxxflags = {"-std=c++20", "-Wno-deprecated-declarations"}})
         host_tests("Vision", {text = {"VNTextRecognizerCore.cpp", "VNTextRecognizer.mm", "VNGrayscale.m"}}, nil, {"Foundation", "Vision", "CoreImage", "CoreGraphics", "CoreVideo", "ImageIO"}, {extension = "mm", packages = {"tesseract", "leptonica", "tessdata"}, cxxflags = {"-std=c++20", "-Wno-deprecated-declarations"}, arguments = function (target, tests) return {path.join(tests, "data", "text"), path.join(target:pkg("tessdata"):installdir(), "share", "tessdata")} end})
