@@ -48,12 +48,16 @@ static inline NSArray *RevenantFiredRecords(NSArray *scheduled, NSSet *pending, 
     for (NSDictionary *entry in scheduled) {
         NSDate *fire = entry[@"fire"];
         NSCalendarUnit unit = [entry[@"unit"] unsignedIntegerValue];
-        if ([fire compare:now] == NSOrderedDescending) {
+        BOOL isPending = [pending containsObject:entry[@"identifier"]];
+        BOOL isAhead = [fire compare:now] == NSOrderedDescending;
+        if (!isPending && (unit != 0 || isAhead))
+            continue;
+        if (isAhead) {
             [kept addObject:entry];
             continue;
         }
         if (unit == 0) {
-            if ([pending containsObject:entry[@"identifier"]]) {
+            if (isPending) {
                 [kept addObject:entry];
                 continue;
             }

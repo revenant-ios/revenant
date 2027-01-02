@@ -18,6 +18,8 @@ that `frameworks/Backports/tests/UserNotifications/records.m` checks it on the h
   before its fire date was cancelled, by the application or by the system, and is not recorded.
 - A repeating request stays scheduled. Each call that finds a period that has passed records the last fire date that has passed,
   and moves the scheduled entry to the next fire date. One record per identifier is kept.
+- A request that is no longer in `scheduledLocalNotifications` and had a fire date ahead, or repeats, was cancelled. Its entry leaves
+  the scheduled record, also when the application cancelled it through `UIApplication` and not through the centre.
 - A record with an identifier that is already listed replaces that record, as Apple's centre does when a notification with the same
   identifier is delivered again. The list does not grow for a reused identifier.
 - A notification that the user opens (a tap, or a launch from a notification) is removed from the list, as Apple removes an opened

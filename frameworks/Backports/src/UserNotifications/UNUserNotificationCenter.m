@@ -276,8 +276,9 @@ static NSSet *revenant_pending_identifiers(void)
 static void revenant_record_fired(void)
 {
     NSArray *remaining = nil;
-    NSArray *fired = RevenantFiredRecords(revenant_stored(RevenantScheduledKey), revenant_pending_identifiers(), [NSDate date], &remaining);
-    if (!fired.count)
+    NSArray *scheduled = revenant_stored(RevenantScheduledKey);
+    NSArray *fired = RevenantFiredRecords(scheduled, revenant_pending_identifiers(), [NSDate date], &remaining);
+    if (!fired.count && remaining.count == scheduled.count)
         return;
     NSArray *delivered = revenant_stored(RevenantDeliveredKey);
     for (NSDictionary *record in fired)

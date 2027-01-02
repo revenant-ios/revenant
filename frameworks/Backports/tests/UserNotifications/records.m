@@ -68,11 +68,13 @@ int main(void)
         expect(later.count == 1 && [later.firstObject[@"date"] isEqualToDate:at(400)], "the next period is recorded once it has passed");
 
         NSArray *daily = @[scheduled(@"daily", at(0), NSDayCalendarUnit)];
-        NSArray *days = RevenantFiredRecords(daily, [NSSet set], at(3 * 86400 + 5), &remaining);
+        NSArray *days = RevenantFiredRecords(daily, [NSSet setWithObject:@"daily"], at(3 * 86400 + 5), &remaining);
         expect(days.count == 1 && [days.firstObject[@"date"] isEqualToDate:at(3 * 86400)], "a daily repeat is recorded at its last day");
 
         NSArray *cancelled = RevenantFiredRecords(@[scheduled(@"cancelled", at(500), 0)], [NSSet set], at(100), &remaining);
-        expect(cancelled.count == 0 && remaining.count == 1, "a notification whose fire date is ahead is not recorded");
+        expect(cancelled.count == 0 && remaining.count == 0, "a notification cancelled before its fire date leaves the scheduled list");
+        NSArray *stopped = RevenantFiredRecords(@[scheduled(@"stopped", at(100), NSMinuteCalendarUnit)], [NSSet set], at(250), &remaining);
+        expect(stopped.count == 0 && remaining.count == 0, "a repeating notification that was cancelled is not recorded any more");
 
         NSArray *tapped = RevenantFiredRecords(@[scheduled(@"opened", at(10), 0)], [NSSet set], at(20), &remaining);
         NSArray *list = RevenantRecordDelivered(@[], tapped.firstObject);
