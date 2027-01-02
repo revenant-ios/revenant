@@ -597,7 +597,7 @@ static BOOL RevenantPendingCovers(NSArray *jobs, NSUInteger generation, CMTime t
     [self requestFramesAheadOfItemTime:now];
     [_lock lock];
     RevenantReadyFrame *ready = _error ? nil : [self readyFrameAtTimeLocked:now];
-    BOOL fresh = ready && ready.generation == _generation && _composition && !RevenantPendingCovers(_jobs, _generation, now, RevenantFrameStep(_composition))
+    BOOL fresh = ready && ready.generation == _generation && _composition && !RevenantPendingCovers(_jobs, _generation, now, CMTimeMultiplyByFloat64(RevenantFrameStep(_composition), 0.5))
         && (!CMTIME_IS_VALID(_presented) || CMTimeCompare(ready.time, _presented) != 0);
     CVPixelBufferRef frame = fresh ? (CVPixelBufferRef)CFRetain(ready.buffer) : NULL;
     CMTime frameTime = fresh ? ready.time : kCMTimeInvalid;
@@ -772,7 +772,7 @@ static BOOL RevenantPendingCovers(NSArray *jobs, NSUInteger generation, CMTime t
     [_lock lock];
     RevenantReadyFrame *frame = _error ? nil : [self readyFrameAtTimeLocked:time];
     BOOL fresh = frame && _composition && frame.generation == _generation && CMTimeCompare(frame.time, time) <= 0
-        && !RevenantPendingCovers(_jobs, _generation, time, RevenantFrameStep(_composition))
+        && !RevenantPendingCovers(_jobs, _generation, time, CMTimeMultiplyByFloat64(RevenantFrameStep(_composition), 0.5))
         && (!CMTIME_IS_VALID(_delivered) || CMTimeCompare(frame.time, _delivered) != 0);
     [_lock unlock];
     return fresh;

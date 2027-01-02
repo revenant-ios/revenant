@@ -141,7 +141,7 @@ same library flags. Each run was under the phone lock. The figures are from the 
 | copy compositor, 420v | 640x360 | 29.9 | 24 % | 9.3 MB |
 | copy compositor, 420v | 1280x720 | 29.8 | 34 % | 13.0 MB |
 | per-pixel inversion, 32BGRA | 640x360 | 29.8 | 38 % | 11.5 MB |
-| per-pixel inversion, 32BGRA | 1280x720 | 27.9 (four runs: 27.5, 27.7, 27.8, 28.4) | 91 to 92 % | 22.0 MB |
+| per-pixel inversion, 32BGRA | 1280x720 | 29.5 (three runs: 29.5, 29.7, 29.4) | 91 to 92 % | 22.0 MB |
 | per-pixel inversion, 420v | 640x360 | 29.8 | 26 % | 9.3 MB |
 | per-pixel inversion, 420v | 1280x720 | 29.7 | 41 % | 13.2 MB |
 
@@ -160,14 +160,18 @@ Where the per-pixel 32BGRA mode at 1280x720 stands:
 
 - The figure of 7.8 frames a second in the earlier table was a probe artefact. The probe was then compiled at the rule's `-Oz`, which
   makes its per-byte inversion loop take 43 ms a frame. With `-O3` the loop takes 26 ms. The same `-Oz` probe on the last
-  synchronous commit delivers 21.6 frames a second, and on the current code 17.3 (7.8 before the frame rule below).
+  synchronous commit delivers 21.6 frames a second, and on the code before the half-step rule below 17.3.
 - Under that overload the current code dropped frames that were rendered, because a frame had to lie within three steps of the item's
   time, and a two-deep queue delivers later than that. A frame is now offered when no pending frame covers the item's time. This
   is the commit after the asynchronous composition, and it is what lifts the overloaded case.
-- At `-O3` the mode holds about 28 frames a second at 91 to 92 % CPU, where the synchronous commit holds 29.5 at 84 %. Per call the
-  compositor's loop takes 25.9 ms here and 24.5 ms in the synchronous commit, and the whole call 26.7 ms and 25.2 ms. The one-frame
-  difference per call is not explained; the likely cause is the render thread sharing the two cores and memory with the main thread's
-  presentation, which is not measured. The mode stays below the table's 29.5 frames a second and is not fixed.
+- At `-O3` the mode holds 29.4 to 29.7 frames a second at 91 to 92 % CPU, where the synchronous commit holds 29.5 to 29.6 at 84 %.
+  The frame rate loss was a rule of this pipeline, found by measurement: with two frames in flight a newer frame that covered the
+  current time held back an older ready frame, and the older frame was superseded before it was shown (147 to 148 frames rendered,
+  138 shown, at 27.7 frames a second). The rule now holds only while the covering frame started less than half a frame step ago,
+  which keeps the paused-seek check (its current time does not move, so the rule still holds there) and shows the older frame when
+  the covering one is late. The remaining difference is CPU: the compositor's loop takes 25.9 ms a call here and 24.5 ms in the
+  synchronous commit. Moving the render queue onto the main queue did not remove it (25.3 ms), so thread contention between the two
+  cores is not its cause; the cause is not found, and the CPU difference is an open item.
 
 Stage times measured on the phone (`-O3` probe, per call, milliseconds; the library's own stage counters did not reach the output, so
 the library stages are not timed):
