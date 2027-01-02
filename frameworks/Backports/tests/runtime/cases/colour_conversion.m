@@ -40,6 +40,17 @@ REVENANT_CASE(colour_conversion)
     CGColorSpaceRef romm = CGColorSpaceCreateWithName(kCGColorSpaceROMMRGB);
     CGColorSpaceRef gray = CGColorSpaceCreateWithName(kCGColorSpaceGenericGrayGamma2_2);
     CGColorSpaceRef device = CGColorSpaceCreateDeviceRGB();
+    CGColorSpaceRef linear = CGColorSpaceCreateWithName(kCGColorSpaceLinearSRGB);
+    CGColorSpaceRef linearGray = CGColorSpaceCreateWithName(kCGColorSpaceLinearGray);
+    CGColorSpaceRef itu709 = CGColorSpaceCreateWithName(kCGColorSpaceITUR_709);
+    CGColorSpaceRef itu2020 = CGColorSpaceCreateWithName(kCGColorSpaceITUR_2020);
+    revenant_check(@"the linear sRGB name makes a colour space", linear != NULL, negative, @"NULL");
+    revenant_check(@"the linear gray name makes a colour space", linearGray != NULL, negative, @"NULL");
+    revenant_check(@"the ITU-R 709 name makes a colour space", itu709 != NULL, negative, @"NULL");
+    revenant_check(@"the ITU-R 2020 name makes a colour space", itu2020 != NULL, negative, @"NULL");
+    CGColorConversionInfoRef toITU709 = CGColorConversionInfoCreate(srgb, itu709);
+    revenant_check(@"sRGB to ITU-R 709 is created", toITU709 != NULL, negative, @"NULL");
+    CFRelease(toITU709);
     revenant_check(@"the sRGB name makes a colour space", srgb != NULL, negative, @"NULL");
     revenant_check(@"the Display P3 name makes a colour space", p3 != NULL, negative, @"NULL");
     revenant_check(@"the Adobe RGB name makes a colour space", adobe != NULL, negative, @"NULL");
@@ -160,5 +171,9 @@ REVENANT_CASE(colour_conversion)
     CGColorSpaceRelease(adobe);
     CGColorSpaceRelease(romm);
     CGColorSpaceRelease(gray);
+    CGColorSpaceRelease(linear);
+    CGColorSpaceRelease(linearGray);
+    CGColorSpaceRelease(itu709);
+    CGColorSpaceRelease(itu2020);
     CGColorSpaceRelease(device);
 }
