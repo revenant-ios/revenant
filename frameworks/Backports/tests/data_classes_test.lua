@@ -126,7 +126,7 @@ function main()
 
     local staged = workspace.fresh("data-classes-skeleton")
     skeleton.write(staged, {{name = "Fake", import = "", unavailable = {}, rows = {}}}, {}, {}, {}, {}, {}, {}, {},
-        {Fake = source}, {})
+        {Fake = source}, {}, {exports = {}, extensions = {}, accepted = {}})
     local fake = io.readfile(path.join(staged, "Fake.m"))
     assert(fake:find("@implementation DCValue", 1, true), "the skeleton carries the generated data classes of its framework")
     assert(fake:find("RevenantCoding.h\"", 1, true), "the skeleton imports the coding helpers the generated classes call")

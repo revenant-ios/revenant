@@ -37,7 +37,8 @@ function main()
         {kind = "global variable", name = "kConst", symbol = "kConst", signature = "NSString *const", flags = ""},
         {kind = "global variable", name = "kNoValue", symbol = "kNoValue", signature = "NSString *const", flags = ""},
     }}}
-    skeleton.write(staged, frameworks, {}, {}, {}, {}, {}, {}, {kConst = "Latin-Katakana"})
+    skeleton.write(staged, frameworks, {}, {}, {}, {}, {}, {}, {kConst = "Latin-Katakana"}, nil, nil,
+                   {exports = {}, extensions = {}, accepted = {}})
     local source = io.readfile(path.join(staged, "Fake.m"))
     assert(source:find("revenant_value_kConst = (__bridge void *)@\"Latin-Katakana\";", 1, true),
            "the skeleton declares the recorded value of kConst as a constant string")
