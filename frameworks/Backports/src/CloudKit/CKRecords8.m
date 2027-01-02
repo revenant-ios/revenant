@@ -442,6 +442,11 @@ NSDictionary *RevenantCKAssetServerDocument(id value)
     return [value isKindOfClass:[CKAsset class]] ? ((CKAsset *)value)->_serverDocument : nil;
 }
 
+void RevenantCKAssetSetFileURL(CKAsset *asset, NSURL *fileURL)
+{
+    asset->_fileURL = [fileURL copy];
+}
+
 + (BOOL)supportsSecureCoding { return YES; }
 
 - (instancetype)initWithCoder:(NSCoder *)coder

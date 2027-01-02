@@ -3,6 +3,9 @@
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
 
+static NSString *RevenantFolder;
+
+
 static int gCancelCalls = 0;
 static double gCompositorDelay = 0;
 static int gRequests = 0;
@@ -64,7 +67,7 @@ static void waitFor(dispatch_semaphore_t semaphore, NSTimeInterval seconds)
 
 static NSURL *writeSingleTrack(NSString *name, BOOL video, int track)
 {
-    NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    NSURL *url = [NSURL fileURLWithPath:[RevenantFolder stringByAppendingPathComponent:name]];
     [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
     AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeQuickTimeMovie error:nil];
     if (video) {
@@ -131,7 +134,7 @@ static NSURL *composeInput(NSString *name, NSURL *videoFile, NSArray *audioFiles
         AVMutableCompositionTrack *at = [composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
         [at insertTimeRange:CMTimeRangeMake(kCMTimeZero, audio.duration) ofTrack:[[audio tracksWithMediaType:AVMediaTypeAudio] firstObject] atTime:kCMTimeZero error:nil];
     }
-    NSURL *out = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    NSURL *out = [NSURL fileURLWithPath:[RevenantFolder stringByAppendingPathComponent:name]];
     [[NSFileManager defaultManager] removeItemAtURL:out error:nil];
     AVAssetExportSession *session = [[AVAssetExportSession alloc] initWithAsset:composition presetName:AVAssetExportPresetPassthrough];
     session.outputURL = out;
@@ -224,7 +227,7 @@ static void checkDroppedSession(NSURL *input, NSURL *output, int *handlerRuns)
 
 static NSURL *outputNamed(NSString *name)
 {
-    return [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+    return [NSURL fileURLWithPath:[RevenantFolder stringByAppendingPathComponent:name]];
 }
 
 static void checkCancel(NSURL *input, NSURL *output)
@@ -247,7 +250,7 @@ static void checkCancel(NSURL *input, NSURL *output)
 static void checkTruncated(NSURL *input, NSURL *output)
 {
     NSData *bytes = [NSData dataWithContentsOfURL:input];
-    NSURL *cut = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"defects-cut.mov"]];
+    NSURL *cut = [NSURL fileURLWithPath:[RevenantFolder stringByAppendingPathComponent:@"defects-cut.mov"]];
     [[bytes subdataWithRange:NSMakeRange(0, bytes.length - 16)] writeToURL:cut atomically:YES];
     [[NSFileManager defaultManager] removeItemAtURL:output error:nil];
     AVAssetExportSession *session = makeSession(cut, output);
@@ -317,11 +320,12 @@ static void checkMetadata(NSURL *input, NSURL *output)
            result.metadata.count ? [[result.metadata.firstObject.stringValue description] UTF8String] : "none", moovAt < mdatAt);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     setlinebuf(stdout);
     @autoreleasepool {
-        NSString *folder = NSTemporaryDirectory();
+        RevenantFolder = [NSString stringWithUTF8String:argv[1]];
+        NSString *folder = RevenantFolder;
         NSURL *output = [NSURL fileURLWithPath:[folder stringByAppendingPathComponent:@"defects-out.mov"]];
         NSURL *one = writeMovie(@"defects-one.mov", 1);
         NSURL *two = writeMovie(@"defects-two.mov", 2);

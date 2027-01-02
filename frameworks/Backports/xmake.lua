@@ -466,9 +466,12 @@ else
         audiotoolbox_listeners_race = "audiotoolbox_listeners_race_test.lua",
         avfoundation_compositing_export = "avfoundation_compositing_export_test.lua",
         avfoundation_compositing_export_defects = "avfoundation_compositing_export_defects_test.lua",
+        avfoundation_automatic_selection = "avfoundation_automatic_selection_test.lua",
         avfoundation_content_information = "avfoundation_content_information_test.lua",
         avfoundation_legible_output = "avfoundation_legible_output_test.lua",
         avfoundation_legible_tracks = "avfoundation_legible_tracks_test.lua",
+        avfoundation_playback_compositor = "avfoundation_playback_compositor_test.lua",
+        avfoundation_legible_timing = "avfoundation_legible_timing_test.lua",
         avfoundation_legible_read = "avfoundation_legible_read_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
@@ -478,10 +481,23 @@ else
         coretelephony = "coretelephony_test.lua",
         cloudkit_record = "cloudkit_record_oracle_test.lua",
         cloudkit_request_bodies = "cloudkit_request_bodies_test.lua",
+        cloudkit_credentials = "cloudkit_credentials_test.lua",
+        cloudkit_transport = "cloudkit_transport_test.lua",
+        cloudkit_assets = "cloudkit_assets_test.lua",
         cryptotokenkit_tlv_atr = "cryptotokenkit_tlv_atr_test.lua",
         data_classes = "data_classes_test.lua",
         facts_folder = "facts_folder_test.lua",
         forwarders = "forwarders_test.lua",
+        gameplaykit_agent = "gameplaykit_agent_test.lua",
+        gameplaykit_components = "gameplaykit_components_test.lua",
+        gameplaykit_goals = "gameplaykit_goals_test.lua",
+        gameplaykit_noise = "gameplaykit_noise_test.lua",
+        gameplaykit_strategist = "gameplaykit_strategist_test.lua",
+        gameplaykit_tree = "gameplaykit_tree_test.lua",
+        gameplaykit_tree_numeric = "gameplaykit_tree_numeric_test.lua",
+        gameplaykit_minmax = "gameplaykit_minmax_test.lua",
+        modelio_camera = "modelio_camera_test.lua",
+        modelio_light = "modelio_light_test.lua",
         global_handles = "global_handles_test.lua",
         foundation_base64 = "foundation_base64_test.lua",
         foundation_url_resource_values = "foundation_url_resource_values_test.lua",
@@ -586,6 +602,8 @@ local RUNTIME_DIRECT = {
     "CoreTextBackports",
     "CryptoTokenKitBackports",
     "FoundationBackports",
+    "GameplayKitBackports",
+    "ModelIOBackports",
     "HealthKitBackports",
     "IOSurfaceBackports",
     "ImageCaptureCoreBackports",
@@ -619,7 +637,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         on_load(function (target)
             target:add("defines", 'REVENANT_BACKPORTS_LIB="' .. import("revenant.apple.device_layout", {anonymous = true}).lib("org.revenant.backports") .. '"')
         end)
-        add_files(path.join(RUNTIME, "app", "*.m"), path.join(RUNTIME, "cases", "*.m"))
+        add_files(path.join(RUNTIME, "app", "*.m"), path.join(RUNTIME, "cases", "*.m"), path.join(RUNTIME, "measure", "*.m"))
         add_includedirs(path.join(RUNTIME, "app"))
         add_deps("RevenantInterposeProbe")
         add_mflags("-fobjc-arc")
@@ -701,6 +719,9 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_deps("backports_runtime_app", "RevenantWeakProbe", "RevenantMissingProbe", "RevenantSystemProbe", "RevenantStaleUserProbe")
         add_packages("emulator-guest", "emulator", "swiftshader")
         add_tests("hooks_installed")
+        add_tests("automatic_selection")
+        add_tests("legible_read")
+        add_tests("playback_compositor")
         add_tests("foundation_url_components")
         add_tests("foundation_url_resource_values")
         add_tests("foundation_url_local_keys")
@@ -717,6 +738,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("missing_class_binding")
         add_tests("keybag_lock_state")
         add_tests("iosurface_surface")
+        add_tests("gameplaykit_classes")
+        add_tests("modelio_classes")
         add_tests("interpose_launch", {should_fail = true})
         add_tests("scenekit_render")
         add_tests("scenekit_members")
@@ -780,6 +803,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("cloudkit_record")
         add_tests("cloudkit_no_account")
         add_tests("cloudkit_token_archive")
+        add_tests("cloudkit_operations")
+        add_tests("cloudkit_assets")
         add_tests("secure_collections")
         add_tests("coredata_model_cache")
         add_tests("contacts_ui")
@@ -787,6 +812,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("photos_live_photo_view")
         add_tests("healthkit_activity_ring")
         add_tests("coreaudiokit_screens")
+        add_tests("user_defaults_saving")
         add_tests("passkit_wallet")
         add_tests("user_notifications_delivered")
         add_tests("passkit_chain_hierarchy")
@@ -1000,6 +1026,8 @@ if not is_plat("iphoneos") then
         host_tests("Vision", {barcode = {"VNBarcodeDecoderCore.cpp", "VNBarcodeDecoder.mm", "VNGrayscale.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "CoreVideo"}, {extension = "mm", packages = {"zxing-cpp"}, cxxflags = {"-std=c++20", "-Wno-deprecated-declarations"}})
         host_tests("Vision", {text = {"VNTextRecognizerCore.cpp", "VNTextRecognizer.mm", "VNGrayscale.m"}}, nil, {"Foundation", "Vision", "CoreImage", "CoreGraphics", "CoreVideo", "ImageIO"}, {extension = "mm", packages = {"tesseract", "leptonica", "tessdata"}, cxxflags = {"-std=c++20", "-Wno-deprecated-declarations"}, arguments = function (target, tests) return {path.join(tests, "data", "text"), path.join(target:pkg("tessdata"):installdir(), "share", "tessdata")} end})
     end
+    host_tests("MapKit", {route_geometry = {"RevenantRouteGeometry.c"}}, nil, {"Foundation", "MapKit"})
+    host_tests("MapKit", {directions_request = {"MKDirections7.m", "RevenantRouteGeometry.c"}}, nil, {"Foundation", "MapKit", "CoreLocation"}, {file_defines = {["MKDirections7.m"] = {"MKRouteStep=RevenantUnderTestMKRouteStep", "MKRoute=RevenantUnderTestMKRoute", "MKETAResponse=RevenantUnderTestMKETAResponse", "MKDirectionsResponse=RevenantUnderTestMKDirectionsResponse", "MKDirections=RevenantUnderTestMKDirections"}}})
     host_tests("Vision", {rectangle = {"VNRectangleDetector.c", "VNRectangleImage.m", "VNConstants.m"}}, nil, {"Foundation", "Vision", "CoreImage", "CoreGraphics", "CoreVideo"}, {extension = "mm"})
     host_tests("Network", {privacy = {"nw_connection.m", "nw12-core.m", "nw12-parameters.m", "nw14-privacy.m", "RevenantNWObjects.m", "RevenantNWSupport.c", "nw-default-context.c",
                                       "../TLS/RevenantTLSEngine.m", "../TLS/SecProtocolOptions13_0.m", "../TLS/SecProtocolMetadata13_0.m", "../TLS/SecObjectWrappers12_0.m", "../TLS/SecObjectWrappersIdentity12_0.m"}},

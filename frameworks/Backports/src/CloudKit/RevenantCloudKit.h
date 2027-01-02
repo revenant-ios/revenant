@@ -16,24 +16,34 @@ extern NSError *RevenantCKNotAuthenticated(void);
 extern NSError *RevenantCKBadContainer(NSString *_Nullable containerIdentifier);
 extern NSError *RevenantCKTransportError(NSError *underlying);
 
+extern NSString *const RevenantCKRedirectURLKey;
+
+@protocol RevenantCKWebAuthStore <NSObject>
+- (nullable NSString *)tokenForAccount:(NSString *)account;
+- (int32_t)setToken:(nullable NSString *)token forAccount:(NSString *)account;
+@end
+
+@interface RevenantCKKeychainWebAuthStore : NSObject <RevenantCKWebAuthStore>
+@end
+
 @interface RevenantCKCredentials : NSObject
 + (instancetype)shared;
-- (nullable NSString *)tokenForContainer:(NSString *)containerIdentifier error:(NSError **)error;
-- (void)setDeveloperToken:(nullable NSString *)token;
-- (void)setSigningKey:(nullable NSString *)pem forContainer:(NSString *)containerIdentifier;
-- (nullable NSString *)signingKeyForContainer:(NSString *)containerIdentifier;
+- (instancetype)initWithStore:(id<RevenantCKWebAuthStore>)store;
+- (nullable NSString *)apiTokenForContainer:(NSString *)containerIdentifier;
+- (nullable NSString *)webAuthTokenForContainer:(NSString *)containerIdentifier environment:(NSString *)environment;
+- (int32_t)setWebAuthToken:(nullable NSString *)token forContainer:(NSString *)containerIdentifier environment:(NSString *)environment;
 - (nullable NSString *)userRecordIDForContainer:(NSString *)containerIdentifier;
 - (void)setUserRecordID:(nullable NSString *)userRecordID forContainer:(NSString *)containerIdentifier;
 @end
 
-extern NSString *RevenantCKWebAuthToken(NSString *keyID, NSString *teamID, NSDate *now);
-extern NSString *RevenantCKBase64URL(NSData *data);
-extern NSData *_Nullable RevenantCKPEMPrivateKey(NSString *pem);
+extern NSString *RevenantCKQueryEscape(NSString *value);
 
 typedef void (^RevenantCKCompletion)(id _Nullable body, NSError *_Nullable error);
 
 @interface RevenantCKTransport : NSObject
 + (instancetype)shared;
+- (instancetype)initWithCredentials:(RevenantCKCredentials *)credentials;
+- (void)sendAnswer:(NSURLRequest *)request completion:(void (^)(id _Nullable payload, NSInteger status, NSError *_Nullable error))completion;
 - (void)performContainer:(CKContainer *)container
                 database:(nullable CKDatabase *)database
              environment:(NSString *)environment
@@ -72,6 +82,11 @@ extern NSArray<NSString *> *_Nullable RevenantCKRecordAssetKeys(CKRecord *record
 extern NSArray<NSString *> *RevenantCKRecordAssetUploadKeys(CKRecord *record, CKRecordSavePolicy policy);
 extern BOOL RevenantCKRecordSendsAllKeys(CKRecord *record, CKRecordSavePolicy policy);
 extern NSDictionary *_Nullable RevenantCKAssetServerDocument(id _Nullable value);
+extern void RevenantCKAssetSetFileURL(CKAsset *asset, NSURL *fileURL);
+typedef void (^RevenantCKRecordProgress)(CKRecord *record, double fraction);
+typedef void (^RevenantCKRecordDelivery)(CKRecord *record, NSError *_Nullable error);
+extern void RevenantCKPrepareRecords(NSArray<CKRecord *> *records, CKOperation *_Nullable operation,
+                                     RevenantCKRecordProgress progress, RevenantCKRecordDelivery deliver, void (^finished)(void));
 extern NSArray *_Nullable RevenantCKAssetTokens(NSArray<CKRecord *> *records, CKRecordSavePolicy policy, NSError **error);
 extern NSDictionary *RevenantCKAssetToken(CKRecord *record, NSString *fieldName);
 extern NSString *_Nullable RevenantCKAssetUploadURL(NSDictionary *answer, NSString *recordName, NSString *fieldName);

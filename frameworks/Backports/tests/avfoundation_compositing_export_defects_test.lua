@@ -8,6 +8,7 @@ local COMPOSITING = {
     path.join(SOURCES, "AVAsynchronousVideoCompositionRequest9.m"),
     path.join(SOURCES, "AVVideoCompositionRenderContext9.m"),
     path.join(SOURCES, "AVVideoComposition+CustomCompositor9.m"),
+    path.join(SOURCES, "RevenantCompositing9.m"),
 }
 
 local EXPECTED = {
@@ -34,7 +35,7 @@ function main()
     local flags = {"-O1", "-fobjc-arc", "-w", "-isysroot", macos_sdk(), "-framework", "Foundation", "-framework", "AVFoundation",
                    "-framework", "CoreMedia", "-framework", "CoreVideo", "-framework", "CoreGraphics"}
     os.vrunv(clang(), table.join(flags, {MAIN}, COMPOSITING, {"-o", program}))
-    local text = os.iorunv(program, {})
+    local text = os.iorunv(program, {work})
     local results = {}
     for line in string.gmatch(text, "CHECK ([^\n]*)") do
         local name, rest = string.match(line, "^(%S+) (.*)$")

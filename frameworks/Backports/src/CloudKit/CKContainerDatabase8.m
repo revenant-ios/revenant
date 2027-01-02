@@ -121,7 +121,10 @@
         completionHandler(CKAccountStatusNoAccount, RevenantCKBadContainer(nil));
         return;
     }
-    completionHandler(self.currentUserRecordID ? CKAccountStatusAvailable : CKAccountStatusNoAccount, nil);
+    NSString *environment = [[RevenantCKTransport shared] environmentForContainer:self];
+    NSString *webAuthToken = [[RevenantCKCredentials shared] webAuthTokenForContainer:self.containerIdentifier
+                                                                          environment:environment];
+    completionHandler(webAuthToken ? CKAccountStatusAvailable : CKAccountStatusNoAccount, nil);
 }
 
 - (void)fetchUserRecordIDWithCompletionHandler:(void (^)(CKRecordID *recordID, NSError *error))completionHandler
@@ -218,7 +221,13 @@
             return;
         }
         CKRecord *record = RevenantCKRecordFromResult(document, nil);
-        completionHandler(record, record ? nil : RevenantCKError(CKErrorUnknownItem, @"The record does not exist", nil));
+        if (!record) {
+            completionHandler(nil, RevenantCKError(CKErrorUnknownItem, @"The record does not exist", nil));
+            return;
+        }
+        RevenantCKPrepareRecords(@[record], nil, nil, ^(CKRecord *downloaded, NSError *downloadError) {
+            completionHandler(downloadError ? nil : downloaded, downloadError);
+        }, ^{});
     }];
 }
 
