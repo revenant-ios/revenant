@@ -64,6 +64,10 @@ published primaries and transfer functions, as ICC profiles:
 | `kCGColorSpaceITUR_709` | the sRGB primaries, gamma 2.4 (the curve of the named space on macOS) |
 | `kCGColorSpaceITUR_2020` | the BT.2020 primaries, gamma 2.4 |
 
+`CGColorSpaceCopyPropertyList` has no backport body. On the emulator's 6.1.3 the system answers for every space measured:
+a name for the device spaces, and the ICC bytes for the generated spaces. Both releases export it, so the system's
+function is used.
+
 Each generated space is a calibrated space with an ICC profile, so it converts. The backport makes a space only when the
 system answers NULL; an answer from the system is kept.
 
@@ -91,12 +95,35 @@ when the profile is not one the engine reads.
 `CGColorConversionInfoCreateForToneMapping` is not provided. An app that calls it fails to link, and it is listed as
 missing. Tone mapping is an iOS 26 feature whose curves are not implemented here.
 
-`CGColorCreateCopyByMatchingToColorSpace` converts one colour. When both spaces are calibrated it uses the engine, and
-the last four transforms are kept, keyed by the two profile bytes, so a repeated match does not build the tables again.
-When either space is a device, CMYK or pattern space, it uses the system's `CGColorTransformCreate` and
-`CGColorTransformConvertColor`, as before; a device colour has no profile, so the engine cannot convert it. A pattern
-destination or source is refused (NULL). Spaces are compared by profile bytes, not with `CFEqual`: on iOS 6.1.3
-`CFEqual` reports DeviceRGB and the generic RGB space equal.
+`CGColorCreateCopyByMatchingToColorSpace` converts one colour. The cases, in order:
+
+- CMYK to CMYK returns the colour.
+- RGB or grey to device CMYK uses the plain formula (see the next section).
+- A device RGB or device grey colour has the profile of sRGB or gray 2.2 that the backport generates, so it goes to the
+  engine, as a calibrated space does. When both spaces are calibrated the engine is used, and the last four transforms
+  are kept, keyed by the two profile bytes, so a repeated match does not build the tables again.
+- A device CMYK colour into a calibrated space is drawn by the system into a 1 by 1 bitmap of the destination space,
+  and the result is the system's answer.
+- Any other pair uses the system's `CGColorTransformCreate` and `CGColorTransformConvertColor`.
+
+A pattern destination or source is refused (NULL). Spaces are compared by profile bytes, not with `CFEqual`: on iOS
+6.1.3 `CFEqual` reports DeviceRGB and the generic RGB space equal.
+
+## Device CMYK
+
+A device CMYK colour has no profile, so the engine cannot read it. Two answers exist on iOS 6.1.3, and the backport uses
+each where the system gives one:
+
+- Device CMYK into a calibrated space: the system draws the colour into a bitmap of that space. On the emulator with
+  6.1.3 this does not follow the plain formula for mixed values. Corners and greys agree with the formula, but
+  cmyk(0.2, 0.4, 0.6, 0.1) draws to (179, 128, 76) where the formula gives about (184, 138, 92), and cmyk(1, 0.5, 0, 0)
+  draws to black. The backport returns the drawn value, so it agrees with the system, not with the formula.
+- RGB or grey into device CMYK: `CGBitmapContextCreate` with a device CMYK space returns NULL on 6.1.3 for every RGB
+  colour tested, so the system gives no reference. The backport uses the plain formula, k = 1 - max(r, g, b) and
+  c = (1 - r - k) / (1 - k) and the same for m and y (k = 1 gives zeros). The direction is not comparable with the
+  system; the host test holds the formula exact.
+
+macOS's CMYK is not iOS 6.1.3's, so the host matching test does not compare this direction with macOS.
 
 ## Measured against macOS and against the exact result
 
@@ -154,13 +181,18 @@ so the numbers vary by about 20 percent):
 
 One colour match, sRGB red to Display P3, on the Mac: 0.106 ms before the cache, 0.016 ms after it.
 
-The iOS measurement of the frame and the colour match is not done. The figures above are the Mac's only.
+The iOS timing is not measured. The phone runs the installed `org.revenant.backports` 0.8.18+fbdcce89, which does not
+contain this work, so a run of the case on it would time the old code. Installing this build replaces the phone's
+platform package and needs the owner's yes. The emulator's 6.1.3 run of the case logged a frame in 0.58 to 1.05 s and
+a colour match in 15 to 26 microseconds; those are the emulator's own CPU, not the phone's, and are not comparable with
+the Mac figures or with a device.
 
 ## Not done
 
 - Tone mapping is not provided (see above).
 - The options of `CreateWithOptions` and of the list forms are not read.
 - Table profiles (A2B0, B2A0).
+- The iOS timing of the frame and the colour match (see the timing section).
 - Extended sRGB, extended linear sRGB and extended gray (values outside 0 to 1).
 - Display P3 is not generated while its conversions differ from macOS (see above).
 - Float input outside 0 to 1 is clamped to 0 to 1; macOS extends the curves there.
@@ -169,12 +201,17 @@ The iOS measurement of the frame and the colour match is not done. The figures a
 
 - Host, comparison with macOS: `engine` (`frameworks/Backports/tests/CoreGraphics/engine_test.m`).
 - Host, colour matching against macOS: `matching` (`frameworks/Backports/tests/CoreGraphics/matching_test.m`). It covers
-  device RGB, grey and CMYK sources and destinations, sRGB to Display P3, and the pattern refusal. The committed matching
-  code answered NULL for six device colours.
+  device RGB, grey and CMYK sources and destinations, sRGB to Display P3, and the pattern refusal. Before this change the
+  matching code answered NULL for six device colours. After it, the largest differences from macOS are 0.00005 for
+  device RGB to sRGB, 0.00002 for device RGB to Display P3, 0.00007 for device grey, 0.00024 for device CMYK to sRGB
+  (drawn by the system, 8-bit), 0.00011 for sRGB to device RGB, and 0.00016 for sRGB red to Display P3, all within
+  the test's tolerances. sRGB to device CMYK is checked against the formula, exactly (0.00000), not against macOS.
 - Host, conversion lists: `conversion_list` (`frameworks/Backports/tests/CoreGraphics/conversion_list_test.m`). It
   makes a list whose second pair is refused. Under AddressSanitizer the committed code reported a double free in the
   finalizer, and the code now passes it.
 - Runtime on iOS 6.1.3: `frameworks/Backports/tests/runtime/cases/colour_conversion.m`, case `colour_conversion`. It
   checks the named spaces, sRGB red to Display P3 (234, 51, 35, within one step), the same-space and device NULLs, a
   chained list against two conversions in sequence, the device and CMYK matches, the pattern refusal, and a 1280 by 720
-  frame. It has not been run yet; see the timing section.
+  frame. It passed on the emulator with firmware 6.1.3+iPhone4.1, both the positive run and the negative control. The
+  device CMYK check is a 12-colour grid, each colour drawn by the system into a 4 by 4 bitmap and held to our match within
+  one 8-bit step; every colour agreed. The device has not run it; see the timing section.
