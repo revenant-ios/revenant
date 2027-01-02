@@ -1,4 +1,4 @@
-# UIDropSession.localDragSession on iOS 6: the live session answers, the dead classes do not
+# UIDropSession.localDragSession on iOS 6
 
 Apple's `localDragSession` is the drag session of a drag that started in this app, and nil for a drag from another app.
 
@@ -9,15 +9,15 @@ A drop made by a `UIDragInteraction` in the same app creates a `RevenantDropSess
 `localDragSession` returns that drag session (`frameworks/Backports/src/UIKit/UIDropSession.m`). iOS 6 has no drag between apps, so
 every drop the backport delivers is local, and the answer is the drag session.
 
-## The classes that answer nil
+## Removed dead code
 
-| Class | Where | Status |
-| --- | --- | --- |
-| `UIDragDropSession` | `frameworks/Backports/src/UIKit/UIDragDropSession.m` | nothing allocates it; its `localDragSession` is nil by assignment |
-| `RevenantTestDropSession` | `frameworks/Backports/src/UIKit/RevenantDropSequence11.m`, `localDragSession` returns nil | only `revenant_driveDropSessionAtPoint:`, which nothing calls |
+`UIDragDropSession.m` and `RevenantDropSequence11.m` were removed. Their classes answered nil for `localDragSession` and nothing
+reached them:
 
-Both are dead code. They are left in place: removing them is a separate change, and neither reaches a delegate.
+- `UIDragDropSession` was never allocated. `UIDragDropSession` is a protocol in the iOS SDK (`UIDragSession.h`), and the SDK has
+  no class of that name, so no application can use the backport's class.
+- `RevenantTestDropSession` was created only by `revenant_driveDropSessionAtPoint:`, which nothing called. The same file held
+  `revenant_dropInteraction`, which only that path used.
 
-## Not changed
-
-No code changed for this lead. The lead's "always nil" is true only of the two dead classes above.
+The check: `git grep` for each name finds only the two files themselves and this reference, and the built UIKit library exported
+`_OBJC_CLASS_$_RevenantTestDropSession` and `_OBJC_CLASS_$_UIDragDropSession`, which nothing references.
