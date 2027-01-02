@@ -26,11 +26,11 @@ NSArray *RevenantReadLegibleCues(AVAsset *asset, CMPersistentTrackID trackID)
     NSError *error = nil;
     AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:&error];
     if (!reader)
-        return @[];
+        return nil;
     AVAssetReaderTrackOutput *output = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:nil];
     [reader addOutput:output];
     if (![reader startReading])
-        return @[];
+        return nil;
     NSMutableArray *cues = [NSMutableArray array];
     NSString *lastText = nil;
     CMSampleBufferRef sample = NULL;
@@ -57,5 +57,7 @@ NSArray *RevenantReadLegibleCues(AVAsset *asset, CMPersistentTrackID trackID)
         }
         CFRelease(sample);
     }
+    if (reader.status != AVAssetReaderStatusCompleted)
+        return nil;
     return cues;
 }

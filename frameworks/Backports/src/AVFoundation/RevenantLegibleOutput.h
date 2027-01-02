@@ -9,6 +9,8 @@
 @end
 
 NSArray *RevenantReadLegibleCues(AVAsset *asset, CMPersistentTrackID trackID);
+typedef NSArray *(*RevenantLegibleReadFunction)(AVAsset *asset, CMPersistentTrackID trackID);
+void RevenantSetLegibleReadFunction(RevenantLegibleReadFunction function);
 NSString *RevenantLegibleText(NSData *bytes);
 
 @interface AVPlayerItemLegibleOutput (RevenantInternal)
