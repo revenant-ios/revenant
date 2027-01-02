@@ -8,6 +8,7 @@ local CASES = path.join(os.scriptdir(), "cases")
 local emulator = import("revenant.emulator", {anonymous = true})
 local layout = import("revenant.apple.device_layout", {anonymous = true})
 local bundle = import("revenant.apple.bundle", {anonymous = true})
+local signing = import("revenant.apple.signing", {anonymous = true})
 
 local DEVICE = "iPhone4,1"
 local RELEASE = "6.1.3"
@@ -19,6 +20,8 @@ local BINARY = BUNDLE .. "/RevenantBackportsRuntime"
 local PRIVACY = "private/var/mobile/Library/TCC"
 local SECONDS_TO_START, SECONDS_FOR_A_CASE = 90, 5
 local INSTALL = layout.lib("org.revenant.backports"):sub(2)
+local OPERATIONS_CONTAINER = "iCloud.org.revenant.operations"
+local OPERATIONS_API_TOKEN = "test-api-token"
 
 local shared = {}
 
@@ -218,6 +221,15 @@ local function case_names()
     return names
 end
 
+local function ldid_program()
+    for _, package in pairs(project.required_packages()) do
+        if package:name() == "ldid" then
+            return path.join(package:installdir(), "bin", "ldid")
+        end
+    end
+    raise("the ldid package is not required, so the runtime app cannot be signed with its entitlements")
+end
+
 local function grant_photos(rootfs)
     local folder = emulator.guest_path(rootfs, PRIVACY)
     os.mkdir(folder)
@@ -251,10 +263,12 @@ local function execute(program, firmware, libraries, app, guest, folder, saved, 
     local binary = emulator.guest_path(rootfs, BINARY)
     os.mkdir(path.directory(binary))
     os.cp(app, binary)
+    signing.sign(ldid_program(), binary, {entitlements = path.join(os.scriptdir(), "app", "runtime.entitlements")})
     os.vrunv("chmod", {"0755", binary})
     bundle.write_plist(emulator.guest_path(rootfs, BUNDLE .. "/Info.plist"), {
         CFBundleIdentifier = IDENTIFIER, CFBundleExecutable = path.filename(BINARY), CFBundleName = path.filename(BINARY),
-        CFBundleDisplayName = path.filename(BINARY), CFBundlePackageType = "APPL", CFBundleVersion = "1"})
+        CFBundleDisplayName = path.filename(BINARY), CFBundlePackageType = "APPL", CFBundleVersion = "1",
+        CKAPITokens = {[OPERATIONS_CONTAINER] = OPERATIONS_API_TOKEN}})
     emulator.register_application(rootfs, BUNDLE)
     grant_photos(rootfs)
     local arguments = {"/" .. BINARY}
