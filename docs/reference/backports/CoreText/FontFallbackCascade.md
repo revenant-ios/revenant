@@ -94,4 +94,6 @@ below `0x30000000`, which a second walk in the same process would hide):
 - a list the caller gave is kept and `LastResort` appended once (a second pass leaves it);
 - Latin, CJK, Arabic, Thai, Indic and emoji text gets the same run fonts and glyph ids as the system's font.
 
-`frameworks/Backports/tests/runtime/cases/coretext_fallback_probe.m` measures the walk.
+`frameworks/Backports/tests/runtime/measure/coretext_fallback_probe.m` measures the walk. It is a measurement, not a case: it has no
+pass or fail result and is not in the suite. The runtime app runs it with `--measure coretext_fallback_probe`, and it spawns itself once
+per variant with `FONTPROBE_VARIANT` set, printing the walk's mapped address space for each.

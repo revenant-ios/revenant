@@ -2,12 +2,16 @@
 #import <CoreLocation/CoreLocation.h>
 #import <objc/message.h>
 #import "RevenantMapKit.h"
+#import "RevenantRouteGeometry.h"
 
 
-static NSString *MKRevenantOSRMBase(void)
+static NSString *MKRevenantRoutingServer(void)
 {
-    NSString *fromEnvironment = [[[NSProcessInfo processInfo] environment] objectForKey:@"MKREVENANT_OSRM_BASE"];
-    return fromEnvironment.length > 0 ? fromEnvironment : @"https://router.project-osrm.org";
+    id server = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"RevenantDirectionsServer"];
+    if (![server isKindOfClass:[NSString class]])
+        return nil;
+    NSURL *url = [NSURL URLWithString:server];
+    return ([url.scheme isEqualToString:@"https"] && url.host.length > 0) ? server : nil;
 }
 
 static NSString *const MKRevenantOSRMProfileWalking = @"foot";
@@ -44,9 +48,16 @@ static NSString *const MKRevenantOSRMProfileCycling = @"bike";
 
 - (CLLocationDistance)distance
 {
-    MKMapRect rect = _polyline.boundingMapRect;
-    CLLocationCoordinate2D centre = MKCoordinateForMapPoint(MKMapPointMake(MKMapRectGetMidX(rect), MKMapRectGetMidY(rect)));
-    return rect.size.width * MKMetersPerMapPointAtLatitude(centre.latitude);
+    NSUInteger count = _polyline.pointCount;
+    if (count < 2)
+        return 0;
+    CLLocationCoordinate2D *coordinates = calloc(count, sizeof(CLLocationCoordinate2D));
+    if (!coordinates)
+        return 0;
+    [_polyline getCoordinates:coordinates range:NSMakeRange(0, count)];
+    CLLocationDistance length = RevenantPolylineLength((const RevenantRouteCoordinate *)coordinates, count);
+    free(coordinates);
+    return length;
 }
 
 @end
@@ -302,6 +313,10 @@ static NSString *const MKRevenantOSRMProfileCycling = @"bike";
 
 - (NSURL *)revenant_routeURL
 {
+    NSString *server = MKRevenantRoutingServer();
+    if (!server) {
+        return nil;
+    }
     MKMapItem *source = _request.source;
     MKMapItem *destination = _request.destination;
     if (!source || !destination) {
@@ -317,7 +332,7 @@ static NSString *const MKRevenantOSRMProfileCycling = @"bike";
         return nil;
     }
     NSString *format = @"%@/route/v1/%@/%.6f,%.6f;%.6f,%.6f?overview=full&geometries=polyline&steps=true&alternatives=true";
-    NSString *text = [NSString stringWithFormat:format, MKRevenantOSRMBase(), profile,
+    NSString *text = [NSString stringWithFormat:format, server, profile,
                       from.latitude, from.longitude, to.latitude, to.longitude];
     return [NSURL URLWithString:text];
 }
@@ -399,22 +414,17 @@ static NSString *const MKRevenantOSRMProfileCycling = @"bike";
     if (![encoded isKindOfClass:[NSString class]] || encoded.length == 0) {
         return nil;
     }
-    NSData *data = [[NSData alloc] initWithBase64EncodedString:encoded options:0];
-    if (!data || data.length < 16) {
+    const char *text = [encoded UTF8String];
+    size_t count = RevenantPolylineDecode(text, NULL, 0);
+    if (count == 0) {
         return nil;
     }
-    const unsigned char *bytes = (const unsigned char *)[data bytes];
-    NSUInteger count = 0;
-    memcpy(&count, bytes, sizeof(NSUInteger));
-    if (count == 0 || data.length < sizeof(NSUInteger) + count * 2 * sizeof(CLLocationCoordinate2D)) {
-        return nil;
-    }
-    CLLocationCoordinate2D *coordinates = (CLLocationCoordinate2D *)calloc(count, sizeof(CLLocationCoordinate2D));
+    RevenantRouteCoordinate *coordinates = calloc(count, sizeof(RevenantRouteCoordinate));
     if (!coordinates) {
         return nil;
     }
-    memcpy(coordinates, bytes + sizeof(NSUInteger), count * 2 * sizeof(CLLocationCoordinate2D));
-    MKPolyline *line = [MKPolyline polylineWithCoordinates:coordinates count:count];
+    RevenantPolylineDecode(text, coordinates, count);
+    MKPolyline *line = [MKPolyline polylineWithCoordinates:(CLLocationCoordinate2D *)coordinates count:count];
     free(coordinates);
     return line;
 }
@@ -424,6 +434,8 @@ static NSString *const MKRevenantOSRMProfileCycling = @"bike";
     NSString *reason = nil;
     if (_request.transportType == MKDirectionsTransportTypeTransit) {
         reason = @"a transit route: the routing provider has no transit profile, and a walking route is not a transit route, so there is no answer to give";
+    } else if (!MKRevenantRoutingServer()) {
+        reason = @"no routing service: the system's directions service is not available to this port, and the application's Info.plist names no RevenantDirectionsServer (an https URL), so no request is sent";
     } else if (!_request.source || !_request.destination) {
         reason = @"the request has no source and destination, so there is nothing to route";
     } else {
