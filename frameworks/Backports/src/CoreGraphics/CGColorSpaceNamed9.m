@@ -75,8 +75,11 @@ CGColorSpaceRef BACKPORT_IMPL(CGColorSpaceCreateWithName)(CFStringRef name)
         return NULL;
     size_t length = revenant_space_profile(space, bytes, 8192);
     CGColorSpaceRef result = NULL;
-    if (length > 0)
-        result = revenant_icc_space(bytes, length, space == REVENANT_SPACE_GRAY_GAMMA_2_2 ? 1 : 3);
+    revenant_profile *profile = length > 0 ? revenant_profile_parse(bytes, length) : NULL;
+    int channels = profile ? revenant_profile_channels(profile) : 0;
+    revenant_profile_free(profile);
+    if (channels > 0)
+        result = revenant_icc_space(bytes, length, channels);
     free(bytes);
     return result;
 }
