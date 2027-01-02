@@ -377,6 +377,43 @@ if is_plat("iphoneos") and not SELECTED then
         set_values("app.plist-file", "tests/SpriteKit/sprite-benchmark-Info.plist")
     target_end()
 
+    target("SpriteKitCropPhone")
+        set_kind("binary")
+        set_default(false)
+        set_group("device")
+        add_rules("revenant::apple-ios")
+        add_files("tests/SpriteKit/crop_phone_main.m")
+        add_files("src/SpriteKit/SKAction8.m")
+        add_files("src/SpriteKit/SKActionEngine8.m")
+        add_files("src/SpriteKit/SKCamera8.m")
+        add_files("src/SpriteKit/SKConstraint8.m")
+        add_files("src/SpriteKit/SKGL8.m")
+        add_files("src/SpriteKit/SKKeyframeSequence8.m")
+        add_files("src/SpriteKit/SKNodeTransform8.m")
+        add_files("src/SpriteKit/SKRange8.m")
+        add_files("src/SpriteKit/SKRaster8.m")
+        add_files("src/SpriteKit/SKReachConstraints8.m")
+        add_files("src/SpriteKit/SKRegion8.m")
+        add_files("src/SpriteKit/SKRender8.m")
+        add_files("src/SpriteKit/SpriteKit7.m")
+        add_files("src/SpriteKit/SpriteKit8.m")
+        add_files("src/SpriteKit/SpriteKit9.m")
+        add_files("src/SpriteKit/SpriteKitCamera7.m")
+        add_files("src/SpriteKit/SpriteKitCrop7.m")
+        add_files("src/SpriteKit/SpriteKitEffect7.m")
+        add_files("src/SpriteKit/SpriteKitLabel7.m")
+        add_files("src/SpriteKit/SpriteKitScene7.m")
+        add_files("src/SpriteKit/SpriteKitScene8.m")
+        add_files("src/SpriteKit/SpriteKitShape7.m")
+        add_files("src/SpriteKit/SpriteKitSprite7.m")
+        add_files("src/SpriteKit/SpriteKitTexture7.m")
+        add_files("src/SpriteKit/SpriteKitView7.m")
+        add_mflags("-fobjc-arc")
+        add_includedirs("src/SpriteKit")
+        add_frameworks("Foundation", "UIKit", "QuartzCore", "CoreGraphics", "CoreText", "OpenGLES")
+        add_ldflags("-Wl,-undefined,dynamic_lookup", {force = true})
+    target_end()
+
     target("SpriteKitPhysicsBenchmark")
         add_rules("revenant::app")
         set_default(false)
@@ -492,6 +529,7 @@ else
         securetransport = "security_ssl_test.lua",
         setup_phases = "setup_phase_test.lua",
         sincospi_header = "sincospi_header_test.lua",
+        spritekit_camera = "spritekit_camera_test.lua",
         spritekit_actions = "spritekit_actions_test.lua",
         spritekit_actions_more = "spritekit_actions_more_test.lua",
         spritekit_actions_variants = "spritekit_actions_variants_test.lua",
@@ -499,6 +537,7 @@ else
         spritekit_physics = "spritekit_physics_test.lua",
         spritekit_keyframes = "spritekit_keyframes_test.lua",
         spritekit_render = "spritekit_render_test.lua",
+        spritekit_crop_asan = "spritekit_crop_asan_test.lua",
         spritekit_values = "spritekit_values_test.lua",
         storekit = "storekit_test.lua",
         translationbehaviour = "translation_behaviour_test.lua",
@@ -683,6 +722,8 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("spritekit_view")
         add_tests("spritekit_textures")
         add_tests("spritekit_labels")
+        add_tests("spritekit_camera")
+        add_tests("spritekit_crop")
         add_tests("alias_public_name")
         add_tests("alias_system_class")
         add_tests("written_methods")
@@ -697,11 +738,13 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("coregraphics_image_type")
         add_tests("metal_buffer_texture")
         add_tests("metal_narrow_textures")
+        add_tests("metal_shared_event_device")
         add_tests("backport_impl_video_toolbox")
         add_tests("backport_impl_video_toolbox_h264")
         add_tests("coretext_baseline_offset")
         add_tests("backport_impl_shadowed")
         add_tests("avfoundation_display_layer")
+        add_tests("avfoundation_audio_converter")
         add_tests("avfoundation_system_display_layer")
         add_tests("avfoundation_class_reexport")
         add_tests("avfoundation_timebase_probe")
@@ -906,7 +949,8 @@ local function host_tests(folder, tests, library, frameworks, options)
                 add_files(path.join(TESTS, source))
             end
             for _, source in ipairs(sources) do
-                add_files(path.join(SRC, library or folder, source))
+                local defines = options.file_defines and options.file_defines[source]
+                add_files(path.join(SRC, library or folder, source), defines and {defines = defines} or nil)
             end
             add_includedirs(TESTS, path.join(os.scriptdir(), "tests", "Foundation"), path.join(SRC, "Foundation"), path.join(SRC, library or folder))
             add_mflags("-fobjc-arc")
@@ -944,6 +988,8 @@ if not is_plat("iphoneos") then
     host_tests("CoreFoundation", {validated_format = {"CFStringCreateStringWithValidatedFormat.m", "CFStringCreateStringWithValidatedFormatAndArguments.m", "../Foundation/NSString+ValidatedFormat.m"}}, nil, {"Foundation", "CoreFoundation"})
     host_tests("AVFoundation", {qr_decoder ={"RevenantQRCode.c", "RevenantQRECI.c"}, audio_preset = {"RevenantAudioUnitPreset.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "AudioToolbox"})
     host_tests("AVFoundation", {track_frame_duration = {"AVAssetTrackFrameDuration7.m"}}, nil, {"Foundation", "AVFoundation", "CoreMedia", "CoreVideo"})
+    host_tests("AVFoundation", {audio_converter = {"AVAudioConverter.m"}}, nil, {"Foundation", "AVFAudio", "AudioToolbox"}, {file_defines = {["AVAudioConverter.m"] = "AVAudioConverter=RevenantUnderTestAVAudioConverter"}})
+    host_tests("AVFoundation", {compressed_buffer = {"AVAudioCompressedBuffer8.m", "AVAudioBuffer8.m"}}, nil, {"Foundation", "AVFAudio", "AudioToolbox"}, {file_defines = {["AVAudioCompressedBuffer8.m"] = "AVAudioCompressedBuffer=RevenantUnderTestAVAudioCompressedBuffer"}})
     if is_arch("arm64", "x86_64") then
         host_tests("Vision", {barcode = {"VNBarcodeDecoderCore.cpp", "VNBarcodeDecoder.mm", "VNGrayscale.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "CoreVideo"}, {extension = "mm", packages = {"zxing-cpp"}, cxxflags = {"-std=c++20", "-Wno-deprecated-declarations"}})
         host_tests("Vision", {text = {"VNTextRecognizerCore.cpp", "VNTextRecognizer.mm", "VNGrayscale.m"}}, nil, {"Foundation", "Vision", "CoreImage", "CoreGraphics", "CoreVideo", "ImageIO"}, {extension = "mm", packages = {"tesseract", "leptonica", "tessdata"}, cxxflags = {"-std=c++20", "-Wno-deprecated-declarations"}, arguments = function (target, tests) return {path.join(tests, "data", "text"), path.join(target:pkg("tessdata"):installdir(), "share", "tessdata")} end})

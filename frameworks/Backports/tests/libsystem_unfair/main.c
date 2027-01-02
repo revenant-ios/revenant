@@ -252,6 +252,37 @@ static uint64_t difference(uint64_t first, uint64_t second)
     return first > second ? first - second : second - first;
 }
 
+typedef uint64_t (*clock_reader)(clockid_t);
+
+struct clock_pair {
+    uint64_t first;
+    uint64_t second;
+};
+
+static uint64_t read_elapsed(clockid_t unused)
+{
+    return now_nanoseconds();
+}
+
+static uint64_t read_calendar(clockid_t unused)
+{
+    struct timeval calendar;
+    gettimeofday(&calendar, NULL);
+    return (uint64_t)calendar.tv_sec * 1000000000ull + (uint64_t)calendar.tv_usec * 1000ull;
+}
+
+static struct clock_pair read_together(clock_reader first, clockid_t first_clock, clock_reader second, clockid_t second_clock)
+{
+    for (int attempt = 0; attempt < 1000; attempt++) {
+        uint64_t start = now_nanoseconds();
+        struct clock_pair pair = {first(first_clock), second(second_clock)};
+        if (now_nanoseconds() - start < 1000000ull)
+            return pair;
+    }
+    fprintf(stderr, "FAIL two clocks could not be read within 1 ms of each other in 1000 attempts\n");
+    exit(1);
+}
+
 static void check_clocks(void)
 {
     char label[200];
@@ -272,13 +303,14 @@ static void check_clocks(void)
             burn_cpu_milliseconds(60);
         else
             burn_milliseconds(1);
-        uint64_t first = CANDIDATE_NSEC(identifier);
+        struct clock_pair start = read_together(CANDIDATE_NSEC, identifier, read_elapsed, 0);
         sleep_milliseconds(30);
         if (cpu)
             burn_cpu_milliseconds(60);
         else
             burn_milliseconds(1);
-        uint64_t second = CANDIDATE_NSEC(identifier);
+        struct clock_pair end = read_together(CANDIDATE_NSEC, identifier, read_elapsed, 0);
+        uint64_t first = start.first, second = end.first;
         snprintf(label, sizeof label, "%s answers and does not run backwards", name);
         require(first != 0 && second >= first, label);
         snprintf(label, sizeof label, "%s %s over a 30 ms sleep and 60 ms of work", name, cpu ? "gains the work and not the sleep" : "gains the sleep");
@@ -287,44 +319,31 @@ static void check_clocks(void)
         if (cpu)
             require(gained >= 10000000ull && gained < 75000000ull, label);
         else
-            require(gained >= 29000000ull && gained < 500000000ull, label);
+            require(gained >= 29000000ull && difference(gained, end.second - start.second) < 5000000ull, label);
 #ifndef REVENANT_DEVICE
         int raw = identifier == CLOCK_IDENTIFIER_MONOTONIC_RAW || identifier == CLOCK_IDENTIFIER_MONOTONIC_RAW_APPROX;
-        uint64_t before = CANDIDATE_NSEC(identifier);
-        uint64_t reference = clock_gettime_nsec_np(identifier);
-        uint64_t after = CANDIDATE_NSEC(identifier);
+        struct clock_pair together = read_together(CANDIDATE_NSEC, identifier, clock_gettime_nsec_np, identifier);
         if (raw) {
             printf("INFO %s: macOS reads %llu ms apart from the library's, which counts since boot by the calendar\n", name,
-                   (unsigned long long)(difference(reference, before) / 1000000ull));
-            uint64_t library_first = CANDIDATE_NSEC(identifier);
-            uint64_t reference_first = clock_gettime_nsec_np(identifier);
+                   (unsigned long long)(difference(together.first, together.second) / 1000000ull));
             sleep_milliseconds(30);
-            uint64_t library_second = CANDIDATE_NSEC(identifier);
-            uint64_t reference_second = clock_gettime_nsec_np(identifier);
+            struct clock_pair later = read_together(CANDIDATE_NSEC, identifier, clock_gettime_nsec_np, identifier);
             snprintf(label, sizeof label, "%s gains over a 30 ms sleep what macOS gains, within 5 ms", name);
-            require(difference(library_second - library_first, reference_second - reference_first) < 5000000ull, label);
+            require(difference(later.first - together.first, later.second - together.second) < 5000000ull, label);
         } else {
             uint64_t slack = cpu ? 20000000ull : 50000000ull;
             snprintf(label, sizeof label, "%s agrees with macOS within %llu ms (%llu ns apart)", name, (unsigned long long)(slack / 1000000ull),
-                     (unsigned long long)difference(reference, before > after ? before : after));
-            require(difference(reference, before) < slack && difference(reference, after) < slack, label);
+                     (unsigned long long)difference(together.first, together.second));
+            require(difference(together.first, together.second) < slack, label);
         }
 #endif
     }
-    struct timeval calendar;
-    gettimeofday(&calendar, NULL);
-    uint64_t real = CANDIDATE_NSEC(CLOCK_IDENTIFIER_REALTIME);
-    uint64_t expected = (uint64_t)calendar.tv_sec * 1000000000ull + (uint64_t)calendar.tv_usec * 1000ull;
-    require(difference(real, expected) < 50000000ull, "CLOCK_REALTIME agrees with gettimeofday");
-    /* CLOCK_MONOTONIC is the wall clock less the boot time, as macOS also reads it, so its distance from
-       CLOCK_UPTIME_RAW is the host's own and can be negative after the wall clock is stepped. What the library
-       must keep is that this distance does not move over an interval, so the check compares it with itself. */
-    uint64_t monotonic_first = CANDIDATE_NSEC(CLOCK_IDENTIFIER_MONOTONIC);
-    uint64_t uptime_first = CANDIDATE_NSEC(CLOCK_IDENTIFIER_UPTIME_RAW);
+    struct clock_pair real = read_together(CANDIDATE_NSEC, CLOCK_IDENTIFIER_REALTIME, read_calendar, 0);
+    require(difference(real.first, real.second) < 50000000ull, "CLOCK_REALTIME agrees with gettimeofday");
+    struct clock_pair earlier = read_together(CANDIDATE_NSEC, CLOCK_IDENTIFIER_MONOTONIC, CANDIDATE_NSEC, CLOCK_IDENTIFIER_UPTIME_RAW);
     sleep_milliseconds(30);
-    uint64_t monotonic_second = CANDIDATE_NSEC(CLOCK_IDENTIFIER_MONOTONIC);
-    uint64_t uptime_second = CANDIDATE_NSEC(CLOCK_IDENTIFIER_UPTIME_RAW);
-    int64_t distance_moved = (int64_t)((monotonic_second - uptime_second) - (monotonic_first - uptime_first));
+    struct clock_pair later = read_together(CANDIDATE_NSEC, CLOCK_IDENTIFIER_MONOTONIC, CANDIDATE_NSEC, CLOCK_IDENTIFIER_UPTIME_RAW);
+    int64_t distance_moved = (int64_t)((later.first - later.second) - (earlier.first - earlier.second));
     require(distance_moved < 5000000ll && distance_moved > -5000000ll,
             "CLOCK_MONOTONIC keeps its distance from CLOCK_UPTIME_RAW over a 30 ms sleep, within 5 ms");
 }

@@ -137,6 +137,12 @@ Result: 669 answers equal macOS, and 72 differ for a known reason:
 The remaining answers agree on the host, including the protection class of files, the clone flag, the generation identifier, the content types of the fixtures
 and the errors of a missing path (`NSCocoaErrorDomain` 260 for the new keys, as for the system's).
 
+On the iOS 6.1.3 emulator the runtime case `foundation_url_local_keys` fails one check: the volume's `NSURLVolumeSupportsFileProtectionKey`
+answers NO (the emulated data volume has no `MNT_CPROTECT`), yet `F_SETPROTECTIONCLASS` succeeds, so `setResourceValue:forKey:` answers YES.
+The case expects the two to agree. The emulator's `fcntl` does not check the volume flag (iLEmu, `src/kernel/arm64_data_volume.cpp`, the
+`set_protection_class` branch), and its `statfs` never sets `MNT_CPROTECT`. The port answers both from the kernel, so the fault is in the
+emulator's volume flags, not in the backport; the case is not changed.
+
 ### Cost of the hook
 
 The hook is installed at load. A call that names only old keys pays one key test per key: the length and three UTF-16 units of the key index a

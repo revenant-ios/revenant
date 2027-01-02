@@ -293,6 +293,7 @@
         }
         [_renderer drawScene:_scene viewSize:CGSizeMake(width, height)];
     }
+    glBindRenderbuffer(GL_RENDERBUFFER, _renderbuffer);
     [_context presentRenderbuffer:GL_RENDERBUFFER];
     [EAGLContext setCurrentContext:previous];
 }

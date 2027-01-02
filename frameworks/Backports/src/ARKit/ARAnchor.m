@@ -6,12 +6,6 @@
 
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
 
-@interface ARAnchor (RevenantConforms) <ARAnchorCopying>
-@end
-
-@interface ARPlaneAnchor (RevenantConforms) <ARTrackable>
-@end
-
 @implementation ARAnchor
 {
     simd_float4x4 _transform;

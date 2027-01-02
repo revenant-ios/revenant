@@ -21,7 +21,12 @@ static void RevenantSKColorComponents(RevenantSKDrawColor *color, CGFloat *rgba)
         return;
     }
 #if TARGET_OS_IPHONE
-    [color getRed:&rgba[0] green:&rgba[1] blue:&rgba[2] alpha:&rgba[3]];
+    if (![color getRed:&rgba[0] green:&rgba[1] blue:&rgba[2] alpha:&rgba[3]]) {
+        CGFloat white = 1;
+        if ([color getWhite:&white alpha:&rgba[3]]) {
+            rgba[0] = rgba[1] = rgba[2] = white;
+        }
+    }
 #else
     NSColor *rgb = [color colorUsingColorSpace:[NSColorSpace deviceRGBColorSpace]];
     if (rgb != nil) {
@@ -41,30 +46,7 @@ static unsigned char RevenantSKByte(CGFloat value)
     if (value >= 1) {
         return 255;
     }
-    return (unsigned char)(value * 255 + 0.5);
-}
-
-CGAffineTransform RevenantSKSceneTransform(SKScene *scene, CGSize viewSize)
-{
-    CGFloat width = scene.size.width;
-    CGFloat height = scene.size.height;
-    if (width <= 0 || height <= 0) {
-        return CGAffineTransformMake(0, 0, 0, 0, 0, 0);
-    }
-    CGFloat sx = viewSize.width / width;
-    CGFloat sy = viewSize.height / height;
-    CGFloat offsetX = 0;
-    CGFloat offsetY = 0;
-    if (scene.scaleMode == SKSceneScaleModeAspectFill || scene.scaleMode == SKSceneScaleModeAspectFit) {
-        CGFloat scale = scene.scaleMode == SKSceneScaleModeAspectFill ? MAX(sx, sy) : MIN(sx, sy);
-        sx = scale;
-        sy = scale;
-        offsetX = (viewSize.width - width * scale) / 2;
-        offsetY = (viewSize.height - height * scale) / 2;
-    }
-    CGFloat tx = offsetX + scene.anchorPoint.x * width * sx;
-    CGFloat ty = offsetY + scene.anchorPoint.y * height * sy;
-    return CGAffineTransformMake(sx, 0, 0, sy, tx, ty);
+    return (unsigned char)(value * 255);
 }
 
 static void RevenantSKEnsure(void **buffer, NSUInteger *capacity, NSUInteger needed, NSUInteger size)
@@ -149,16 +131,28 @@ static RevenantSKVertex RevenantSKMakeVertex(CGPoint point, CGPoint uv, CGAffine
     return vertex;
 }
 
+static RevenantSKBuffer *RevenantSKCurrent(RevenantSKDrawList *list)
+{
+    if (list->currentGroup < 0) {
+        return &list->root;
+    }
+    RevenantSKGroup *group = &list->groups[list->currentGroup];
+    return list->currentMask ? &group->mask : &group->children;
+}
+
 static void RevenantSKPushQuad(RevenantSKDrawList *list, CGPoint p[4], CGPoint uv[4], CGAffineTransform toView, const unsigned char *colour, SKTexture *texture, CGImageRef image, SKBlendMode blend, CGFloat z, NSUInteger tile)
 {
-    RevenantSKEnsure((void **)&list->quads, &list->quadCapacity, list->quadCount + 1, sizeof(RevenantSKQuad));
-    RevenantSKQuad *quad = &list->quads[list->quadCount++];
+    RevenantSKBuffer *buffer = RevenantSKCurrent(list);
+    RevenantSKEnsure((void **)&buffer->quads, &buffer->capacity, buffer->count + 1, sizeof(RevenantSKQuad));
+    RevenantSKQuad *quad = &buffer->quads[buffer->count++];
     quad->z = (float)z;
     quad->sequence = list->sequence++;
     quad->texture = texture;
     quad->image = image;
     quad->blendMode = blend;
     quad->tile = tile;
+    quad->crop = NO;
+    quad->group = 0;
     quad->vertices[0] = RevenantSKMakeVertex(p[0], uv[0], toView, colour);
     quad->vertices[1] = RevenantSKMakeVertex(p[1], uv[1], toView, colour);
     quad->vertices[2] = RevenantSKMakeVertex(p[2], uv[2], toView, colour);
@@ -326,33 +320,6 @@ static void RevenantSKEmitRaster(RevenantSKDrawList *list, SKNode *node, CGAffin
     RevenantSKAddQuad(list, p, uv, snapped, bytes, cache.texture, cache.image, blend, z);
 }
 
-static void RevenantSKVisit(RevenantSKDrawList *list, SKNode *node, CGAffineTransform parent, CGFloat alpha, CGFloat z, CGAffineTransform toView)
-{
-    if (node.hidden) {
-        return;
-    }
-    CGFloat nodeAlpha = alpha * node.alpha;
-    if (nodeAlpha <= 0) {
-        return;
-    }
-    CGFloat cosine = cos(node.zRotation);
-    CGFloat sine = sin(node.zRotation);
-    CGAffineTransform local = CGAffineTransformMake(node.xScale * cosine, node.xScale * sine,
-                                                   -node.yScale * sine, node.yScale * cosine,
-                                                   node.position.x, node.position.y);
-    CGAffineTransform abs = CGAffineTransformConcat(local, parent);
-    CGFloat nodeZ = z + node.zPosition;
-    if ([node isKindOfClass:[SKSpriteNode class]]) {
-        RevenantSKEmitSprite(list, (SKSpriteNode *)node, abs, nodeAlpha, nodeZ, toView);
-    }
-    else if ([node isKindOfClass:[SKLabelNode class]] || [node isKindOfClass:[SKShapeNode class]]) {
-        RevenantSKEmitRaster(list, node, abs, nodeAlpha, nodeZ, toView);
-    }
-    for (SKNode *child in node.children) {
-        RevenantSKVisit(list, child, abs, nodeAlpha, nodeZ, toView);
-    }
-}
-
 static int RevenantSKCompareQuads(const void *a, const void *b)
 {
     const RevenantSKQuad *qa = *(RevenantSKQuad *const *)a;
@@ -366,49 +333,256 @@ static int RevenantSKCompareQuads(const void *a, const void *b)
     return 0;
 }
 
+static void RevenantSKAppendRun(RevenantSKDrawList *list, RevenantSKQuad *quad, NSUInteger kind, NSUInteger depth)
+{
+    RevenantSKRun *last = list->runCount > 0 ? &list->runs[list->runCount - 1] : NULL;
+    RevenantSKEnsure((void **)&list->vertices, &list->vertexCapacity, list->vertexCount + 6, sizeof(RevenantSKVertex));
+    memcpy(&list->vertices[list->vertexCount], quad->vertices, sizeof(quad->vertices));
+    if (last != NULL && last->kind == kind && last->depth == depth && last->texture == quad->texture && last->image == quad->image && last->blendMode == quad->blendMode && last->tile == quad->tile) {
+        last->count += 6;
+    } else {
+        RevenantSKRun next;
+        memset(&next, 0, sizeof(next));
+        next.texture = quad->texture;
+        next.image = quad->image;
+        next.blendMode = quad->blendMode;
+        next.tile = quad->tile;
+        next.first = list->vertexCount;
+        next.count = 6;
+        next.kind = kind;
+        next.depth = depth;
+        RevenantSKEnsure((void **)&list->runs, &list->runCapacity, list->runCount + 1, sizeof(RevenantSKRun));
+        list->runs[list->runCount++] = next;
+    }
+    list->vertexCount += 6;
+}
+
+static void RevenantSKAppendPass(RevenantSKDrawList *list, const int scissor[4], NSUInteger kind, NSUInteger depth)
+{
+    RevenantSKRun next;
+    memset(&next, 0, sizeof(next));
+    next.blendMode = SKBlendModeAlpha;
+    next.first = list->vertexCount;
+    next.kind = kind;
+    next.depth = depth;
+    memcpy(next.scissor, scissor, sizeof(next.scissor));
+    RevenantSKEnsure((void **)&list->runs, &list->runCapacity, list->runCount + 1, sizeof(RevenantSKRun));
+    list->runs[list->runCount++] = next;
+}
+
+static void RevenantSKAppendComposite(RevenantSKDrawList *list, const int scissor[4], NSUInteger depth)
+{
+    RevenantSKEnsure((void **)&list->vertices, &list->vertexCapacity, list->vertexCount + 6, sizeof(RevenantSKVertex));
+    float x0 = scissor[0], y0 = scissor[1], x1 = scissor[0] + scissor[2], y1 = scissor[1] + scissor[3];
+    float corners[4][4] = {{x0, y0, 0, 0}, {x1, y0, 1, 0}, {x1, y1, 1, 1}, {x0, y1, 0, 1}};
+    int order[6] = {0, 1, 2, 0, 2, 3};
+    for (int k = 0; k < 6; k++) {
+        RevenantSKVertex *v = &list->vertices[list->vertexCount + k];
+        v->x = corners[order[k]][0];
+        v->y = corners[order[k]][1];
+        v->u = corners[order[k]][2];
+        v->v = corners[order[k]][3];
+        v->r = v->g = v->b = v->a = 255;
+    }
+    RevenantSKRun next;
+    memset(&next, 0, sizeof(next));
+    next.blendMode = SKBlendModeAlpha;
+    next.first = list->vertexCount;
+    next.count = 6;
+    next.kind = RevenantSKRunCompose;
+    next.depth = depth;
+    memcpy(next.scissor, scissor, sizeof(next.scissor));
+    RevenantSKEnsure((void **)&list->runs, &list->runCapacity, list->runCount + 1, sizeof(RevenantSKRun));
+    list->runs[list->runCount++] = next;
+    list->vertexCount += 6;
+}
+
+static BOOL RevenantSKMaskScissor(RevenantSKDrawList *list, RevenantSKGroup *group, int scissor[4])
+{
+    float minX = CGFLOAT_MAX, minY = CGFLOAT_MAX, maxX = -CGFLOAT_MAX, maxY = -CGFLOAT_MAX;
+    for (NSUInteger i = 0; i < group->mask.count; i++) {
+        if (group->mask.quads[i].crop) {
+            continue;
+        }
+        for (int k = 0; k < 6; k++) {
+            RevenantSKVertex v = group->mask.quads[i].vertices[k];
+            minX = MIN(minX, v.x);
+            maxX = MAX(maxX, v.x);
+            minY = MIN(minY, v.y);
+            maxY = MAX(maxY, v.y);
+        }
+    }
+    if (minX > maxX) {
+        return NO;
+    }
+    int x0 = (int)MAX(floorf(minX), 0), y0 = (int)MAX(floorf(minY), 0);
+    int x1 = (int)MIN(ceilf(maxX), (float)list->viewWidth), y1 = (int)MIN(ceilf(maxY), (float)list->viewHeight);
+    if (x1 <= x0 || y1 <= y0) {
+        return NO;
+    }
+    scissor[0] = x0;
+    scissor[1] = y0;
+    scissor[2] = x1 - x0;
+    scissor[3] = y1 - y0;
+    return YES;
+}
+
+static void RevenantSKFlatten(RevenantSKDrawList *list, RevenantSKQuad **entries, NSUInteger count, NSUInteger depth)
+{
+    for (NSUInteger i = 0; i < count; i++) {
+        RevenantSKQuad *entry = entries[i];
+        if (!entry->crop) {
+            RevenantSKAppendRun(list, entry, RevenantSKRunDraw, depth);
+            continue;
+        }
+        if (depth >= RevenantSKMaximumCropDepth) {
+            continue;
+        }
+        RevenantSKGroup *group = &list->groups[entry->group];
+        int scissor[4];
+        if (!RevenantSKMaskScissor(list, group, scissor)) {
+            continue;
+        }
+        RevenantSKAppendPass(list, scissor, RevenantSKRunBegin, depth);
+        for (NSUInteger m = 0; m < group->mask.count; m++) {
+            if (!group->mask.quads[m].crop) {
+                RevenantSKAppendRun(list, &group->mask.quads[m], RevenantSKRunMask, depth);
+            }
+        }
+        RevenantSKAppendPass(list, scissor, RevenantSKRunChildren, depth);
+        RevenantSKFlatten(list, group->sorted, group->sortedCount, depth + 1);
+        RevenantSKAppendComposite(list, scissor, depth);
+    }
+}
+
+static void RevenantSKResetGroups(RevenantSKDrawList *list)
+{
+    for (NSUInteger i = 0; i < list->groupCount; i++) {
+        list->groups[i].children.count = 0;
+        list->groups[i].mask.count = 0;
+        list->groups[i].sortedCount = 0;
+    }
+    list->groupCount = 0;
+}
+
+static void RevenantSKSortBuffer(RevenantSKBuffer *buffer, RevenantSKQuad ***sorted, NSUInteger *count, NSUInteger *capacity)
+{
+    RevenantSKEnsure((void **)sorted, capacity, buffer->count, sizeof(RevenantSKQuad *));
+    for (NSUInteger i = 0; i < buffer->count; i++) {
+        (*sorted)[i] = &buffer->quads[i];
+    }
+    qsort(*sorted, buffer->count, sizeof(RevenantSKQuad *), RevenantSKCompareQuads);
+    *count = buffer->count;
+}
+
+static void RevenantSKPushGroup(RevenantSKDrawList *list, CGFloat z, NSUInteger index)
+{
+    RevenantSKBuffer *buffer = RevenantSKCurrent(list);
+    RevenantSKEnsure((void **)&buffer->quads, &buffer->capacity, buffer->count + 1, sizeof(RevenantSKQuad));
+    RevenantSKQuad *entry = &buffer->quads[buffer->count++];
+    entry->z = (float)z;
+    entry->sequence = list->sequence++;
+    entry->texture = nil;
+    entry->image = NULL;
+    entry->blendMode = SKBlendModeAlpha;
+    entry->tile = 0;
+    entry->crop = YES;
+    entry->group = index;
+}
+
+static void RevenantSKVisit(RevenantSKDrawList *list, SKNode *node, CGAffineTransform parent, CGFloat alpha, CGFloat z, CGAffineTransform toView);
+
+static void RevenantSKVisitCrop(RevenantSKDrawList *list, SKCropNode *crop, CGAffineTransform abs, CGFloat alpha, CGFloat nodeZ, CGAffineTransform toView)
+{
+    NSUInteger index = list->groupCount;
+    NSUInteger previous = list->groupCapacity;
+    RevenantSKEnsure((void **)&list->groups, &list->groupCapacity, index + 1, sizeof(RevenantSKGroup));
+    for (NSUInteger i = previous; i < list->groupCapacity; i++) {
+        memset(&list->groups[i], 0, sizeof(RevenantSKGroup));
+    }
+    list->groups[index].children.count = 0;
+    list->groups[index].mask.count = 0;
+    list->groups[index].sortedCount = 0;
+    list->groupCount++;
+    NSInteger savedGroup = list->currentGroup;
+    BOOL savedMask = list->currentMask;
+    list->currentGroup = (NSInteger)index;
+    list->currentMask = YES;
+    RevenantSKVisit(list, crop.maskNode, abs, alpha, 0, toView);
+    list->currentMask = NO;
+    for (SKNode *child in crop.children) {
+        RevenantSKVisit(list, child, abs, alpha, 0, toView);
+    }
+    list->currentGroup = savedGroup;
+    list->currentMask = savedMask;
+    RevenantSKSortBuffer(&list->groups[index].children, &list->groups[index].sorted, &list->groups[index].sortedCount, &list->groups[index].sortedCapacity);
+    RevenantSKPushGroup(list, nodeZ, index);
+}
+
+static void RevenantSKVisit(RevenantSKDrawList *list, SKNode *node, CGAffineTransform parent, CGFloat alpha, CGFloat z, CGAffineTransform toView)
+{
+    if (node.hidden) {
+        return;
+    }
+    CGFloat cosine = cos(node.zRotation);
+    CGFloat sine = sin(node.zRotation);
+    CGAffineTransform local = CGAffineTransformMake(node.xScale * cosine, node.xScale * sine,
+                                                   -node.yScale * sine, node.yScale * cosine,
+                                                   node.position.x, node.position.y);
+    CGAffineTransform abs = CGAffineTransformConcat(local, parent);
+    CGFloat nodeZ = z + node.zPosition;
+    if ([node isKindOfClass:[SKCropNode class]] && ((SKCropNode *)node).maskNode != nil) {
+        RevenantSKVisitCrop(list, (SKCropNode *)node, abs, alpha, nodeZ, toView);
+        return;
+    }
+    CGFloat nodeAlpha = alpha * node.alpha;
+    if (nodeAlpha <= 0) {
+        return;
+    }
+    if ([node isKindOfClass:[SKSpriteNode class]]) {
+        RevenantSKEmitSprite(list, (SKSpriteNode *)node, abs, nodeAlpha, nodeZ, toView);
+    }
+    else if ([node isKindOfClass:[SKLabelNode class]] || [node isKindOfClass:[SKShapeNode class]]) {
+        RevenantSKEmitRaster(list, node, abs, nodeAlpha, nodeZ, toView);
+    }
+    for (SKNode *child in node.children) {
+        RevenantSKVisit(list, child, abs, nodeAlpha, nodeZ, toView);
+    }
+}
+
 void RevenantSKDrawListBuild(RevenantSKDrawList *list, SKScene *scene, CGSize viewSize, NSUInteger maximumTexture)
 {
-    list->quadCount = 0;
+    RevenantSKResetGroups(list);
+    list->root.count = 0;
     list->sequence = 0;
     list->vertexCount = 0;
     list->runCount = 0;
     list->maximumTexture = maximumTexture;
+    list->viewWidth = (NSUInteger)MAX(viewSize.width, 0);
+    list->viewHeight = (NSUInteger)MAX(viewSize.height, 0);
+    list->currentGroup = -1;
+    list->currentMask = NO;
     CGAffineTransform toView = RevenantSKSceneTransform(scene, viewSize);
     for (SKNode *child in scene.children) {
         RevenantSKVisit(list, child, CGAffineTransformIdentity, 1, 0, toView);
     }
-    RevenantSKEnsure((void **)&list->sorted, &list->sortedCapacity, list->quadCount, sizeof(RevenantSKQuad *));
-    for (NSUInteger i = 0; i < list->quadCount; i++) {
-        list->sorted[i] = &list->quads[i];
-    }
-    qsort(list->sorted, list->quadCount, sizeof(RevenantSKQuad *), RevenantSKCompareQuads);
-    RevenantSKEnsure((void **)&list->vertices, &list->vertexCapacity, list->quadCount * 6, sizeof(RevenantSKVertex));
-    RevenantSKEnsure((void **)&list->runs, &list->runCapacity, list->quadCount, sizeof(RevenantSKRun));
-    for (NSUInteger i = 0; i < list->quadCount; i++) {
-        RevenantSKQuad *quad = list->sorted[i];
-        memcpy(&list->vertices[list->vertexCount], quad->vertices, sizeof(quad->vertices));
-        RevenantSKRun *last = list->runCount > 0 ? &list->runs[list->runCount - 1] : NULL;
-        if (last != NULL && last->texture == quad->texture && last->image == quad->image && last->blendMode == quad->blendMode && last->tile == quad->tile) {
-            last->count += 6;
-        } else {
-            RevenantSKRun next;
-            next.texture = quad->texture;
-            next.image = quad->image;
-            next.blendMode = quad->blendMode;
-            next.tile = quad->tile;
-            next.first = list->vertexCount;
-            next.count = 6;
-            list->runs[list->runCount++] = next;
-        }
-        list->vertexCount += 6;
-    }
+    list->currentGroup = -1;
+    list->currentMask = NO;
+    RevenantSKSortBuffer(&list->root, &list->sorted, &list->sortedCount, &list->sortedCapacity);
+    RevenantSKFlatten(list, list->sorted, list->sortedCount, 0);
 }
 
 void RevenantSKDrawListFree(RevenantSKDrawList *list)
 {
+    for (NSUInteger i = 0; i < list->groupCapacity; i++) {
+        free(list->groups[i].children.quads);
+        free(list->groups[i].mask.quads);
+        free(list->groups[i].sorted);
+    }
     free(list->vertices);
     free(list->runs);
-    free(list->quads);
+    free(list->root.quads);
     free(list->sorted);
+    free(list->groups);
     memset(list, 0, sizeof(*list));
 }
