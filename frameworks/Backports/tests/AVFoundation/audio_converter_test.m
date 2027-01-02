@@ -120,14 +120,19 @@ static NSMutableData *revenant_drain(id converter, AVAudioFormat *outputFormat, 
     __block NSUInteger cursor = 0;
     for (NSUInteger call = 0; call < 100000; call++) {
         BOOL finished = NO;
+        NSError *callError = nil;
         @autoreleasepool {
             AVAudioPCMBuffer *output = [[AVAudioPCMBuffer alloc] initWithPCMFormat:outputFormat frameCapacity:capacity];
-            AVAudioConverterOutputStatus status = [converter convertToBuffer:output error:error withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount count, AVAudioConverterInputStatus *inputStatus) {
+            AVAudioConverterOutputStatus status = [converter convertToBuffer:output error:&callError withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount count, AVAudioConverterInputStatus *inputStatus) {
                 if (cursor >= script.count) {
                     *inputStatus = AVAudioConverterInputStatus_EndOfStream;
                     return nil;
                 }
                 id item = script[cursor++];
+                if ([item isKindOfClass:[NSNull class]]) {
+                    *inputStatus = AVAudioConverterInputStatus_HaveData;
+                    return nil;
+                }
                 if ([item isKindOfClass:[NSNumber class]]) {
                     *inputStatus = (AVAudioConverterInputStatus)[item integerValue];
                     return nil;
@@ -141,6 +146,8 @@ static NSMutableData *revenant_drain(id converter, AVAudioFormat *outputFormat, 
             revenant_append_buffers(samples, output);
             finished = status == AVAudioConverterOutputStatus_EndOfStream || status == AVAudioConverterOutputStatus_Error;
         }
+        if (callError && error)
+            *error = callError;
         if (finished)
             break;
     }
@@ -166,6 +173,11 @@ static double revenant_bytes_difference(NSData *a, NSData *b, AVAudioCommonForma
             worst = fmax(worst, fabs((double)x[i] - (double)y[i]));
     }
     return worst;
+}
+
+static BOOL revenant_same_string(NSString *a, NSString *b)
+{
+    return a == nil ? b == nil : [a isEqualToString:b];
 }
 
 static BOOL revenant_same_statuses(NSArray *a, NSArray *b)
@@ -475,6 +487,53 @@ int main(int argc, char **argv)
                            "reset returns the converter to its first state, as Apple's does",
                            [NSString stringWithFormat:@"after reset: own difference %g, Apple difference %g, %lu bytes", ownDifference, appleDifference,
                                                       (unsigned long)oursSecond.length]);
+        }
+        {
+            AVAudioFormat *target48 = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:48000 interleaved:NO channelLayout:mono];
+            AVAudioPCMBuffer *tone = revenant_tone(44100, mono, 4410, 0.5);
+            NSString *names[5] = {AVSampleRateConverterAlgorithm_Normal, AVSampleRateConverterAlgorithm_Mastering, AVSampleRateConverterAlgorithm_MinimumPhase, @"unknown-algorithm", nil};
+            AVAudioConverter *freshApple = [[AVAudioConverter alloc] initFromFormat:monoFloat toFormat:target48];
+            RevenantUnderTestAVAudioConverter *freshOurs = [[RevenantUnderTestAVAudioConverter alloc] initFromFormat:monoFloat toFormat:target48];
+            revenant_check(revenant_same_string(freshApple.sampleRateConverterAlgorithm, freshOurs.sampleRateConverterAlgorithm)
+                           && [freshOurs.sampleRateConverterAlgorithm isEqualToString:AVSampleRateConverterAlgorithm_Normal],
+                           "the sample rate converter algorithm defaults to Normal, as Apple's does",
+                           [NSString stringWithFormat:@"apple %@ ours %@", freshApple.sampleRateConverterAlgorithm, freshOurs.sampleRateConverterAlgorithm]);
+            for (int i = 0; i < 5; i++) {
+                AVAudioConverter *apple = [[AVAudioConverter alloc] initFromFormat:monoFloat toFormat:target48];
+                RevenantUnderTestAVAudioConverter *ours = [[RevenantUnderTestAVAudioConverter alloc] initFromFormat:monoFloat toFormat:target48];
+                apple.sampleRateConverterAlgorithm = names[i];
+                ours.sampleRateConverterAlgorithm = names[i];
+                AVAudioPCMBuffer *expected = revenant_convert_block(apple, target48, tone, 4800, &error);
+                AVAudioPCMBuffer *actual = revenant_convert_block(ours, target48, tone, 4800, &error);
+                double difference = revenant_max_difference(expected, actual);
+                BOOL readback = revenant_same_string(apple.sampleRateConverterAlgorithm, ours.sampleRateConverterAlgorithm);
+                revenant_check(readback && difference < 1e-6,
+                               [[NSString stringWithFormat:@"the algorithm %@ reads back and resamples as Apple's does", names[i] ?: @"nil"] UTF8String],
+                               [NSString stringWithFormat:@"readback apple %@ ours %@, largest difference %g", apple.sampleRateConverterAlgorithm, ours.sampleRateConverterAlgorithm, difference]);
+            }
+        }
+
+        {
+            AVAudioPCMBuffer *tone = revenant_tone(44100, mono, 1000, 0.5);
+            AVAudioPCMBuffer *empty = [[AVAudioPCMBuffer alloc] initWithPCMFormat:monoFloat frameCapacity:10];
+            empty.frameLength = 0;
+            NSArray *scripts = @[@[empty, tone], @[[NSNull null], tone], @[tone, [NSNull null]]];
+            NSArray *labels = @[@"an empty input buffer ends the stream, as Apple's does",
+                                @"an input block that answers HaveData with no buffer fails, as Apple's does",
+                                @"a HaveData with no buffer after data fails, as Apple's does"];
+            for (NSUInteger i = 0; i < scripts.count; i++) {
+                AVAudioConverter *apple = [[AVAudioConverter alloc] initFromFormat:monoFloat toFormat:monoFloat];
+                RevenantUnderTestAVAudioConverter *ours = [[RevenantUnderTestAVAudioConverter alloc] initFromFormat:monoFloat toFormat:monoFloat];
+                NSMutableArray<NSNumber *> *appleStatuses = [NSMutableArray array];
+                NSMutableArray<NSNumber *> *oursStatuses = [NSMutableArray array];
+                NSMutableData *expected = revenant_drain(apple, monoFloat, scripts[i], 300, appleStatuses, &error);
+                NSMutableData *actual = revenant_drain(ours, monoFloat, scripts[i], 300, oursStatuses, &error);
+                double difference = revenant_bytes_difference(expected, actual, AVAudioPCMFormatFloat32);
+                revenant_check(revenant_same_statuses(appleStatuses, oursStatuses) && expected.length == actual.length && difference < 1e-6,
+                               [labels[i] UTF8String],
+                               [NSString stringWithFormat:@"statuses %@ / %@, %lu and %lu bytes", appleStatuses, oursStatuses,
+                                                          (unsigned long)expected.length, (unsigned long)actual.length]);
+            }
         }
     }
     return revenant_finish();

@@ -175,6 +175,26 @@ REVENANT_CASE(avfoundation_audio_converter)
     revenant_expect_true(@"dither gives silence the one-step noise Apple's does, about a quarter of the samples",
                          ditherNoise != flip, [NSString stringWithFormat:@"%lu of 4096 samples nonzero", (unsigned long)nonZero]);
 
+    NSArray<NSString *> *algorithmNames = @[AVSampleRateConverterAlgorithm_Normal, AVSampleRateConverterAlgorithm_Mastering, AVSampleRateConverterAlgorithm_MinimumPhase];
+    const UInt32 algorithmCodes[3] = {'norm', 'bats', 'minp'};
+    AVAudioFormat *rate44 = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:44100 interleaved:NO channelLayout:mono];
+    AVAudioFormat *rate48 = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:48000 interleaved:NO channelLayout:mono];
+    for (int k = 0; k < 3; k++) {
+        AudioConverterRef raw = NULL;
+        OSStatus createdRaw = AudioConverterNew([rate44 streamDescription], [rate48 streamDescription], &raw);
+        OSStatus setRaw = createdRaw == noErr ? AudioConverterSetProperty(raw, kAudioConverterSampleRateConverterComplexity, sizeof(UInt32), &algorithmCodes[k]) : createdRaw;
+        UInt32 readRaw = 0, readRawSize = sizeof(readRaw);
+        OSStatus getRaw = createdRaw == noErr ? AudioConverterGetProperty(raw, kAudioConverterSampleRateConverterComplexity, &readRawSize, &readRaw) : createdRaw;
+        if (raw)
+            AudioConverterDispose(raw);
+        AVAudioConverter *algorithmic = [[AVAudioConverter alloc] initFromFormat:rate44 toFormat:rate48];
+        algorithmic.sampleRateConverterAlgorithm = algorithmNames[k];
+        NSString *readBack = algorithmic.sampleRateConverterAlgorithm;
+        revenant_expect_true([NSString stringWithFormat:@"the backport reads back %@ after it is set", algorithmNames[k]],
+                             [readBack isEqualToString:algorithmNames[k]] != flip,
+                             [NSString stringWithFormat:@"system set status %d, get status %d, backport reads %@", (int)setRaw, (int)getRaw, readBack]);
+    }
+
     AVAudioCompressedBuffer *shape = [[AVAudioCompressedBuffer alloc] initWithFormat:aac packetCapacity:8 maximumPacketSize:1536];
     revenant_expect_true(@"a compressed buffer keeps its packet capacity and byte capacity",
                          (shape.packetCapacity == 8 && shape.byteCapacity == 8 * 1536) != flip,

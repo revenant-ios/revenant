@@ -9,8 +9,12 @@ NSString *const BACKPORT_IMPL(AVAudioBitRateStrategy_Constant) = @"AVAudioBitRat
 NSString *const BACKPORT_IMPL(AVAudioBitRateStrategy_LongTermAverage) = @"AVAudioBitRateStrategy_LongTermAverage";
 NSString *const BACKPORT_IMPL(AVAudioBitRateStrategy_VariableConstrained) = @"AVAudioBitRateStrategy_VariableConstrained";
 NSString *const BACKPORT_IMPL(AVAudioBitRateStrategy_Variable) = @"AVAudioBitRateStrategy_Variable";
+NSString *const BACKPORT_IMPL(AVSampleRateConverterAlgorithm_Normal) = @"AVSampleRateConverterAlgorithm_Normal";
+NSString *const BACKPORT_IMPL(AVSampleRateConverterAlgorithm_Mastering) = @"AVSampleRateConverterAlgorithm_Mastering";
+NSString *const BACKPORT_IMPL(AVSampleRateConverterAlgorithm_MinimumPhase) = @"AVSampleRateConverterAlgorithm_MinimumPhase";
 
 static const OSStatus kRevenantConverterNoDataNow = 'noda';
+static const OSStatus kRevenantConverterNoBuffer = -1;
 static const uint32_t kRevenantDitherSeed = 0x2545F491u;
 
 typedef struct {
@@ -74,7 +78,18 @@ static OSStatus RevenantConverterInputProc(AudioConverterRef inConverter, UInt32
     }
     AVAudioConverterInputStatus status = AVAudioConverterInputStatus_NoDataNow;
     AVAudioBuffer *buffer = ctx->block(*ioNumberDataPackets, &status);
-    if (status == AVAudioConverterInputStatus_HaveData && buffer != nil) {
+    if (status == AVAudioConverterInputStatus_HaveData && buffer == nil) {
+        *ioNumberDataPackets = 0;
+        return kRevenantConverterNoBuffer;
+    }
+    if (status == AVAudioConverterInputStatus_HaveData) {
+        UInt32 packets = [buffer isKindOfClass:[AVAudioCompressedBuffer class]] ? [(AVAudioCompressedBuffer *)buffer packetCount]
+                                                                                : [(AVAudioPCMBuffer *)buffer frameLength];
+        if (packets == 0) {
+            *ctx->ended = YES;
+            *ioNumberDataPackets = 0;
+            return noErr;
+        }
         if (ctx->dither && [buffer isKindOfClass:[AVAudioPCMBuffer class]])
             buffer = RevenantConverterDithered((AVAudioPCMBuffer *)buffer, ctx->ditherState, ctx->ditherStep);
         *ctx->held = buffer;
@@ -162,14 +177,13 @@ static BOOL RevenantStrategyMode(NSString *name, UInt32 *mode)
     AVAudioFormat *_revenant_inputFormat;
     AVAudioFormat *_revenant_outputFormat;
     NSArray<NSNumber *> *_revenant_channelMap;
-    NSData *_revenant_magicCookie;
     AVAudioBuffer *_revenant_held;
     BOOL _revenant_ended;
+    NSString *_revenant_sampleRateConverterAlgorithm;
     BOOL _revenant_downmix;
     BOOL _revenant_dither;
     uint32_t _revenant_ditherState;
     NSInteger _revenant_sampleRateConverterQuality;
-    NSString *_revenant_sampleRateConverterAlgorithm;
     AVAudioConverterPrimeMethod _revenant_primeMethod;
     AVAudioConverterPrimeInfo _revenant_primeInfo;
 }
@@ -188,6 +202,7 @@ static BOOL RevenantStrategyMode(NSString *name, UInt32 *mode)
         _revenant_outputFormat = toFormat;
         _revenant_primeMethod = AVAudioConverterPrimeMethod_Normal;
         _revenant_ditherState = kRevenantDitherSeed;
+        _revenant_sampleRateConverterAlgorithm = BACKPORT_IMPL(AVSampleRateConverterAlgorithm_Normal);
     }
     return self;
 }
@@ -238,7 +253,6 @@ static BOOL RevenantStrategyMode(NSString *name, UInt32 *mode)
 
 - (void)setMagicCookie:(NSData *)magicCookie
 {
-    _revenant_magicCookie = [magicCookie copy];
     if (magicCookie.length)
         AudioConverterSetProperty(_revenant_converter, kAudioConverterDecompressionMagicCookie, (UInt32)magicCookie.length, magicCookie.bytes);
 }
@@ -279,14 +293,35 @@ static BOOL RevenantStrategyMode(NSString *name, UInt32 *mode)
 
 - (NSString *)sampleRateConverterAlgorithm
 {
-    return _revenant_sampleRateConverterAlgorithm;
+    UInt32 code = 0;
+    UInt32 size = sizeof(code);
+    if (AudioConverterGetProperty(_revenant_converter, kAudioConverterSampleRateConverterComplexity, &size, &code) != noErr)
+        return _revenant_sampleRateConverterAlgorithm;
+    switch (code) {
+        case 'norm': return BACKPORT_IMPL(AVSampleRateConverterAlgorithm_Normal);
+        case 'bats': return BACKPORT_IMPL(AVSampleRateConverterAlgorithm_Mastering);
+        case 'minp': return BACKPORT_IMPL(AVSampleRateConverterAlgorithm_MinimumPhase);
+        default: return nil;
+    }
 }
 
 - (void)setSampleRateConverterAlgorithm:(NSString *)sampleRateConverterAlgorithm
 {
-    _revenant_sampleRateConverterAlgorithm = [sampleRateConverterAlgorithm copy];
-    if (sampleRateConverterAlgorithm)
-        AudioConverterSetProperty(_revenant_converter, kAudioConverterSampleRateConverterAlgorithm, sizeof(CFStringRef), (__bridge const void *)sampleRateConverterAlgorithm);
+    UInt32 code = 0;
+    if (!sampleRateConverterAlgorithm)
+        code = 'bats';
+    else if ([sampleRateConverterAlgorithm isEqualToString:BACKPORT_IMPL(AVSampleRateConverterAlgorithm_Normal)])
+        code = 'norm';
+    else if ([sampleRateConverterAlgorithm isEqualToString:BACKPORT_IMPL(AVSampleRateConverterAlgorithm_Mastering)])
+        code = 'bats';
+    else if ([sampleRateConverterAlgorithm isEqualToString:BACKPORT_IMPL(AVSampleRateConverterAlgorithm_MinimumPhase)])
+        code = 'minp';
+    else
+        return;
+    _revenant_sampleRateConverterAlgorithm = code == 'norm' ? BACKPORT_IMPL(AVSampleRateConverterAlgorithm_Normal)
+                                           : code == 'minp' ? BACKPORT_IMPL(AVSampleRateConverterAlgorithm_MinimumPhase)
+                                           : BACKPORT_IMPL(AVSampleRateConverterAlgorithm_Mastering);
+    AudioConverterSetProperty(_revenant_converter, kAudioConverterSampleRateConverterComplexity, sizeof(code), &code);
 }
 
 - (AVAudioConverterPrimeMethod)primeMethod
@@ -366,7 +401,8 @@ static BOOL RevenantStrategyMode(NSString *name, UInt32 *mode)
         [pcmOutput setFrameLength:packetCount];
         status = AudioConverterFillComplexBuffer(_revenant_converter, RevenantConverterInputProc, &ctx, &packetCount,
                                                   [pcmOutput mutableAudioBufferList], NULL);
-        [pcmOutput setFrameLength:packetCount];
+        if (status == noErr || status == kRevenantConverterNoDataNow)
+            [pcmOutput setFrameLength:packetCount];
     }
     if (status != noErr && status != kRevenantConverterNoDataNow) {
         if (outError)
