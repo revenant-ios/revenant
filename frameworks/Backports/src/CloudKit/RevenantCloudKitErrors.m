@@ -278,6 +278,60 @@ NSString *RevenantCKBase64URL(NSData *data)
     return text;
 }
 
+static BOOL RevenantCKDERElement(const uint8_t *bytes, size_t length, size_t *offset, uint8_t *tag,
+                                 const uint8_t **content, size_t *contentLength)
+{
+    if (*offset + 2 > length) {
+        return NO;
+    }
+    *tag = bytes[(*offset)++];
+    size_t size = bytes[(*offset)++];
+    if (size & 0x80) {
+        size_t count = size & 0x7f;
+        if (count == 0 || count > sizeof size || *offset + count > length) {
+            return NO;
+        }
+        size = 0;
+        for (size_t index = 0; index < count; index++) {
+            size = (size << 8) | bytes[(*offset)++];
+        }
+    }
+    if (size > length - *offset) {
+        return NO;
+    }
+    *content = bytes + *offset;
+    *contentLength = size;
+    *offset += size;
+    return YES;
+}
+
+static NSData *RevenantCKPrivateScalarOfDER(const uint8_t *bytes, size_t length)
+{
+    size_t offset = 0;
+    uint8_t tag;
+    const uint8_t *body;
+    size_t bodyLength;
+    if (!RevenantCKDERElement(bytes, length, &offset, &tag, &body, &bodyLength) || tag != 0x30) {
+        return nil;
+    }
+    size_t inner = 0;
+    const uint8_t *field;
+    size_t fieldLength;
+    if (!RevenantCKDERElement(body, bodyLength, &inner, &tag, &field, &fieldLength) || tag != 0x02) {
+        return nil;
+    }
+    if (!RevenantCKDERElement(body, bodyLength, &inner, &tag, &field, &fieldLength)) {
+        return nil;
+    }
+    if (tag == 0x30) {
+        if (!RevenantCKDERElement(body, bodyLength, &inner, &tag, &field, &fieldLength) || tag != 0x04) {
+            return nil;
+        }
+        return RevenantCKPrivateScalarOfDER(field, fieldLength);
+    }
+    return tag == 0x04 ? [NSData dataWithBytes:field length:fieldLength] : nil;
+}
+
 NSData *RevenantCKPEMPrivateKey(NSString *pem)
 {
     if (![pem isKindOfClass:[NSString class]]) {
@@ -287,17 +341,21 @@ NSData *RevenantCKPEMPrivateKey(NSString *pem)
     if (opening.location == NSNotFound) {
         return nil;
     }
-    NSRange body = NSMakeRange(NSMaxRange(opening), 0);
-    NSRange closing = [pem rangeOfString:@"-----" options:NSBackwardsSearch];
-    if (closing.location == NSNotFound || closing.location <= body.location) {
+    NSUInteger afterOpening = NSMaxRange(opening);
+    NSRange headerEnd = [pem rangeOfString:@"-----" options:0 range:NSMakeRange(afterOpening, pem.length - afterOpening)];
+    if (headerEnd.location == NSNotFound) {
         return nil;
     }
-    body = NSMakeRange(body.location, closing.location - body.location);
-    NSString *base64 = [pem substringWithRange:body];
+    NSUInteger bodyStart = NSMaxRange(headerEnd);
+    NSRange closing = [pem rangeOfString:@"-----END" options:0 range:NSMakeRange(bodyStart, pem.length - bodyStart)];
+    if (closing.location == NSNotFound) {
+        return nil;
+    }
+    NSString *base64 = [pem substringWithRange:NSMakeRange(bodyStart, closing.location - bodyStart)];
     NSString *stripped = [[base64 componentsSeparatedByCharactersInSet:
                            [NSCharacterSet whitespaceAndNewlineCharacterSet]] componentsJoinedByString:@""];
-    return [[NSData alloc] initWithBase64EncodedString:stripped
-                                              options:NSDataBase64DecodingIgnoreUnknownCharacters];
+    NSData *der = [[NSData alloc] initWithBase64EncodedString:stripped options:0];
+    return der ? RevenantCKPrivateScalarOfDER(der.bytes, der.length) : nil;
 }
 
 NSString *RevenantCKWebAuthToken(NSString *keyID, NSString *teamID, NSDate *now)
