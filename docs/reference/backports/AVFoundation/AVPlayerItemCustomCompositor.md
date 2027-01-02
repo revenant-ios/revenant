@@ -123,40 +123,72 @@ there, and the private output cannot be checked there (it is added only once the
 ## Measurements on the iPhone 4S (iOS 6.1.3)
 
 Source: a 150-frame H.264 movie at 30 fps (5 s) at 640x360 and at 1280x720, generated on the host. A probe plays the movie for 8 s
-or to its end, counts the distinct frames an application's output delivers (`hasNewPixelBufferForItemTime:` then
+or to its end, counts the distinct frames the application's output delivers (`hasNewPixelBufferForItemTime:` then
 `copyPixelBufferForItemTime:`) per second of playing time, and reads the CPU time of the process and its peak resident memory. The
-probe has an `AVPlayerLayer` attached, so the overlay path is included. The application's output asks for 32BGRA for the BGRA modes
-and 420v for the 4:2:0 modes. Each run was under the phone lock.
+probe has an `AVPlayerLayer` attached, so the overlay path is included. The output asks for 32BGRA for the BGRA modes and for 420v for
+the 4:2:0 modes. The probe and its compositor are compiled at `-O3` for both builds, and both builds are release builds of the
+same library flags. Each run was under the phone lock. The figures are from the current commit and from the last synchronous commit
+(`6427caa73`, whose compositor ran on the main thread, one request at a time).
 
 | Build and compositor | Size | Frames a second | CPU | Peak resident memory |
 | --- | --- | --- | --- | --- |
 | iOS 6 system, no library | 640x360 | 30.0 | 11 % | 2.2 MB |
 | iOS 6 system, no library | 1280x720 | 29.8 | 11 % | 2.2 MB |
+| library, no compositor | 640x360 | 30.0 | 11 % | 7.9 MB |
+| library, no compositor | 1280x720 | 29.7 | 11 % | 7.9 MB |
+| copy compositor, 32BGRA | 640x360 | 29.8 | 30 % | 11.5 MB |
+| copy compositor, 32BGRA | 1280x720 | 29.1 | 57 % | 21.8 MB |
+| copy compositor, 420v | 640x360 | 29.9 | 24 % | 9.3 MB |
+| copy compositor, 420v | 1280x720 | 29.8 | 34 % | 13.0 MB |
+| per-pixel inversion, 32BGRA | 640x360 | 29.8 | 38 % | 11.5 MB |
+| per-pixel inversion, 32BGRA | 1280x720 | 27.9 (four runs: 27.5, 27.7, 27.8, 28.4) | 91 to 92 % | 22.0 MB |
+| per-pixel inversion, 420v | 640x360 | 29.8 | 26 % | 9.3 MB |
+| per-pixel inversion, 420v | 1280x720 | 29.7 | 41 % | 13.2 MB |
+
+The same probe on the last synchronous commit (`6427caa73`), with the 4:2:0 modes absent because that commit has no 4:2:0 support:
+
+| Build and compositor | Size | Frames a second | CPU | Peak resident memory |
+| --- | --- | --- | --- | --- |
 | library, no compositor | 640x360 | 30.0 | 11 % | 9.4 MB |
-| library, no compositor | 1280x720 | 29.8 | 11 % | 9.4 MB |
-| library, copy compositor, 32BGRA | 640x360 | 30.0 | 28 % | 12.9 MB |
-| library, copy compositor, 32BGRA | 1280x720 | 29.5 | 57 % | 23.5 MB |
-| library, copy compositor, 420v | 640x360 | 29.8 | 24 % | 10.8 MB |
-| library, copy compositor, 420v | 1280x720 | 29.7 | 34 % | 14.5 MB |
-| library, per-pixel inversion, 32BGRA | 640x360 | 29.6 | 47 % | 12.9 MB |
-| library, per-pixel inversion, 32BGRA | 1280x720 | 7.8 | 105 % | 23.5 MB |
-| library, per-pixel inversion, 420v | 640x360 | 30.0 | 28 % | 10.7 MB |
-| library, per-pixel inversion, 420v | 1280x720 | 29.6 | 49 % | 14.7 MB |
+| library, no compositor | 1280x720 | 29.8 | 11 % | 9.3 MB |
+| copy compositor, 32BGRA | 640x360 | 29.9 | 28 % | 11.1 MB |
+| copy compositor, 32BGRA | 1280x720 | 29.8 | 53 % | 16.5 MB |
+| per-pixel inversion, 32BGRA | 640x360 | 30.0 | 34 % | 11.1 MB |
+| per-pixel inversion, 32BGRA | 1280x720 | 29.5, 29.6, 29.5 | 84 % | 16.4 MB |
 
-Before the asynchronous composition (the synchronous version, measured earlier on the same phone and movies with the previous probe, which ran the 32BGRA modes only): copy 32BGRA 640x360 29.8
-frames a second, 33 % CPU, 11.1 MB; copy 1280x720 29.6, 57 %, 16.3 MB; per-pixel 640x360 29.9, 33 %, 11.1 MB; per-pixel 1280x720 29.6,
-57 %, 19.9 MB.
+Where the per-pixel 32BGRA mode at 1280x720 stands:
 
-Compared with that:
+- The figure of 7.8 frames a second in the earlier table was a probe artefact. The probe was then compiled at the rule's `-Oz`, which
+  makes its per-byte inversion loop take 43 ms a frame. With `-O3` the loop takes 26 ms. The same `-Oz` probe on the last
+  synchronous commit delivers 21.6 frames a second, and on the current code 17.3 (7.8 before the frame rule below).
+- Under that overload the current code dropped frames that were rendered, because a frame had to lie within three steps of the item's
+  time, and a two-deep queue delivers later than that. A frame is now offered when no pending frame covers the item's time. This
+  is the commit after the asynchronous composition, and it is what lifts the overloaded case.
+- At `-O3` the mode holds about 28 frames a second at 91 to 92 % CPU, where the synchronous commit holds 29.5 at 84 %. Per call the
+  compositor's loop takes 25.9 ms here and 24.5 ms in the synchronous commit, and the whole call 26.7 ms and 25.2 ms. The one-frame
+  difference per call is not explained; the likely cause is the render thread sharing the two cores and memory with the main thread's
+  presentation, which is not measured. The mode stays below the table's 29.5 frames a second and is not fixed.
 
-- Every mode holds the source frame rate except per-pixel 32BGRA at 1280x720, which is a regression: 7.8 frames a second at 105 % CPU
-  instead of 29.6 at 57 %. The cause is not isolated. The per-pixel loop is the same in both measurements, so the cost is in the
-  asynchronous path: the compositor's work on the render queue and the main thread's tick run on both cores together. This mode is not
-  fixed on the device; the 4:2:0 per-pixel mode at 1280x720 holds 29.6 frames a second.
-- Per-pixel 32BGRA at 640x360 holds the frame rate at 47 % CPU instead of 33 %. The additional CPU is not explained.
-- Copy 32BGRA at 640x360 uses less CPU (28 % instead of 33 %) and more memory (12.9 MB instead of 11.1 MB): the pool holds the two
-  in-flight frames, the two ready frames and the application's copy.
-- The 4:2:0 modes cost less CPU than the 32BGRA modes at the same size, because the compositor moves a third of the bytes and the
-  overlay conversion is the only extra work.
+Stage times measured on the phone (`-O3` probe, per call, milliseconds; the library's own stage counters did not reach the output, so
+the library stages are not timed):
 
-The library adds about 7 MB of resident memory when loaded, and no CPU without a compositor.
+| Stage | Synchronous commit | Current commit |
+| --- | --- | --- |
+| compositor call, per-pixel 32BGRA, 1280x720 | 25.2 | 26.7 |
+| of which the loop over the pixels | 24.5 | 25.9 |
+| of which the lock and unlock of the two buffers | 0.6 | 0.8 |
+| of which the pool's buffer | 0.04 | 0.05 |
+| compositor call, per-pixel 32BGRA, 640x360 | 6.9 | 7.2 |
+| compositor call, copy 32BGRA, 1280x720 | 13.2 | 14.1 |
+
+Two of the stages asked about are ruled out by the numbers. The pool's buffer costs 0.05 ms, so the pool is not the cost. The frames
+rendered and shown match: 148 renders and 137 to 141 shown per 5 s run at 1280x720, with the difference those frames the application
+did not read in time. No conversion runs for 32BGRA, as the render format and the requested format are the same.
+
+The CPU difference at 640x360 (38 % against 34 % for per-pixel 32BGRA) is not explained by the compositor's loop, which takes 7.2 ms
+against 6.9 ms per call. It is probably the same cause as at 1280x720, the render thread and the main thread sharing the cores, and is
+not measured.
+
+Memory is higher than in the synchronous commit at 1280x720: 21.8 MB against 16.5 MB for copy, 22.0 MB against 16.4 MB for per-pixel.
+The render pool holds the two in-flight frames and the two ready frames, and the application's copy holds one more. The library adds
+about 7 MB of resident memory when loaded and no CPU without a compositor.
