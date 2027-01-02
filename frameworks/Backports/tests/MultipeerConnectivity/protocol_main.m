@@ -7,6 +7,7 @@
 #import <MultipeerConnectivity/MCPeerID.h>
 #import <MultipeerConnectivity/MCSession.h>
 #import <MultipeerConnectivity/MCNearbyServiceAdvertiser.h>
+#import <MultipeerConnectivity/MCNearbyServiceBrowser.h>
 #import <arpa/inet.h>
 #import <dirent.h>
 #import <fcntl.h>
@@ -17,7 +18,15 @@
 #import <sys/socket.h>
 #import <unistd.h>
 
-static NSString *const kServiceType = @"rvnt-prot";
+static NSString *serviceType(void)
+{
+    static NSString *type;
+    if (type == nil) {
+        type = [NSString stringWithFormat:@"rvp-%08x", arc4random()];
+    }
+    return type;
+}
+
 static NSString *const kSecret = @"0123456789abcdef0123456789abcdef";
 
 static void fail(NSString *what)
@@ -196,7 +205,7 @@ static int countThreads(void)
 
 static MCNearbyServiceAdvertiser *advertise(MCPeerID *peer, Acceptor *acceptor, uint16_t *port)
 {
-    MCNearbyServiceAdvertiser *advertiser = [[MCNearbyServiceAdvertiser alloc] initWithPeer:peer discoveryInfo:nil serviceType:kServiceType];
+    MCNearbyServiceAdvertiser *advertiser = [[MCNearbyServiceAdvertiser alloc] initWithPeer:peer discoveryInfo:nil serviceType:serviceType()];
     advertiser.delegate = acceptor;
     [advertiser startAdvertisingPeer];
     *port = [advertiser revenantListeningPort];
@@ -1051,6 +1060,94 @@ static void mode_vanished(void)
     [advertiser stopAdvertisingPeer];
 }
 
+@interface FixedService : NSNetService
+@property (nonatomic, strong) NSData *record;
+@property (nonatomic) BOOL stopped;
+@end
+
+@implementation FixedService
+- (NSData *)TXTRecordData
+{
+    return self.record;
+}
+- (void)resolveWithTimeout:(NSTimeInterval)timeout
+{
+}
+- (void)stop
+{
+    self.stopped = YES;
+}
+@end
+
+@interface PeerLog : NSObject <MCNearbyServiceBrowserDelegate>
+@property (nonatomic, strong) NSMutableArray *events;
+@end
+
+@implementation PeerLog
+- (void)browser:(MCNearbyServiceBrowser *)browser foundPeer:(MCPeerID *)peerID withDiscoveryInfo:(NSDictionary *)info
+{
+    [self.events addObject:[@"found " stringByAppendingString:peerID.displayName]];
+}
+- (void)browser:(MCNearbyServiceBrowser *)browser lostPeer:(MCPeerID *)peerID
+{
+    [self.events addObject:[@"lost " stringByAppendingString:peerID.displayName]];
+}
+@end
+
+static FixedService *fixedService(NSString *name)
+{
+    FixedService *service = [[FixedService alloc] initWithDomain:@"local." type:@"_rvnt-none._tcp." name:name];
+    service.record = [NSNetService dataFromTXTRecordDictionary:@{
+        REVENANT_MC_TXT_KEY_VERSION: text([@(REVENANT_MC_PROTOCOL_VERSION) stringValue]),
+        REVENANT_MC_TXT_KEY_IDENTIFIER: text([name stringByAppendingString:@"-id"]),
+        REVENANT_MC_TXT_KEY_DISPLAY_NAME: text(name),
+    }];
+    return service;
+}
+
+static void mode_found_once(void)
+{
+    MCNearbyServiceBrowser *browser = [[MCNearbyServiceBrowser alloc] initWithPeer:[[MCPeerID alloc] initWithDisplayName:@"looker"] serviceType:serviceType()];
+    id<NSNetServiceBrowserDelegate, NSNetServiceDelegate> events = (id)browser;
+    NSNetServiceBrowser *search = [[NSNetServiceBrowser alloc] init];
+    PeerLog *log = [[PeerLog alloc] init];
+    log.events = [NSMutableArray array];
+    browser.delegate = log;
+
+    FixedService *service = fixedService(@"one");
+    [events netServiceBrowser:search didFindService:service moreComing:NO];
+    [events netServiceDidResolveAddress:service];
+    [events netServiceDidResolveAddress:service];
+    spin(0.1);
+    check([log.events isEqualToArray:@[@"found one"]], @"found-once: a peer whose service resolves a second address is found once");
+
+    FixedService *again = fixedService(@"one");
+    [events netServiceBrowser:search didFindService:again moreComing:NO];
+    [events netServiceDidResolveAddress:again];
+    spin(0.1);
+    check([log.events isEqualToArray:@[@"found one"]], @"found-once: a peer seen through a second interface is found once");
+
+    [events netServiceBrowser:search didRemoveService:fixedService(@"one") moreComing:NO];
+    spin(0.1);
+    check([log.events isEqualToArray:(@[@"found one", @"lost one"])], @"found-once: a peer that leaves is lost once");
+
+    FixedService *back = fixedService(@"one");
+    [events netServiceBrowser:search didFindService:back moreComing:NO];
+    [events netServiceDidResolveAddress:back];
+    spin(0.1);
+    check([log.events isEqualToArray:(@[@"found one", @"lost one", @"found one"])], @"found-once: a peer that comes back is found again");
+
+    [log.events removeAllObjects];
+    FixedService *gone = fixedService(@"gone");
+    [events netServiceBrowser:search didFindService:gone moreComing:NO];
+    [events netServiceBrowser:search didRemoveService:fixedService(@"gone") moreComing:NO];
+    if (gone.delegate == events) {
+        [events netServiceDidResolveAddress:gone];
+    }
+    spin(0.1);
+    check(gone.stopped && log.events.count == 0, @"found-once: a service that leaves while it resolves is not reported");
+}
+
 int main(int argc, const char **argv)
 {
     @autoreleasepool {
@@ -1084,6 +1181,8 @@ int main(int argc, const char **argv)
             mode_resource_refused();
         } else if ([mode isEqualToString:@"vanished"]) {
             mode_vanished();
+        } else if ([mode isEqualToString:@"found-once"]) {
+            mode_found_once();
         } else {
             fail([NSString stringWithFormat:@"unknown mode %@", mode]);
         }
