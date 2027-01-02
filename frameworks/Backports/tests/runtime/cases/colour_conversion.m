@@ -263,24 +263,31 @@ REVENANT_CASE(colour_conversion)
         srand(20260102);
         for (NSUInteger i = grid * 4; i < count * 4; i++)
             input[i] = (uint8_t)(rand() & 255);
-        CGColorBufferFormat in8 = {0, (CGBitmapInfo)kCGImageAlphaLast, 8, 32, count * 4};
         CGColorBufferFormat out8 = {0, (CGBitmapInfo)kCGImageAlphaLast, 8, 32, count * 4};
         CGColorBufferFormat out16 = {0, (CGBitmapInfo)(kCGImageAlphaLast | kCGBitmapByteOrder16Big), 16, 64, count * 8};
-        BOOL converted = toP3 && CGColorConversionInfoConvertData(toP3, count, 1, eight, out8, input, in8, NULL)
-                         && CGColorConversionInfoConvertData(toP3, count, 1, wide, out16, input, in8, NULL);
-        int worst = 0;
-        for (NSUInteger p = 0; p < count; p++)
-            for (int k = 0; k < 4; k++) {
-                int eightValue = eight[p * 4 + k];
-                int wideValue = (wide[p * 8 + 2 * k] << 8) | wide[p * 8 + 2 * k + 1];
-                int diff = abs(eightValue - (wideValue + 128) / 257);
-                if (diff > worst)
-                    worst = diff;
-                if (diff > (k == 3 ? 0 : 1))
-                    bad++;
-            }
-        revenant_check(@"the 8-bit conversion is within one step of the 16-bit conversion on a grid and random pixels", converted && bad == 0, negative,
-                       [NSString stringWithFormat:@"converted %d, largest difference %d step, pixels out of tolerance %lu", converted, worst, (unsigned long)bad]);
+        for (int premultiplied = 0; premultiplied < 2; premultiplied++) {
+            CGBitmapInfo alphaInfo = premultiplied ? (CGBitmapInfo)kCGImageAlphaPremultipliedLast : (CGBitmapInfo)kCGImageAlphaLast;
+            CGColorBufferFormat in8 = {0, alphaInfo, 8, 32, count * 4};
+            BOOL converted = toP3 && CGColorConversionInfoConvertData(toP3, count, 1, eight, out8, input, in8, NULL)
+                             && CGColorConversionInfoConvertData(toP3, count, 1, wide, out16, input, in8, NULL);
+            int worst = 0;
+            NSUInteger outOfTolerance = 0;
+            for (NSUInteger p = 0; p < count; p++)
+                for (int k = 0; k < 4; k++) {
+                    int eightValue = eight[p * 4 + k];
+                    int wideValue = (wide[p * 8 + 2 * k] << 8) | wide[p * 8 + 2 * k + 1];
+                    int diff = abs(eightValue - (wideValue + 128) / 257);
+                    if (diff > worst)
+                        worst = diff;
+                    if (diff > (k == 3 ? 0 : 1))
+                        outOfTolerance++;
+                }
+            bad += outOfTolerance;
+            revenant_check(premultiplied ? @"the 8-bit conversion of premultiplied input is within one step of the 16-bit conversion on a grid and random pixels"
+                                         : @"the 8-bit conversion is within one step of the 16-bit conversion on a grid and random pixels",
+                           converted && outOfTolerance == 0, negative,
+                           [NSString stringWithFormat:@"converted %d, largest difference %d step, pixels out of tolerance %lu", converted, worst, (unsigned long)outOfTolerance]);
+        }
         free(input);
         free(eight);
         free(wide);

@@ -77,6 +77,7 @@ struct revenant_transform {
     double matrix[3][3];
     float matrix32[3][3];
     uint16_t encode[3][REVENANT_ENCODE + 1];
+    float forward[3][REVENANT_ENCODE + 1];
 };
 
 static uint32_t read_u32(const uint8_t *p)
@@ -508,6 +509,7 @@ revenant_transform *revenant_transform_create(const revenant_profile *source, co
                 double linear = i == REVENANT_ENCODE ? 1.0 : ldexp(1 + (i % REVENANT_STEPS) / (double)REVENANT_STEPS, i / REVENANT_STEPS - REVENANT_OCTAVES);
                 float encoded = inverse_value(&transform->destination[c], (float)linear);
                 transform->encode[c][i] = (uint16_t)(encoded * 65535.0f + 0.5f);
+                transform->forward[c][i] = forward_exact(&transform->source[c], (float)linear);
             }
     return transform;
 }
@@ -681,6 +683,20 @@ static inline __attribute__((always_inline)) uint32_t encode_sixteen(const uint1
     return low + (((high - low) * (bits & 0xFFFFu)) >> 16);
 }
 
+static float forward_lookup(const float *table, float value)
+{
+    const float floor = 1.0f / 1048576.0f;
+    if (value < floor)
+        return table[0] * (value / floor);
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    uint32_t index = ((bits >> 23) - (127 - REVENANT_OCTAVES)) * REVENANT_STEPS + ((bits & 0x7FFFFFu) >> 16);
+    if (index >= REVENANT_ENCODE)
+        return table[REVENANT_ENCODE];
+    float fraction = (bits & 0xFFFFu) * (1.0f / 65536.0f);
+    return table[index] + fraction * (table[index + 1] - table[index]);
+}
+
 static void rows_eight_bit(const revenant_transform *transform, size_t width, size_t height, void *destination,
                            const revenant_pixels *destination_layout, const void *source, const revenant_pixels *source_layout)
 {
@@ -696,20 +712,37 @@ static void rows_eight_bit(const revenant_transform *transform, size_t width, si
     size_t alphaIn = source_layout->has_alpha ? source_layout->offset[sourceAlpha][0] : 0;
     size_t alphaOut = destination_layout->offset[destinationAlpha][0];
     bool alphaCopied = source_layout->has_alpha;
+    bool premultipliedInput = source_layout->premultiplied;
     bool premultiplied = destination_layout->premultiplied;
     bool keepAlpha = destination_layout->has_alpha;
     bool zeroAlpha = !keepAlpha && destination_layout->skip;
     const float *s0 = transform->source8[0], *s1 = transform->source8[1], *s2 = transform->source8[2];
     const float *m0 = transform->matrix32[0], *m1 = transform->matrix32[1], *m2 = transform->matrix32[2];
     const uint16_t *e0 = transform->encode[0], *e1 = transform->encode[1], *e2 = transform->encode[2];
+    const float *f0 = transform->forward[0], *f1 = transform->forward[1], *f2 = transform->forward[2];
     for (size_t y = 0; y < height; y++) {
         const uint8_t *row = from + y * source_layout->bytes_per_row;
         uint8_t *outRow = to + y * destination_layout->bytes_per_row;
         for (size_t x = 0; x < width; x++) {
             const uint8_t *pixel = row + x * source_layout->pixel_bytes;
             uint8_t *target = outRow + x * destination_layout->pixel_bytes;
-            float l0 = s0[pixel[in0]], l1 = s1[pixel[in1]], l2 = s2[pixel[in2]];
             float alpha = alphaCopied ? pixel[alphaIn] * (1.0f / 255.0f) : 1.0f;
+            float l0, l1, l2;
+            if (premultipliedInput) {
+                float inverse = alpha > 0 ? 1.0f / alpha : 0.0f;
+                float v0 = pixel[in0] * (1.0f / 255.0f) * inverse, v1 = pixel[in1] * (1.0f / 255.0f) * inverse,
+                      v2 = pixel[in2] * (1.0f / 255.0f) * inverse;
+                v0 = v0 < 0 ? 0 : v0 > 1 ? 1 : v0;
+                v1 = v1 < 0 ? 0 : v1 > 1 ? 1 : v1;
+                v2 = v2 < 0 ? 0 : v2 > 1 ? 1 : v2;
+                l0 = forward_lookup(f0, v0);
+                l1 = forward_lookup(f1, v1);
+                l2 = forward_lookup(f2, v2);
+            } else {
+                l0 = s0[pixel[in0]];
+                l1 = s1[pixel[in1]];
+                l2 = s2[pixel[in2]];
+            }
             float v0 = m0[0] * l0 + m0[1] * l1 + m0[2] * l2;
             float v1 = m1[0] * l0 + m1[1] * l1 + m1[2] * l2;
             float v2 = m2[0] * l0 + m2[1] * l1 + m2[2] * l2;
@@ -810,8 +843,7 @@ bool revenant_transform_rows(const revenant_transform *transform, size_t width, 
         if (height > SIZE_MAX / source_layout->bytes_per_row || height > SIZE_MAX / destination_layout->bytes_per_row)
             return false;
     }
-    if (transform->source_channels == 3 && transform->destination_channels == 3 && source_layout->bits == 8 && !source_layout->premultiplied
-        && destination_layout->bits == 8) {
+    if (transform->source_channels == 3 && transform->destination_channels == 3 && source_layout->bits == 8 && destination_layout->bits == 8) {
         rows_eight_bit(transform, width, height, destination, destination_layout, source, source_layout);
         return true;
     }

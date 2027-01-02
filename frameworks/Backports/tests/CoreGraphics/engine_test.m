@@ -451,9 +451,8 @@ static NSUInteger fast_disagreements(const revenant_test_format *f8, const reven
     return bad;
 }
 
-static NSUInteger fast_against_general(void)
+static NSUInteger fast_against_general_from(const revenant_test_format *from)
 {
-    static const revenant_test_format from = {"8 RGBA", 8, 32, kCGImageAlphaLast, NO, YES, NO};
     static const revenant_test_format eightOut[] = {
         {"8 RGBA", 8, 32, kCGImageAlphaLast, NO, YES, NO},
         {"8 XRGB", 8, 32, kCGImageAlphaNoneSkipFirst, NO, NO, NO},
@@ -495,8 +494,8 @@ static NSUInteger fast_against_general(void)
         }
         for (size_t out = 0; out < sizeof eightOut / sizeof eightOut[0]; out++) {
             uint8_t *eight = malloc(count * eightOut[out].bpp / 8), *wide = malloc(count * wideOut[out].bpp / 8);
-            BOOL fast = convert_ours(transform, &from, &eightOut[out], input, count, eight);
-            BOOL general = convert_ours(transform, &from, &wideOut[out], input, count, wide);
+            BOOL fast = convert_ours(transform, from, &eightOut[out], input, count, eight);
+            BOOL general = convert_ours(transform, from, &wideOut[out], input, count, wide);
             int worst = 0;
             NSUInteger disagree = fast && general ? fast_disagreements(&eightOut[out], &wideOut[out], eight, wide, count, &worst) : count;
             printf("fast path %-12s to %-12s %-22s worst difference %d step, disagreements %lu\n", space_names[pairs[pair][0]],
@@ -511,6 +510,13 @@ static NSUInteger fast_against_general(void)
     }
     free(input);
     return bad;
+}
+
+static NSUInteger fast_against_general(void)
+{
+    static const revenant_test_format plain = {"8 RGBA", 8, 32, kCGImageAlphaLast, NO, YES, NO};
+    static const revenant_test_format premultiplied = {"8 RGBA premultiplied", 8, 32, kCGImageAlphaPremultipliedLast, YES, YES, NO};
+    return fast_against_general_from(&plain) + fast_against_general_from(&premultiplied);
 }
 
 int main(void)
