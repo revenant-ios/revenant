@@ -506,18 +506,18 @@ static uint16_t float_to_half(float value)
 {
     uint32_t bits;
     memcpy(&bits, &value, sizeof bits);
-    uint32_t sign = (bits >> 16) & 0x8000u;
-    int32_t exponent = (int32_t)((bits >> 23) & 0xFFu) - 127 + 15;
-    uint32_t mantissa = bits & 0x7FFFFFu;
-    if (exponent <= 0) {
-        if (exponent < -10)
-            return (uint16_t)sign;
-        mantissa |= 0x800000u;
-        return (uint16_t)(sign | (mantissa >> (14 - exponent)));
-    }
-    if (exponent >= 31)
-        return (uint16_t)(sign | 0x7C00u);
-    return (uint16_t)(sign | ((uint32_t)exponent << 10) | (mantissa >> 13));
+    uint16_t sign = (uint16_t)((bits >> 16) & 0x8000u);
+    uint32_t absolute = bits & 0x7FFFFFFFu;
+    if (absolute >= 0x7F800000u)
+        return (uint16_t)(sign | (absolute > 0x7F800000u ? 0x7E00u : 0x7C00u));
+    if (absolute < 0x38800000u)
+        return (uint16_t)(sign | (uint32_t)lrintf(fabsf(value) * 16777216.0f));
+    uint32_t exponent = (absolute >> 23) - 127 + 15;
+    uint32_t half = (exponent << 10) | ((absolute & 0x7FFFFFu) >> 13);
+    uint32_t remainder = absolute & 0x1FFFu;
+    if (remainder > 0x1000u || (remainder == 0x1000u && (half & 1)))
+        half++;
+    return (uint16_t)(sign | half);
 }
 
 static uint32_t component_bits(const uint8_t *p, const revenant_pixels *layout, size_t k)
