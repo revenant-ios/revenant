@@ -79,8 +79,6 @@ static CGColorConversionInfoRef revenant_conversion_from_pairs(CGColorSpaceRef *
     for (int i = 0; i < pairs; i++) {
         info->transform[i] = revenant_transform_between(sources[i], destinations[i]);
         if (!info->transform[i]) {
-            for (int j = 0; j < i; j++)
-                revenant_transform_free(info->transform[j]);
             CFRelease((CFTypeRef)info);
             return NULL;
         }
@@ -145,11 +143,6 @@ CGColorConversionInfoRef BACKPORT_IMPL(CGColorConversionInfoCreateFromList)(CFDi
     CGColorConversionInfoRef info = BACKPORT_IMPL(CGColorConversionInfoCreateFromListWithArguments)(options, space, transform, intent, arguments);
     va_end(arguments);
     return info;
-}
-
-CGColorConversionInfoRef BACKPORT_IMPL(CGColorConversionInfoCreateForToneMapping)(CGColorSpaceRef from, float source_headroom, CGColorSpaceRef to, float target_headroom, CGToneMapping method, CFDictionaryRef options, CFErrorRef *error)
-{
-    return NULL;
 }
 
 static revenant_pixels revenant_float_layout(size_t channels, size_t width)
