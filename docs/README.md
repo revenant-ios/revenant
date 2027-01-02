@@ -197,6 +197,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [ContactsUI: the Swift module](reference/backports/ContactsUI/SwiftModule.md) | `ContactAccessButton` and the access picker under the permission model of iOS 6 |
 | [Core Data on iOS 6](reference/backports/CoreData/README.md) | the model kept inside a store, so that a store written with an older model opens |
 | [CoreGraphics: the type of an image](reference/backports/CoreGraphics/ImageType.md) | which images answer `CGImageGetUTType` on iOS 6, how the type is kept, and which images it does not cover |
+| [CoreGraphics: colour conversion](reference/backports/CoreGraphics/ColorConversionInfo.md) | `CGColorConversionInfo` and the ICC engine behind it on iOS 6: the names of the iOS 10 header, the profiles read, the named spaces made from published primaries, and the measured differences from macOS |
 | [CoreImage: orientation](reference/backports/CoreImage/README.md) | the CGImagePropertyOrientation forms of CIImage on iOS 6, and the EXIF forms the release already has |
 | [CoreML](reference/backports/CoreML/README.md) | `MLModel` load and compile in Swift, and the module a consumer builds |
 | [CreateML](reference/backports/CreateML/README.md) | CreateML and CreateMLComponents on the port's armv7 releases: what is there, what is not, and the protobuf codec |

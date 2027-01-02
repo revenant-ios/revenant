@@ -86,10 +86,23 @@ umbrella header; there is no `<N>.c`.
     and no built library defines one of them.
 - C functions: a typed forwarder with the signature's parameter types, `RET revenant_c_N(params) __asm__("_X")`, weak when
   the stub is inert and strong when `frameworks/Backports/src/` implements `X`, so a consumer that links the SDK's framework and the backport
-  binds the backport's `X` in link order. Its first call resolves `X` with `revenant_backports_c_target`, in the image
-  that exports it: the install name of the `.tbd` that lists `X`, or the framework binary of its header when no `.tbd`
-  lists it. When the system has `X`, the forwarder tail-calls it with the same arguments. When the system does not, the
-  forwarder aborts naming the member, as a stub does. A variadic function, or a signature the generator cannot split
+  binds the backport's `X` in link order. What the forwarder does depends on how `src/` implements `X`:
+  - `BACKPORT_IMPL(X)`, the fallback: the forwarder resolves `X` with `revenant_backports_c_target`, in the image that
+    exports it (the install name of the `.tbd` that lists `X`, or the framework binary of its header when no `.tbd`
+    lists it). When the system has `X`, the forwarder tail-calls it with the same arguments, so the body is never run.
+    When the system does not, the forwarder calls the body `__revenant_fb_X`.
+  - `BACKPORT_EXTENDS(X)`, the extension: the forwarder always calls the body `__revenant_ext_X` with the same arguments.
+    The body reaches the system's `X` through `BACKPORT_SYSTEM(X)`, which is `revenant_backports_system_target("X")`: a
+    hidden helper in `registrar.m` that looks the name up in a table of the extended functions, with their device
+    images, and resolves it with `revenant_backports_c_target`. It opens the image that exports `X` and looks `X` up in
+    that image only, so it cannot find our own export and call itself. The body must check for NULL, because the helper
+    answers NULL when the image is not present. An extended function costs one direct call more than a system call: the
+    forwarder calls the body, and the body calls the system's function through the resolved pointer.
+  - Both macros for one name, or `BACKPORT_EXTENDS(X)` for a function that iOS 6.1.3 does not export, fail the build,
+    and the message names the function. `tools/device-exports.txt` records which symbols iOS 6.1.3 exports, and
+    `tools/device_exports.lua` writes it from the device's dyld cache. A `BACKPORT_IMPL(X)` body for a function the
+    device exports can never run; the build fails for it unless `tools/dead-bodies.txt` lists it with its reason.
+  When the system does not have `X`, the forwarder aborts naming the member, as a stub does. A variadic function, or a signature the generator cannot split
   into a return type and parameter types, gets no stub and no forwarder; the generator's log does not name it (the
   count `unavailable on iOS (not stubbed)` counts other members). The variadic functions are the `C function` rows of
   the facts whose signature has `...`. The SDK 26.2 has 13 (listed under [Variadic C functions](#variadic-c-functions)),
@@ -97,9 +110,10 @@ umbrella header; there is no `<N>.c`.
   strong definition, and a stub is weak.
 - Swift function stubs are weak definitions bound to the mangled symbol, so the strong definition in `frameworks/Backports/src/` wins at link
   time within a library. They have no forwarder (see Limits).
-- A C function or global that `frameworks/Backports/src/` implements is compiled from `frameworks/Backports/src/`: its strong definition wins at link time, so the
-  system's member is not used there (see Limits). A global the release exports is the exception: it is not compiled as
-  storage, and in-library references bind to the system's `X`.
+- A C function that `frameworks/Backports/src/` implements with `BACKPORT_IMPL` is used only where the system lacks it;
+  where the system has it, the system's function runs and the body does not (see the C functions rule above). A C function
+  implemented with `BACKPORT_EXTENDS` always runs its body. A global the release exports is not compiled as storage, and
+  in-library references bind to the system's `X`; a `BACKPORT_IMPL` definition of such a global is dead on that release.
 
 ## Implemented count
 
@@ -214,8 +228,9 @@ into their class, and from the objects with `nm`, which lists each method implem
   `frameworks/Backports/src/Foundation/NSURLSessionStreamTask9.m`). `frameworks/Backports/tests/QuartzCore/protocols_test.m` checks the
   metadata on the host.
 - Subframeworks and enum constants are excluded. ObjC type encodings are empty.
-- Shadowing: a C function or global that `frameworks/Backports/src/` implements is linked from `frameworks/Backports/src/`, so on iOS 7 and later the system's
-  member is not used there; moving `frameworks/Backports/src/`'s definition under another name needs an object-level rename, which is not
+- Shadowing: a C function or global that `frameworks/Backports/src/` implements is linked from `frameworks/Backports/src/`. For a
+  `BACKPORT_IMPL` function the system's member runs wherever the system has it, and `frameworks/Backports/src/`'s body only where it
+  lacks it; a `BACKPORT_EXTENDS` function always runs its body, which calls the system's member. Moving `frameworks/Backports/src/`'s definition under another name needs an object-level rename, which is not
   built. The generator does not stub such a member: `implemented_names` reads the function and constant definitions in
   `frameworks/Backports/src/` by text and skips the stub for each one it finds. The text scan misses definitions that a macro generates, that
   begin with `__attribute__`, or that declare a global without `const`; for those the stub stays, and the library links
@@ -224,9 +239,10 @@ into their class, and from the objects with `nm`, which lists each method implem
 - A global is copied once, when the library loads, so a system value that changes later is not seen.
 - A Swift function stub is linked with the library and has no forwarder, so on iOS 7 and later it shadows the system's
   Swift symbol.
-- A variadic C function has no symbol in the backports unless `frameworks/Backports/src/` implements it. The two the iOS 6.1.3
-  release lacks are listed under [Variadic C functions](#variadic-c-functions); `CGColorConversionInfoCreateFromList` is
-  not implemented there.
+- A variadic C function has no symbol in the backports unless `frameworks/Backports/src/` implements it. The variadic
+  functions the iOS 6.1.3 release lacks are listed under [Variadic C functions](#variadic-c-functions); the colour
+  conversion list is computed by the backport's own engine, and [its reference](../../docs/reference/backports/CoreGraphics/ColorConversionInfo.md)
+  says what it measured against macOS and what it does not do.
 - A Swift member that is unavailable on iOS is not detected: the digester's JSON carries `intro_iOS` and `declAttributes`
   but no iOS-unavailable marker, so the Swift stubs cover every Swift symbol the SDK declares.
 
@@ -245,15 +261,21 @@ cache the device release of the lowering reads:
 | `SCDynamicStoreKeyCreate` | SystemConfiguration | not annotated | exported | none, the system's |
 | `_NSDictionaryOfVariableBindings` | UIKit | iOS 6.0 | exported by Foundation | none, the system's |
 | `CFStringCreateStringWithValidatedFormat` | CoreFoundation | iOS 16.0 | not exported | `src/CoreFoundation/CFStringCreateStringWithValidatedFormat.m`, over the `va_list` variant |
-| `CGColorConversionInfoCreateFromList` | CoreGraphics | iOS 10.0 | not exported; the release has no `CGColorConversionInfo` | not implemented |
+| `CGColorConversionInfoCreateFromList` | CoreGraphics | iOS 10.0 | not exported; the release has no `CGColorConversionInfo` | `src/CoreGraphics/CGColorConversionInfo10.m` over `src/CoreGraphics/revenant_colour.c`, see [the reference](../../docs/reference/backports/CoreGraphics/ColorConversionInfo.md) |
 
 The `va_list` variant of the validated-format function, `CFStringCreateStringWithValidatedFormatAndArguments` (iOS 16.0),
 is implemented in `src/CoreFoundation/CFStringCreateStringWithValidatedFormatAndArguments.m` with the NSString renderer
 of `NSString (RevenantValidatedFormat)`, so it needs FoundationBackports at run time. Its `formatOptions` dictionary is
-not read: the SDK headers name no key of it, so a locale cannot be taken from it, and the renderer uses no locale.
-`CGColorConversionInfoCreateFromList` and its `va_list` variant `CGColorConversionInfoCreateFromListWithArguments` need the
-colour conversion type, which the release lacks, so the backports do not provide them. Whether an app that calls one of them
-links against the release without a weak reference is not verified here.
+not read, and that is what macOS does: the two functions render the same with any dictionary, including one with
+`NSStringFormatLocaleKey` set to a German locale, one with an unknown key, and one whose locale is a string, and they
+raise no error for it (measured on macOS with `%@` of an `NSDecimalNumber`, which the Foundation initializer with that
+locale renders as `1234,5`, while the CF functions render `1234.5`). The locale is taken only by the Foundation
+initializer `initWithValidatedFormat:validFormatSpecifiers:locale:arguments:error:`, which is the one the renderer serves.
+`CGColorConversionInfoCreateFromList` and its `va_list` variant `CGColorConversionInfoCreateFromListWithArguments` are
+implemented in `src/CoreGraphics/CGColorConversionInfo10.m` over the colour conversion type, which the backports register
+with the runtime. The conversions come from the ICC profiles of the spaces, read by `src/CoreGraphics/revenant_colour.c`;
+a chained list reads the output of each conversion as the next source, as macOS does. `CGColorConversionInfoCreateForToneMapping` is not provided,
+so an app that calls it fails to link; the options of `CreateWithOptions` are accepted and not read.
 
 The backports' host test `frameworks/Backports/tests/CoreFoundation/validated_format_test.m` checks the two functions
 against the renderer (four checks).

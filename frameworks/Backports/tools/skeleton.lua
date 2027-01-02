@@ -1,5 +1,6 @@
 local sdkfiles = import("sdk", {rootdir = os.scriptdir(), anonymous = true})
 local constant_values = import("constant_values", {rootdir = os.scriptdir(), anonymous = true})
+local markers = import("markers", {rootdir = os.scriptdir(), anonymous = true})
 
 local SWIFT_FUNCTION = {Func = true, Constructor = true, Accessor = true, Subscript = true}
 local SWIFT_METADATA = {Struct = true, Class = true, Enum = true}
@@ -67,6 +68,7 @@ local REGISTRAR = [==[
 #include "revenant_backports.h"
 #include <dlfcn.h>
 #include <pthread.h>
+#include <string.h>
 #include <objc/NSObject.h>
 #include <objc/runtime.h>
 #include <stdio.h>
@@ -344,6 +346,18 @@ local function linkage(fallback)
     return fallback and 'visibility("default")' or 'weak, visibility("default")'
 end
 
+local function extended_forwarder(index, entry, list, params, args)
+    local forward = string.format("__revenant_ext_%s(%s)", entry.name, table.concat(args, ", "))
+    return {
+        string.format("extern %s __revenant_ext_%s(%s);", entry.ret, entry.name, list),
+        string.format("__attribute__((visibility(\"default\"))) %s revenant_c_%d(%s) __asm__(%s);", entry.ret, index, params, quoted("_" .. entry.symbol)),
+        string.format("%s revenant_c_%d(%s)", entry.ret, index, params),
+        "{",
+        entry.ret == "void" and ("    " .. forward .. ";") or ("    return " .. forward .. ";"),
+        "}",
+    }
+end
+
 local function forwarder(index, entry)
     local types, decls, args = {}, {}, {}
     for position, ptype in ipairs(entry.params) do
@@ -353,6 +367,9 @@ local function forwarder(index, entry)
     end
     local list = #types > 0 and table.concat(types, ", ") or "void"
     local params = #decls > 0 and table.concat(decls, ", ") or "void"
+    if entry.extended then
+        return extended_forwarder(index, entry, list, params, args)
+    end
     local call = string.format("((revenant_fn_%d *)target)(%s)", index, table.concat(args, ", "))
     local lines = {}
     if entry.fallback then
@@ -606,19 +623,151 @@ local function emit(file, text)
     end
 end
 
-function write(skeleton, frameworks, implemented, images, markers, definitions, device, references, values, bodies, extras)
+local function rows_of(file)
+    local rows = {}
+    for line in io.lines(file) do
+        if string.sub(line, 1, 1) ~= "#" and line ~= "" then
+            table.insert(rows, line)
+        end
+    end
+    return rows
+end
+
+local function device_exports_of(options)
+    if options.exports ~= nil then
+        return options.exports
+    end
+    local file = path.join(os.scriptdir(), "device-exports.txt")
+    if not os.isfile(file) then
+        raise("%s is missing: run xmake l -P . frameworks/Backports/tools/device_exports.lua against the iOS 6.1.3 dyld cache", file)
+    end
+    local set = {}
+    for _, line in ipairs(rows_of(file)) do
+        local name, install, kind = string.match(line, "^([^\t]+)\t([^\t]+)\t([^\t]+)$")
+        assert(name, "a malformed row in " .. file .. ": " .. line)
+        set[name] = {install = install, kind = kind}
+    end
+    return set
+end
+
+local function dead_bodies_of(options)
+    if options.accepted ~= nil then
+        return options.accepted
+    end
+    local file = path.join(os.scriptdir(), "dead-bodies.txt")
+    local set = {}
+    if os.isfile(file) then
+        for _, line in ipairs(rows_of(file)) do
+            local name, reason = string.match(line, "^([^\t]+)\t(.+)$")
+            assert(name, "a malformed row in " .. file .. ": " .. line)
+            set[name] = reason
+        end
+    end
+    return set
+end
+
+local function extensions_of(options)
+    if options.extensions ~= nil then
+        return options.extensions
+    end
+    local src = sdkfiles.src_root()
+    local found = {}
+    for file in os.iorunv("/usr/bin/grep", {"-rlF", "BACKPORT_EXTENDS(", src}):gmatch("[^\n]+") do
+        local relative = path.relative(file, src)
+        if relative ~= "revenant_impl.h" then
+            local folder = string.match(relative, "^([^/]+)")
+            for name in pairs(markers.extended(io.readfile(file))) do
+                if found[name] ~= nil and found[name] ~= folder then
+                    raise("%s is extended in both src/%s and src/%s", name, found[name], folder)
+                end
+                found[name] = folder
+            end
+        end
+    end
+    return found
+end
+
+local function system_targets(entries)
+    local lines = {
+        "struct revenant_system_entry {",
+        "    const char *name;",
+        "    const char *image;",
+        "    void *slot;",
+        "};",
+        "static struct revenant_system_entry revenant_system_entries[] = {",
+    }
+    for _, entry in ipairs(entries) do
+        table.insert(lines, string.format("    {%s, %s, NULL},", quoted(entry.name), quoted(entry.image)))
+    end
+    table.join2(lines, {
+        "    {NULL, NULL, NULL},",
+        "};",
+        "__attribute__((visibility(\"hidden\"))) void *revenant_backports_system_target(const char *name)",
+        "{",
+        "    for (struct revenant_system_entry *entry = revenant_system_entries; entry->name != NULL; entry++) {",
+        "        if (strcmp(entry->name, name) == 0)",
+        "            return revenant_backports_c_target(&entry->slot, entry->image, entry->name);",
+        "    }",
+        "    return NULL;",
+        "}",
+    })
+    return table.concat(lines, "\n") .. "\n"
+end
+
+function write(skeleton, frameworks, implemented, images, markers, definitions, device, references, values, bodies, extras, options)
     definitions = definitions or {}
     device = device or {}
     references = references or {}
     values = values or {}
     bodies = bodies or {}
     extras = extras or {}
+    options = options or {}
+    local exports = device_exports_of(options)
+    local extensions = extensions_of(options)
+    local accepted = dead_bodies_of(options)
+    local system_entries = {}
+    for name, folder in pairs(extensions) do
+        if markers[name] then
+            raise("%s is declared with both BACKPORT_IMPL and BACKPORT_EXTENDS in src/%s and src/%s: choose one", name, markers[name], folder)
+        end
+        local device_symbol = exports[name]
+        if device_symbol == nil then
+            raise("BACKPORT_EXTENDS(%s) in src/%s: iOS 6.1.3 does not export %s, so there is no system function to extend; implement it with BACKPORT_IMPL", name, folder, name)
+        end
+        if device_symbol.kind ~= "function" then
+            raise("BACKPORT_EXTENDS(%s) in src/%s: on iOS 6.1.3 %s is a global, and only a function can be extended", name, folder, name)
+        end
+        table.insert(system_entries, {name = name, image = device_symbol.install})
+    end
+    table.sort(system_entries, function (a, b) return a.name < b.name end)
+    local dead, stale = {}, {}
+    for name, folder in pairs(markers) do
+        local device_symbol = exports[name]
+        if device_symbol ~= nil and device_symbol.kind == "function" and accepted[name] == nil then
+            table.insert(dead, string.format("%s (src/%s)", name, folder))
+        end
+    end
+    for name in pairs(accepted) do
+        local device_symbol = exports[name]
+        if not (markers[name] and device_symbol and device_symbol.kind == "function") then
+            table.insert(stale, name)
+        end
+    end
+    table.sort(dead)
+    table.sort(stale)
+    if #dead > 0 then
+        raise("%d BACKPORT_IMPL bod%s can never run, because iOS 6.1.3 exports the function %s: %s. Change each to BACKPORT_EXTENDS, delete it, or list it in tools/dead-bodies.txt with its reason",
+            #dead, #dead == 1 and "y" or "ies", #dead == 1 and "it implements" or "they implement", table.concat(dead, ", "))
+    end
+    if #stale > 0 then
+        raise("tools/dead-bodies.txt lists %s, which is no longer a dead body: remove the row", table.concat(stale, ", "))
+    end
     os.mkdir(skeleton)
     emit(path.join(skeleton, "revenant_backports.h"), HEADER)
-    emit(path.join(skeleton, "registrar.m"), REGISTRAR)
+    emit(path.join(skeleton, "registrar.m"), REGISTRAR .. system_targets(system_entries))
     local alias = path.relative(path.join(sdkfiles.src_root(), "revenant_alias.h"), skeleton)
     local totals = {classes = 0, protocols = 0, globals = 0, globals_uncopied = 0, globals_valued = 0, device_bound = 0, c = 0, trampolines = 0, c_in_src = 0, src_only = 0, swift = 0}
-    local outputs, seen_c, seen_global, imports_of = {}, {}, {}, {}
+    local outputs, seen_c, seen_global, imports_of, seen_extended = {}, {}, {}, {}, {}
     local unvalued = {}
     local function output(name)
         if outputs[name] == nil then
@@ -651,15 +800,21 @@ function write(skeleton, frameworks, implemented, images, markers, definitions, 
             if row.kind == "C function" and not seen_c[row.name] then
                 seen_c[row.name] = true
                 local signature = parse_function(row.signature)
-                local out = output(marked and markers[row.name] or framework.name)
+                local extended_folder = extensions[row.name]
+                local out = output(extended_folder or (marked and markers[row.name] or framework.name))
                 import_of(out, framework.import or "")
+                if extended_folder then
+                    seen_extended[row.name] = true
+                end
                 if signature == nil then
+                    assert(not extended_folder, row.name .. " is extended with BACKPORT_EXTENDS, which needs a C function with a signature the generator can split")
                     table.insert(out.trampolines, {name = row.name, symbol = row.symbol, label = framework.name .. "." .. row.name,
                         image = image_of(row.name), fallback = marked})
                     totals.trampolines = totals.trampolines + 1
                 else
                     table.insert(out.functions, {name = row.name, symbol = row.symbol, label = framework.name .. "." .. row.name,
-                        image = image_of(row.name), ret = signature.ret, params = signature.params, fallback = marked})
+                        image = image_of(row.name), ret = signature.ret, params = signature.params, fallback = marked and not extended_folder,
+                        extended = extended_folder ~= nil})
                     totals.c = totals.c + 1
                 end
                 if marked then
@@ -700,6 +855,11 @@ function write(skeleton, frameworks, implemented, images, markers, definitions, 
         totals.classes = totals.classes + #classes
         totals.protocols = totals.protocols + #own.protocols
         totals.swift = totals.swift + #own.swift + #own.data
+    end
+    for name, folder in pairs(extensions) do
+        if not seen_extended[name] then
+            raise("BACKPORT_EXTENDS(%s) in src/%s: the SDK declares no C function %s", name, folder, name)
+        end
     end
     local gap = {}
     for name in pairs(markers) do

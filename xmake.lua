@@ -28,6 +28,16 @@ option("emulate_firmware", {showmenu = true,
                             description = "The iphoneos-firmware package the emulator boots, as release+device, e.g. 6.1.3+iPhone4.1 (default: the firmware pinned for the architecture and apple_minimum)."})
 
 set_config("apple_minimum", "6.0")
+if has_config("emulate") and not is_plat("iphoneos") then
+    print("error: --emulate declares its tests only for iphoneos, so on the host xmake test would run nothing and report success: configure with xmake f -P . -p iphoneos -a armv7 --tests=device, or drop --emulate")
+    target("emulate-refused")
+        set_kind("phony")
+        set_default(false)
+        on_load(function (target)
+            raise("%s", "--emulate is refused on a host configuration, see the message above")
+        end)
+    target_end()
+end
 includes("pin.lua", "tests/emulate.lua")
 
 if is_plat("iphoneos") then

@@ -1,0 +1,2 @@
+# BACKPORT_IMPL functions that iOS 6.1.3 exports, so their bodies can never run. Each is a row of the name, then the reason it remains and what should happen to it.
+# Checked by skeleton.lua against tools/device-exports.txt: a new dead body fails the build, and a row whose body is no longer dead fails it too.

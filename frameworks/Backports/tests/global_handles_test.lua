@@ -44,7 +44,7 @@ __attribute__((used)) static const interpose_entry interposers[] __attribute__((
 
 function main()
     local staged = workspace.fresh("global-handles")
-    skeleton.write(staged, {}, {}, {}, {}, {}, {}, {}, {})
+    skeleton.write(staged, {}, {}, {}, {}, {}, {}, {}, {}, nil, nil, {exports = {}, extensions = {}, accepted = {}})
     io.writefile(path.join(staged, "main.m"), string.format(HARNESS, ABSENT, ABSENT, PRESENT))
     io.writefile(path.join(staged, "interpose.c"), INTERPOSE)
     local dylib = path.join(staged, "libinterpose.dylib")

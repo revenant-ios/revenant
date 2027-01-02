@@ -456,6 +456,7 @@ if is_plat("iphoneos") and not SELECTED then
 else
     backports_tests("backports", {
         archived_settings = "archived_settings_test.lua",
+        library_links = "library_links_test.lua",
         alias_protocols = "alias_protocols_test.lua",
         assetimage = "asset_image_backport_test.lua",
         ast_names = "ast_names_test.lua",
@@ -760,6 +761,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("libsystem_simd")
         add_tests("cf_mutable_cast")
         add_tests("cf_validated_format")
+        add_tests("colour_conversion")
         add_tests("gesture_failure")
         add_tests("popover_controller_background_color")
         add_tests("uitextfield_alignment")
@@ -1017,6 +1019,7 @@ if not is_plat("iphoneos") then
     host_tests("Foundation", {session_configuration = {"NSURLSessionConfiguration.m", "RevenantCookieStorage.m"}}, nil, {"Foundation"}, {prefix = "session_configuration_prefix.h"})
     host_tests("Release", {release = {"RevenantRelease.c"}}, nil, {}, {extension = "c", defines = {'REVENANT_RELEASE="26.2"', 'REVENANT_RELEASE_BUILD="23C53"'}})
     host_tests("Installd", {version = {"RevenantInstalld.c"}}, nil, {"CoreFoundation"}, {extension = "c"})
+    host_tests("CoreGraphics", {engine = {"revenant_colour.c", "revenant_colour_spaces.c"}, matching = {"CGColorMatching9.m", "revenant_colour.c", "revenant_colour_cg.c", "revenant_colour_spaces.c"}, conversion_list = {"CGColorConversionInfo10.m", "revenant_colour.c", "revenant_colour_cg.c", "revenant_colour_spaces.c"}}, nil, {"Foundation", "CoreGraphics", "CoreFoundation"}, {extension = "m"})
     host_tests("CoreFoundation", {validated_format = {"CFStringCreateStringWithValidatedFormat.m", "CFStringCreateStringWithValidatedFormatAndArguments.m", "../Foundation/NSString+ValidatedFormat.m"}}, nil, {"Foundation", "CoreFoundation"})
     host_tests("AVFoundation", {qr_decoder ={"RevenantQRCode.c", "RevenantQRECI.c"}, audio_preset = {"RevenantAudioUnitPreset.m"}}, nil, {"Foundation", "CoreImage", "CoreGraphics", "AudioToolbox"})
     host_tests("AVFoundation", {track_frame_duration = {"AVAssetTrackFrameDuration7.m"}}, nil, {"Foundation", "AVFoundation", "CoreMedia", "CoreVideo"})
