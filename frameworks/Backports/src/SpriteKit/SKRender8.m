@@ -46,7 +46,7 @@ static unsigned char RevenantSKByte(CGFloat value)
     if (value >= 1) {
         return 255;
     }
-    return (unsigned char)(value * 255 + 0.5);
+    return (unsigned char)(value * 255);
 }
 
 static void RevenantSKEnsure(void **buffer, NSUInteger *capacity, NSUInteger needed, NSUInteger size)
@@ -131,9 +131,18 @@ static RevenantSKVertex RevenantSKMakeVertex(CGPoint point, CGPoint uv, CGAffine
     return vertex;
 }
 
+static RevenantSKBuffer *RevenantSKCurrent(RevenantSKDrawList *list)
+{
+    if (list->currentGroup < 0) {
+        return &list->root;
+    }
+    RevenantSKGroup *group = &list->groups[list->currentGroup];
+    return list->currentMask ? &group->mask : &group->children;
+}
+
 static void RevenantSKPushQuad(RevenantSKDrawList *list, CGPoint p[4], CGPoint uv[4], CGAffineTransform toView, const unsigned char *colour, SKTexture *texture, CGImageRef image, SKBlendMode blend, CGFloat z, NSUInteger tile)
 {
-    RevenantSKBuffer *buffer = list->current;
+    RevenantSKBuffer *buffer = RevenantSKCurrent(list);
     RevenantSKEnsure((void **)&buffer->quads, &buffer->capacity, buffer->count + 1, sizeof(RevenantSKQuad));
     RevenantSKQuad *quad = &buffer->quads[buffer->count++];
     quad->z = (float)z;
@@ -449,10 +458,9 @@ static void RevenantSKFlatten(RevenantSKDrawList *list, RevenantSKQuad **entries
 static void RevenantSKResetGroups(RevenantSKDrawList *list)
 {
     for (NSUInteger i = 0; i < list->groupCount; i++) {
-        RevenantSKGroup *group = &list->groups[i];
-        free(group->children.quads);
-        free(group->mask.quads);
-        free(group->sorted);
+        list->groups[i].children.count = 0;
+        list->groups[i].mask.count = 0;
+        list->groups[i].sortedCount = 0;
     }
     list->groupCount = 0;
 }
@@ -469,7 +477,7 @@ static void RevenantSKSortBuffer(RevenantSKBuffer *buffer, RevenantSKQuad ***sor
 
 static void RevenantSKPushGroup(RevenantSKDrawList *list, CGFloat z, NSUInteger index)
 {
-    RevenantSKBuffer *buffer = list->current;
+    RevenantSKBuffer *buffer = RevenantSKCurrent(list);
     RevenantSKEnsure((void **)&buffer->quads, &buffer->capacity, buffer->count + 1, sizeof(RevenantSKQuad));
     RevenantSKQuad *entry = &buffer->quads[buffer->count++];
     entry->z = (float)z;
@@ -487,17 +495,26 @@ static void RevenantSKVisit(RevenantSKDrawList *list, SKNode *node, CGAffineTran
 static void RevenantSKVisitCrop(RevenantSKDrawList *list, SKCropNode *crop, CGAffineTransform abs, CGFloat alpha, CGFloat nodeZ, CGAffineTransform toView)
 {
     NSUInteger index = list->groupCount;
+    NSUInteger previous = list->groupCapacity;
     RevenantSKEnsure((void **)&list->groups, &list->groupCapacity, index + 1, sizeof(RevenantSKGroup));
-    memset(&list->groups[index], 0, sizeof(RevenantSKGroup));
+    for (NSUInteger i = previous; i < list->groupCapacity; i++) {
+        memset(&list->groups[i], 0, sizeof(RevenantSKGroup));
+    }
+    list->groups[index].children.count = 0;
+    list->groups[index].mask.count = 0;
+    list->groups[index].sortedCount = 0;
     list->groupCount++;
-    RevenantSKBuffer *saved = list->current;
-    list->current = &list->groups[index].mask;
+    NSInteger savedGroup = list->currentGroup;
+    BOOL savedMask = list->currentMask;
+    list->currentGroup = (NSInteger)index;
+    list->currentMask = YES;
     RevenantSKVisit(list, crop.maskNode, abs, alpha, 0, toView);
-    list->current = &list->groups[index].children;
+    list->currentMask = NO;
     for (SKNode *child in crop.children) {
         RevenantSKVisit(list, child, abs, alpha, 0, toView);
     }
-    list->current = saved;
+    list->currentGroup = savedGroup;
+    list->currentMask = savedMask;
     RevenantSKSortBuffer(&list->groups[index].children, &list->groups[index].sorted, &list->groups[index].sortedCount, &list->groups[index].sortedCapacity);
     RevenantSKPushGroup(list, nodeZ, index);
 }
@@ -543,19 +560,25 @@ void RevenantSKDrawListBuild(RevenantSKDrawList *list, SKScene *scene, CGSize vi
     list->maximumTexture = maximumTexture;
     list->viewWidth = (NSUInteger)MAX(viewSize.width, 0);
     list->viewHeight = (NSUInteger)MAX(viewSize.height, 0);
-    list->current = &list->root;
+    list->currentGroup = -1;
+    list->currentMask = NO;
     CGAffineTransform toView = RevenantSKSceneTransform(scene, viewSize);
     for (SKNode *child in scene.children) {
         RevenantSKVisit(list, child, CGAffineTransformIdentity, 1, 0, toView);
     }
-    list->current = NULL;
+    list->currentGroup = -1;
+    list->currentMask = NO;
     RevenantSKSortBuffer(&list->root, &list->sorted, &list->sortedCount, &list->sortedCapacity);
     RevenantSKFlatten(list, list->sorted, list->sortedCount, 0);
 }
 
 void RevenantSKDrawListFree(RevenantSKDrawList *list)
 {
-    RevenantSKResetGroups(list);
+    for (NSUInteger i = 0; i < list->groupCapacity; i++) {
+        free(list->groups[i].children.quads);
+        free(list->groups[i].mask.quads);
+        free(list->groups[i].sorted);
+    }
     free(list->vertices);
     free(list->runs);
     free(list->root.quads);

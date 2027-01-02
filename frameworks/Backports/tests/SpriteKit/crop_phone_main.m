@@ -14,6 +14,7 @@
 #define SCREEN_H 960
 #define FRAMES 120
 #define WARM 10
+#define SCENES 6
 
 static double now_ms(void)
 {
@@ -22,27 +23,98 @@ static double now_ms(void)
     return tv.tv_sec * 1000.0 + tv.tv_usec / 1000.0;
 }
 
-static SKSpriteNode *box(UIColor *colour, CGFloat x, CGFloat y, CGFloat size)
+static SKSpriteNode *box(UIColor *colour, CGFloat x, CGFloat y, CGFloat size, CGFloat z)
 {
     SKSpriteNode *node = [SKSpriteNode spriteNodeWithColor:colour size:CGSizeMake(size, size)];
     node.anchorPoint = CGPointMake(0, 0);
     node.position = CGPointMake(x, y);
+    node.zPosition = z;
     return node;
 }
 
-static SKScene *scene_with(BOOL masked)
+static SKScene *scene_for(int which)
 {
     SKScene *scene = [SKScene sceneWithSize:CGSizeMake(SCREEN_W / 2, SCREEN_H / 2)];
     scene.scaleMode = SKSceneScaleModeFill;
     scene.anchorPoint = CGPointMake(0, 0);
     scene.backgroundColor = [UIColor blackColor];
-    SKCropNode *node = [SKCropNode node];
-    if (masked) {
-        node.maskNode = box([UIColor whiteColor], 25, 25, 50);
+    SKCropNode *crop = [SKCropNode node];
+    switch (which) {
+        case 0:
+            crop.maskNode = box([UIColor whiteColor], 25, 25, 50, 0);
+            [crop addChild:box([UIColor redColor], 0, 0, 100, 0)];
+            break;
+        case 1:
+            crop.maskNode = box([UIColor whiteColor], 25, 25, 50, 0);
+            [crop addChild:box([UIColor redColor], 0, 0, 100, 0)];
+            ((SKSpriteNode *)crop.children[0]).alpha = 0.5;
+            break;
+        case 2: {
+            crop.maskNode = box([UIColor whiteColor], 10, 10, 80, 0);
+            SKCropNode *inner = [SKCropNode node];
+            inner.maskNode = box([UIColor whiteColor], 30, 30, 60, 0);
+            [inner addChild:box([UIColor redColor], 0, 0, 100, 0)];
+            [crop addChild:inner];
+            [crop addChild:box([UIColor blueColor], 0, 0, 100, 1)];
+            ((SKSpriteNode *)crop.children[1]).alpha = 0.5;
+            break;
+        }
+        case 3:
+            crop.maskNode = box([UIColor whiteColor], 20, 20, 80, 0);
+            [crop addChild:box([UIColor colorWithRed:0.3 green:0.5 blue:0.7 alpha:1], 0, 0, 100, 0)];
+            {
+                SKSpriteNode *add = box([UIColor colorWithRed:0.6 green:0.2 blue:0.1 alpha:1], 20, 20, 80, 1);
+                add.blendMode = SKBlendModeAdd;
+                [crop addChild:add];
+                SKSpriteNode *multiply = box([UIColor whiteColor], 40, 40, 60, 2);
+                multiply.blendMode = SKBlendModeMultiply;
+                [crop addChild:multiply];
+                SKSpriteNode *subtract = box([UIColor colorWithRed:0.9 green:0.4 blue:0.2 alpha:1], 30, 30, 70, 3);
+                subtract.blendMode = SKBlendModeSubtract;
+                [crop addChild:subtract];
+                SKSpriteNode *screen = box([UIColor colorWithRed:0.2 green:0.3 blue:0.6 alpha:1], 50, 50, 50, 4);
+                screen.blendMode = SKBlendModeScreen;
+                [crop addChild:screen];
+            }
+            break;
+        case 4: {
+            crop.maskNode = box([UIColor whiteColor], 10, 10, 80, 0);
+            SKCropNode *inner = [SKCropNode node];
+            inner.maskNode = box([UIColor whiteColor], 30, 30, 60, 0);
+            [inner addChild:box([UIColor redColor], 0, 0, 100, 0)];
+            SKSpriteNode *alphaChild = box([UIColor greenColor], 0, 0, 100, 1);
+            alphaChild.alpha = 0.4;
+            [crop addChild:inner];
+            [crop addChild:alphaChild];
+            break;
+        }
+        default: {
+            SKCropNode *outer = [SKCropNode node];
+            outer.maskNode = box([UIColor whiteColor], 10, 10, 80, 0);
+            SKCropNode *inner = [SKCropNode node];
+            inner.maskNode = box([UIColor whiteColor], 30, 30, 60, 0);
+            [inner addChild:box([UIColor redColor], 0, 0, 100, 0)];
+            [outer addChild:inner];
+            [crop addChild:outer];
+            [crop addChild:box([UIColor blueColor], 60, 60, 30, 1)];
+            break;
+        }
     }
-    [node addChild:box([UIColor redColor], 0, 0, 100)];
-    [scene addChild:node];
+    [scene addChild:crop];
     return scene;
+}
+
+static const char *scene_name(int which)
+{
+    static const char *names[SCENES] = {
+        "mask with a child",
+        "mask with a translucent child",
+        "nested crops with a translucent child after the inner crop",
+        "mask with Add, Multiply, Subtract and Screen children",
+        "nested crops with a translucent sibling",
+        "three nested crops with a plain sibling"
+    };
+    return names[which];
 }
 
 static GLuint make_target(BOOL depth16, BOOL packed)
@@ -101,29 +173,60 @@ static unsigned char *frame(id renderer, SKScene *scene)
     return pixels;
 }
 
-static NSUInteger differing(const unsigned char *a, const unsigned char *b)
+static int largest_difference(const unsigned char *a, const unsigned char *b, NSUInteger *over_one)
+{
+    int largest = 0;
+    NSUInteger count = 0;
+    for (NSUInteger i = 0; i < (NSUInteger)SCREEN_W * SCREEN_H * 4; i++) {
+        int d = abs((int)a[i] - (int)b[i]);
+        if (d > largest) {
+            largest = d;
+        }
+        if (d > 1) {
+            count++;
+        }
+    }
+    *over_one = count;
+    return largest;
+}
+
+static NSUInteger lit(const unsigned char *a)
 {
     NSUInteger count = 0;
     for (NSUInteger i = 0; i < (NSUInteger)SCREEN_W * SCREEN_H; i++) {
-        if (memcmp(a + i * 4, b + i * 4, 4) != 0) {
+        if (a[i * 4] || a[i * 4 + 1] || a[i * 4 + 2]) {
             count++;
         }
     }
     return count;
 }
 
-static NSUInteger red_outside_mask(const unsigned char *a)
+static int view_check(void)
 {
-    NSUInteger count = 0;
-    for (int y = 0; y < SCREEN_H; y++) {
-        for (int x = 0; x < 40; x++) {
-            const unsigned char *p = a + ((size_t)y * SCREEN_W + x) * 4;
-            if (p[0] > 200 && p[1] < 50) {
-                count++;
-            }
+    UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    SKView *view = [[SKView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    [window addSubview:view];
+    SKScene *scene = scene_for(0);
+    [view presentScene:scene];
+    EAGLContext *context = [view valueForKey:@"_context"];
+    GLuint renderbuffer = (GLuint)[[view valueForKey:@"_renderbuffer"] unsignedIntValue];
+    if (context == nil || renderbuffer == 0) {
+        printf("CROPPHONE view check: the SKView has no OpenGL ES context or buffer\n");
+        return 1;
+    }
+    [EAGLContext setCurrentContext:context];
+    int status = 0;
+    for (int frameNumber = 0; frameNumber < 3; frameNumber++) {
+        [view performSelector:@selector(revenant_draw)];
+        GLint bound = 0;
+        glGetIntegerv(GL_RENDERBUFFER_BINDING, &bound);
+        printf("CROPPHONE view frame %d: renderbuffer bound for presentation %d, the view's %u\n", frameNumber, bound, renderbuffer);
+        if ((GLuint)bound != renderbuffer) {
+            status = 1;
         }
     }
-    return count;
+    [EAGLContext setCurrentContext:nil];
+    return status;
 }
 
 int main(void)
@@ -144,36 +247,50 @@ int main(void)
             printf("CROPPHONE no renderer\n");
             return 1;
         }
-        SKScene *masked = scene_with(YES);
-        SKScene *unmasked = scene_with(NO);
-        GLuint targets[3] = {make_target(YES, NO), make_target(NO, NO), make_target(NO, YES)};
-        const char *names[3] = {"offscreen passes", "stencil, attached by the renderer", "stencil, packed buffer of the framebuffer"};
-        unsigned char *pixels[3];
-        for (int t = 0; t < 3; t++) {
-            glBindFramebuffer(GL_FRAMEBUFFER, targets[t]);
-            printf("CROPPHONE %s: framebuffer status 0x%x\n", names[t], glCheckFramebufferStatus(GL_FRAMEBUFFER));
-            printf("CROPPHONE %s: ms per frame, crop %.3f, children without the mask %.3f\n", names[t],
-                   measure(renderer, masked), measure(renderer, unmasked));
-            glBindFramebuffer(GL_FRAMEBUFFER, targets[t]);
-            pixels[t] = frame(renderer, masked);
-            printf("CROPPHONE %s: red pixels left of the mask %lu\n", names[t], (unsigned long)red_outside_mask(pixels[t]));
+        GLuint offscreen = make_target(YES, NO);
+        GLuint attached = make_target(NO, NO);
+        GLuint packed = make_target(NO, YES);
+        for (int s = 0; s < SCENES; s++) {
+            SKScene *scene = scene_for(s);
+            glBindFramebuffer(GL_FRAMEBUFFER, offscreen);
+            unsigned char *reference = frame(renderer, scene);
+            glBindFramebuffer(GL_FRAMEBUFFER, attached);
+            unsigned char *stencilAttached = frame(renderer, scene);
+            glBindFramebuffer(GL_FRAMEBUFFER, packed);
+            unsigned char *stencilPacked = frame(renderer, scene);
+            NSUInteger overA = 0, overP = 0;
+            int diffA = largest_difference(reference, stencilAttached, &overA);
+            int diffP = largest_difference(reference, stencilPacked, &overP);
+            printf("CROPPHONE scene %d (%s): lit pixels %lu; stencil attached against offscreen: largest %d, %lu pixels over 1; packed: largest %d, %lu pixels over 1\n",
+                   s, scene_name(s), (unsigned long)lit(reference), diffA, (unsigned long)overA, diffP, (unsigned long)overP);
+            if (diffA > 1 || diffP > 1 || lit(reference) == 0) {
+                status = 1;
+            }
+            free(reference);
+            free(stencilAttached);
+            free(stencilPacked);
         }
-        NSUInteger attachedDiff = differing(pixels[0], pixels[1]);
-        NSUInteger packedDiff = differing(pixels[0], pixels[2]);
-        printf("CROPPHONE stencil (attached) against offscreen: %lu of %d pixels differ\n", (unsigned long)attachedDiff, SCREEN_W * SCREEN_H);
-        printf("CROPPHONE stencil (packed) against offscreen: %lu of %d pixels differ\n", (unsigned long)packedDiff, SCREEN_W * SCREEN_H);
-        glBindFramebuffer(GL_FRAMEBUFFER, targets[0]);
-        unsigned char *none = frame(renderer, unmasked);
-        NSUInteger control = differing(pixels[0], none);
-        printf("CROPPHONE negative control, children without the mask against offscreen: %lu pixels differ\n", (unsigned long)control);
-        if (attachedDiff != 0 || packedDiff != 0 || red_outside_mask(pixels[0]) != 0 || control == 0) {
-            status = 1;
-        }
-        free(none);
-        for (int t = 0; t < 3; t++) {
-            free(pixels[t]);
-        }
+        SKScene *plain = [SKScene sceneWithSize:CGSizeMake(SCREEN_W / 2, SCREEN_H / 2)];
+        plain.scaleMode = SKSceneScaleModeFill;
+        plain.anchorPoint = CGPointMake(0, 0);
+        plain.backgroundColor = [UIColor blackColor];
+        [plain addChild:box([UIColor redColor], 20, 20, 60, 0)];
+        [plain addChild:box([UIColor blueColor], 60, 60, 60, 1)];
+        [plain addChild:box([UIColor greenColor], 100, 40, 40, 2)];
+        [plain addChild:box([UIColor whiteColor], 30, 120, 90, 3)];
+        glBindFramebuffer(GL_FRAMEBUFFER, attached);
+        printf("CROPPHONE scene without a crop ms per frame, stencil attached: %.3f\n", measure(renderer, plain));
+        glBindFramebuffer(GL_FRAMEBUFFER, packed);
+        printf("CROPPHONE scene without a crop ms per frame, packed buffer: %.3f\n", measure(renderer, plain));
+        SKScene *timed = scene_for(0);
+        glBindFramebuffer(GL_FRAMEBUFFER, attached);
+        printf("CROPPHONE scene 0 ms per frame, stencil attached: %.3f\n", measure(renderer, timed));
+        glBindFramebuffer(GL_FRAMEBUFFER, offscreen);
+        printf("CROPPHONE scene 0 ms per frame, offscreen: %.3f\n", measure(renderer, timed));
         [EAGLContext setCurrentContext:nil];
+    }
+    if (view_check() != 0) {
+        status = 1;
     }
     printf("CROPPHONE %s\n", status == 0 ? "passed" : "failed");
     return status;

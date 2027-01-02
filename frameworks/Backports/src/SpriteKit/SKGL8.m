@@ -28,19 +28,22 @@ static const char *const RevenantSKVertexSource =
 static const char *const RevenantSKFragmentSource =
     "precision mediump float;\n"
     "uniform sampler2D uTexture;\n"
-    "uniform sampler2D uMask;\n"
-    "uniform float uCompose;\n"
     "varying vec2 vTexCoord;\n"
     "varying vec4 vColor;\n"
     "void main() {\n"
-    "    if (uCompose > 0.5) {\n"
-    "        if (texture2D(uMask, vTexCoord).a <= 0.05) {\n"
-    "            discard;\n"
-    "        }\n"
-    "        gl_FragColor = texture2D(uTexture, vTexCoord);\n"
-    "        return;\n"
-    "    }\n"
     "    gl_FragColor = texture2D(uTexture, vTexCoord) * vColor;\n"
+    "}\n";
+
+static const char *const RevenantSKCompositeFragmentSource =
+    "precision mediump float;\n"
+    "uniform sampler2D uTexture;\n"
+    "uniform sampler2D uMask;\n"
+    "varying vec2 vTexCoord;\n"
+    "void main() {\n"
+    "    if (texture2D(uMask, vTexCoord).a <= 0.05) {\n"
+    "        discard;\n"
+    "    }\n"
+    "    gl_FragColor = texture2D(uTexture, vTexCoord);\n"
     "}\n";
 
 static const char *const RevenantSKMaskFragmentSource =
@@ -234,8 +237,13 @@ typedef struct {
     GLint _viewSizeLocation;
     GLint _originLocation;
     GLint _textureLocation;
-    GLint _maskLocation;
-    GLint _composeLocation;
+    GLuint _compositeProgram;
+    GLint _compositeTextureLocation;
+    GLint _compositeMaskLocation;
+    GLint _compositeOriginLocation;
+    GLint _compositeViewSizeLocation;
+    GLint _compositeTileOffsetLocation;
+    GLint _compositeTileScaleLocation;
     GLuint _maskProgram;
     GLint _maskTextureLocation;
     GLint _maskOriginLocation;
@@ -269,7 +277,6 @@ typedef struct {
     BOOL _discardFramebuffer;
     BOOL _textureNPOT;
     BOOL _copy[RevenantSKMaximumCropDepth];
-    BOOL _premultiplied;
 }
 
 - (instancetype)initWithContext:(EAGLContext *)context
@@ -288,7 +295,8 @@ typedef struct {
     [EAGLContext setCurrentContext:_context];
     _program = RevenantSKLinkProgram(RevenantSKFragmentSource);
     _maskProgram = RevenantSKLinkProgram(RevenantSKMaskFragmentSource);
-    BOOL linked = _program != 0 && _maskProgram != 0;
+    _compositeProgram = RevenantSKLinkProgram(RevenantSKCompositeFragmentSource);
+    BOOL linked = _program != 0 && _maskProgram != 0 && _compositeProgram != 0;
     if (linked) {
         GLint maximum = 0;
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximum);
@@ -296,8 +304,14 @@ typedef struct {
         _viewSizeLocation = glGetUniformLocation(_program, "uViewSize");
         _originLocation = glGetUniformLocation(_program, "uOrigin");
         _textureLocation = glGetUniformLocation(_program, "uTexture");
-        _maskLocation = glGetUniformLocation(_program, "uMask");
-        _composeLocation = glGetUniformLocation(_program, "uCompose");
+        _compositeTextureLocation = glGetUniformLocation(_compositeProgram, "uTexture");
+        _compositeMaskLocation = glGetUniformLocation(_compositeProgram, "uMask");
+        _compositeOriginLocation = glGetUniformLocation(_compositeProgram, "uOrigin");
+        _compositeViewSizeLocation = glGetUniformLocation(_compositeProgram, "uViewSize");
+        _compositeTileOffsetLocation = glGetUniformLocation(_compositeProgram, "uTileOffset");
+        _compositeTileScaleLocation = glGetUniformLocation(_compositeProgram, "uTileScale");
+        glUseProgram(_program);
+        glUniform1i(_textureLocation, 0);
         _tileOffsetLocation = glGetUniformLocation(_program, "uTileOffset");
         _tileScaleLocation = glGetUniformLocation(_program, "uTileScale");
         _maskTextureLocation = glGetUniformLocation(_maskProgram, "uTexture");
@@ -350,6 +364,12 @@ typedef struct {
     [self deletePassTargets];
     if (_program != 0) {
         glDeleteProgram(_program);
+    }
+    if (_maskProgram != 0) {
+        glDeleteProgram(_maskProgram);
+    }
+    if (_compositeProgram != 0) {
+        glDeleteProgram(_compositeProgram);
     }
     glDeleteBuffers(1, &_buffer);
     glDeleteTextures(1, &_white);
@@ -528,7 +548,7 @@ typedef struct {
         _boundTexture = texture;
     }
     [self setTileForRun:run];
-    if (!_premultiplied && run.blendMode != _blendMode) {
+    if (run.blendMode != _blendMode) {
         RevenantSKSetBlend(run.blendMode);
         _blendMode = run.blendMode;
     }
@@ -592,8 +612,6 @@ typedef struct {
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
     [self setOriginX:run.scissor[0] y:run.scissor[1] width:width height:height];
-    _premultiplied = YES;
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     _blendMode = -1;
 }
 
@@ -628,25 +646,28 @@ typedef struct {
     glBindFramebuffer(GL_FRAMEBUFFER, parent->framebuffer);
     glViewport(parent->viewport[0], parent->viewport[1], parent->viewport[2], parent->viewport[3]);
     [self setOriginX:parent->origin[0] y:parent->origin[1] width:parent->size[0] height:parent->size[1]];
-    glUniform1f(_composeLocation, 1);
-    glUniform2f(_tileOffsetLocation, 0, 0);
-    glUniform2f(_tileScaleLocation, (GLfloat)targets->width / targets->textureWidth, (GLfloat)targets->height / targets->textureHeight);
-    _tileKnown = NO;
+    glUseProgram(_compositeProgram);
+    glUniform1i(_compositeTextureLocation, 0);
+    glUniform1i(_compositeMaskLocation, 1);
+    glUniform2f(_compositeOriginLocation, parent->origin[0], parent->origin[1]);
+    glUniform2f(_compositeViewSizeLocation, parent->size[0], parent->size[1]);
+    glUniform2f(_compositeTileOffsetLocation, 0, 0);
+    glUniform2f(_compositeTileScaleLocation, (GLfloat)targets->width / targets->textureWidth, (GLfloat)targets->height / targets->textureHeight);
     if (_copy[level]) {
         glDisable(GL_BLEND);
     } else {
-        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        RevenantSKSetBlend(SKBlendModeAlpha);
     }
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, targets->texture[0]);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, targets->texture[1]);
     glDrawArrays(GL_TRIANGLES, (GLint)run.first, (GLsizei)run.count);
-    glUniform1f(_composeLocation, 0);
+    glUseProgram(_program);
+    _tileKnown = NO;
     glEnable(GL_BLEND);
     _boundTexture = 0;
     _blendMode = -1;
-    _premultiplied = NO;
     parent->valid = NO;
 }
 
@@ -757,17 +778,21 @@ typedef struct {
     RevenantSKDrawListBuild(&_list, scene, viewSize, _maximumTexture);
     [self retireTextures];
     glUseProgram(_program);
-    glUniform1i(_textureLocation, 0);
-    glUniform1i(_maskLocation, 1);
-    glUniform1f(_composeLocation, 0);
-    _stencil = RevenantSKStencilBits() >= (GLint)RevenantSKMaximumCropDepth;
+    GLint renderbuffer = 0;
     BOOL attached = NO;
-    if (!_stencil && _list.groupCount > 0 && RevenantSKAttachmentType(GL_DEPTH_ATTACHMENT) == GL_NONE) {
-        attached = [self attachDepthStencilWidth:(GLsizei)viewSize.width height:(GLsizei)viewSize.height];
-        _stencil = attached;
+    _stencil = NO;
+    if (_list.groupCount > 0) {
+        glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
+        _stencil = RevenantSKStencilBits() >= (GLint)RevenantSKMaximumCropDepth;
+        if (!_stencil && RevenantSKAttachmentType(GL_DEPTH_ATTACHMENT) == GL_NONE) {
+            attached = [self attachDepthStencilWidth:(GLsizei)viewSize.width height:(GLsizei)viewSize.height];
+            _stencil = attached;
+        }
     }
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_STENCIL_TEST);
+    if (_list.groupCount > 0) {
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_STENCIL_TEST);
+    }
     if (_stencil) {
         glStencilMask(0xff);
         glClearStencil(0);
@@ -786,7 +811,6 @@ typedef struct {
     _tileKnown = NO;
     _boundTexture = 0;
     _blendMode = -1;
-    _premultiplied = NO;
     _origin[0] = _origin[1] = -1e9f;
     _size[0] = _size[1] = -1e9f;
     [self setOriginX:0 y:0 width:viewSize.width height:viewSize.height];
@@ -846,6 +870,9 @@ typedef struct {
             glDiscardFramebufferEXT(GL_FRAMEBUFFER, 2, attachments);
         }
         [self detachDepthStencil];
+    }
+    if (_list.groupCount > 0) {
+        glBindRenderbuffer(GL_RENDERBUFFER, (GLuint)renderbuffer);
     }
     glDisable(GL_BLEND);
     glDisableVertexAttribArray(0);

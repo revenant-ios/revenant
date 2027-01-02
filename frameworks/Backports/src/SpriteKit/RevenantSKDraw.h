@@ -71,7 +71,8 @@ typedef struct {
     RevenantSKRun *runs;
     NSUInteger runCount;
     RevenantSKBuffer root;
-    RevenantSKBuffer *current;
+    NSInteger currentGroup;
+    BOOL currentMask;
     RevenantSKGroup *groups;
     NSUInteger groupCount;
     NSUInteger groupCapacity;

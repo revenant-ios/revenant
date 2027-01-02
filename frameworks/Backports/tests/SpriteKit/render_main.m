@@ -314,6 +314,10 @@ static void RunPair(const char *label, CGSize sceneSize, CGSize size, SKSceneSca
     float *target = calloc(width * height * 3, sizeof(float));
     Rasterise(&list, target, width, height);
     Compare(label, expected, target, width, height);
+    if (strstr(label, "parent of alpha") != NULL) {
+        NSUInteger centre = (height / 2) * width + width / 2;
+        printf("PROBE %s: framework %d, backport %.0f\n", label, expected.bytes ? ((const unsigned char *)expected.bytes)[centre * 4] : -1, target[centre * 3] * 255);
+    }
     free(target);
     RevenantSKDrawListFree(&list);
 }
@@ -746,6 +750,22 @@ int main(void)
             SKCropNode *c = [SKCropNode node];
             [c addChild:Box([NSColor redColor], 100, 0, 0, 0)];
             [s addChild:c];
+        });
+        Run("crop under a parent of alpha 0.5", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKNode *parent = [SKNode node];
+            parent.alpha = 0.5;
+            SKCropNode *c = CropWith(Box([NSColor whiteColor], 50, 25, 25, 0));
+            [c addChild:Box([NSColor whiteColor], 100, 0, 0, 0)];
+            [parent addChild:c];
+            [s addChild:parent];
+        });
+        Run("crop under a parent of alpha 0.05", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
+            SKNode *parent = [SKNode node];
+            parent.alpha = 0.05;
+            SKCropNode *c = CropWith(Box([NSColor whiteColor], 50, 25, 25, 0));
+            [c addChild:Box([NSColor whiteColor], 100, 0, 0, 0)];
+            [parent addChild:c];
+            [s addChild:parent];
         });
         Run("crop opaque mask", square, SKSceneScaleModeFill, origin, ^(SKScene *s) {
             SKCropNode *c = CropWith(Box([NSColor whiteColor], 50, 25, 25, 0));
