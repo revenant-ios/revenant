@@ -68,3 +68,8 @@ nothing, and a default-domain write posts nothing. The measurement is in `captio
   domain the backport gives 2, with false or absent 0. The host Mac has no `com.apple.videos` domain, so the host test sees the
   default. Whether an iOS 6 app can read another app's domain with `CFPreferencesCopyAppValue` is not checked on a device here.
 - The host test does not call the setters on macOS's own preferences: it writes only `com.revenant.mediaaccessibility` and clears it.
+- The runtime case `mediaaccessibility_captions` compares with `runtime/cases/mediaaccessibility_expected.h`, which is the iOS 6 answer
+  of `expected_backport.txt`: the iOS 6 font names, and the default selected languages as one entry, because the device's preferred
+  language is `en` and its base is itself. The case runs the capture twice in one process (positive and negative), so `captions_main.m`
+  registers its two change observers with one token, removes them after a drain, and resets its counters. Without that the second
+  run counted the Darwin notifications of the first.
