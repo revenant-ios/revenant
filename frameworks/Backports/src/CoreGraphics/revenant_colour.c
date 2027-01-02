@@ -63,6 +63,7 @@ struct revenant_transform {
     int destination_channels;
     revenant_curve source[3];
     revenant_curve destination[3];
+    float source8[3][256];
     double matrix[3][3];
 };
 
@@ -410,6 +411,9 @@ revenant_transform *revenant_transform_create(const revenant_profile *source, co
         transform->source[c] = source->curves[c];
     for (int c = 0; c < destination->channels; c++)
         transform->destination[c] = destination->curves[c];
+    for (int c = 0; c < transform->source_channels; c++)
+        for (int i = 0; i < 256; i++)
+            transform->source8[c][i] = forward_value(&transform->source[c], (float)i / 255.0f);
     return transform;
 }
 
@@ -589,6 +593,7 @@ bool revenant_transform_rows(const revenant_transform *transform, size_t width, 
     size_t destinationAlpha = destination_layout->alpha_first ? 0 : destination_layout->components - 1;
     int channels = transform->source_channels;
     int outputs = transform->destination_channels;
+    bool eight = source_layout->bits == 8 && !source_layout->premultiplied;
     for (size_t y = 0; y < height; y++) {
         const uint8_t *row = from + y * source_layout->bytes_per_row;
         uint8_t *outRow = to + y * destination_layout->bytes_per_row;
@@ -598,16 +603,21 @@ bool revenant_transform_rows(const revenant_transform *transform, size_t width, 
             float alpha = 1.0f;
             if (source_layout->has_alpha)
                 alpha = read_sample(pixel, source_layout, sourceAlpha);
-            float values[3] = {0, 0, 0};
-            for (int c = 0; c < channels; c++)
-                values[c] = read_sample(pixel, source_layout, sourceLead + c);
-            if (source_layout->premultiplied) {
-                for (int c = 0; c < channels; c++)
-                    values[c] = alpha > 0 ? values[c] / alpha : 0;
-            }
             float linear[3] = {0, 0, 0};
-            for (int c = 0; c < channels; c++)
-                linear[c] = forward_value(&transform->source[c], values[c] < 0 ? 0 : values[c] > 1 ? 1 : values[c]);
+            if (eight) {
+                for (int c = 0; c < channels; c++)
+                    linear[c] = transform->source8[c][pixel[source_layout->offset[sourceLead + c][0]]];
+            } else {
+                float values[3] = {0, 0, 0};
+                for (int c = 0; c < channels; c++)
+                    values[c] = read_sample(pixel, source_layout, sourceLead + c);
+                if (source_layout->premultiplied) {
+                    for (int c = 0; c < channels; c++)
+                        values[c] = alpha > 0 ? values[c] / alpha : 0;
+                }
+                for (int c = 0; c < channels; c++)
+                    linear[c] = forward_value(&transform->source[c], values[c] < 0 ? 0 : values[c] > 1 ? 1 : values[c]);
+            }
             if (channels == 1)
                 linear[1] = linear[2] = 0;
             float out[3] = {0, 0, 0};
