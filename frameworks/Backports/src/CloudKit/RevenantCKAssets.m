@@ -10,6 +10,13 @@
 @end
 
 @implementation RevenantCKAssetEntry
+
+@synthesize record = _record;
+@synthesize fieldName = _fieldName;
+@synthesize zoneID = _zoneID;
+@synthesize url = _url;
+@synthesize singleFile = _singleFile;
+
 @end
 
 @interface RevenantCKAssetUpload : NSObject
@@ -24,6 +31,14 @@
 @end
 
 @implementation RevenantCKAssetUpload
+
+@synthesize container = _container;
+@synthesize database = _database;
+@synthesize operation = _operation;
+@synthesize entries = _entries;
+@synthesize zones = _zones;
+@synthesize failures = _failures;
+@synthesize completion = _completion;
 
 - (void)start
 {
