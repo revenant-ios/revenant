@@ -481,6 +481,12 @@ else
         data_classes = "data_classes_test.lua",
         facts_folder = "facts_folder_test.lua",
         forwarders = "forwarders_test.lua",
+        gameplaykit_agent = "gameplaykit_agent_test.lua",
+        gameplaykit_components = "gameplaykit_components_test.lua",
+        gameplaykit_goals = "gameplaykit_goals_test.lua",
+        gameplaykit_noise = "gameplaykit_noise_test.lua",
+        gameplaykit_strategist = "gameplaykit_strategist_test.lua",
+        gameplaykit_tree = "gameplaykit_tree_test.lua",
         global_handles = "global_handles_test.lua",
         foundation_base64 = "foundation_base64_test.lua",
         foundation_url_resource_values = "foundation_url_resource_values_test.lua",
@@ -582,6 +588,7 @@ local RUNTIME_DIRECT = {
     "CoreTextBackports",
     "CryptoTokenKitBackports",
     "FoundationBackports",
+    "GameplayKitBackports",
     "HealthKitBackports",
     "IOSurfaceBackports",
     "ImageCaptureCoreBackports",
@@ -713,6 +720,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("missing_class_binding")
         add_tests("keybag_lock_state")
         add_tests("iosurface_surface")
+        add_tests("gameplaykit_classes")
         add_tests("interpose_launch", {should_fail = true})
         add_tests("scenekit_render")
         add_tests("scenekit_members")
