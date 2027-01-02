@@ -6,42 +6,110 @@
 
 static BOOL RevenantSystemSelectsAutomatically;
 
-static AVMediaSelectionOption *RevenantAutomaticOption(AVPlayerItem *item, AVMediaSelectionGroup *group)
-{
-    AVPlayerItem *fresh = [AVPlayerItem playerItemWithAsset:item.asset];
-    AVPlayer *player = [AVPlayer playerWithPlayerItem:fresh];
-    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:10];
-    while (fresh.status != AVPlayerItemStatusReadyToPlay && [end timeIntervalSinceNow] > 0)
-        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
-    if (fresh.status != AVPlayerItemStatusReadyToPlay) {
-        fprintf(stderr, "revenant: the automatic choice of %s cannot be read: the item did not become ready\n",
-                [[item.asset description] UTF8String]);
-        return nil;
-    }
-    NSDate *settled = [NSDate dateWithTimeIntervalSinceNow:0.3];
-    while ([settled timeIntervalSinceNow] > 0)
-        [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
-    AVMediaSelectionOption *option = [fresh selectedMediaOptionInMediaSelectionGroup:group];
-    (void)player;
-    return option;
+static const NSTimeInterval RevenantAutomaticPoll = 0.05;
+static const NSTimeInterval RevenantAutomaticSettle = 0.3;
+static const NSTimeInterval RevenantAutomaticLimit = 10;
+
+@implementation RevenantAutomaticChoice {
+    __weak AVPlayerItem *_item;
+    AVMediaSelectionGroup *_group;
+    AVPlayerItem *_fresh;
+    AVPlayer *_player;
+    BOOL _cancelled;
+    NSTimeInterval _waited;
+    NSTimeInterval _ready;
 }
+
+- (instancetype)initWithItem:(AVPlayerItem *)item group:(AVMediaSelectionGroup *)group
+{
+    if ((self = [super init])) {
+        _item = item;
+        _group = group;
+    }
+    return self;
+}
+
+- (AVMediaSelectionGroup *)group
+{
+    return _group;
+}
+
+- (void)cancel
+{
+    @synchronized (self) {
+        _cancelled = YES;
+    }
+}
+
+- (BOOL)isCancelled
+{
+    @synchronized (self) {
+        return _cancelled;
+    }
+}
+
+- (void)start
+{
+    AVPlayerItem *item = _item;
+    if (!item || [self isCancelled])
+        return;
+    _fresh = [AVPlayerItem playerItemWithAsset:item.asset];
+    _player = [AVPlayer playerWithPlayerItem:_fresh];
+    [self wait];
+}
+
+- (void)wait
+{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(RevenantAutomaticPoll * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self check]; });
+}
+
+- (void)check
+{
+    AVPlayerItem *item = _item;
+    if (!item || [self isCancelled])
+        return;
+    _waited += RevenantAutomaticPoll;
+    if (_fresh.status == AVPlayerItemStatusReadyToPlay) {
+        AVMediaSelectionOption *option = [_fresh selectedMediaOptionInMediaSelectionGroup:_group];
+        _ready += RevenantAutomaticPoll;
+        if (!option && _ready < RevenantAutomaticSettle) {
+            [self wait];
+            return;
+        }
+        [item revenant_finishAutomaticChoice:self];
+        [item revenant_selectMediaOption:option inMediaSelectionGroup:_group];
+        [item revenant_selectionDidChange];
+        return;
+    }
+    if (_fresh.status == AVPlayerItemStatusFailed || _waited >= RevenantAutomaticLimit) {
+        [item revenant_finishAutomaticChoice:self];
+        fprintf(stderr, "revenant: the automatic choice of %s cannot be read: %s\n", [[item.asset description] UTF8String],
+                _fresh.error ? [[_fresh.error localizedDescription] UTF8String] : "the item did not become ready");
+        return;
+    }
+    [self wait];
+}
+
+@end
 
 void RevenantSelectAutomatically(AVPlayerItem *item, AVMediaSelectionGroup *group)
 {
     if (!group)
         return;
-    AVMediaSelectionOption *option = RevenantAutomaticOption(item, group);
-    [item revenant_selectMediaOption:option inMediaSelectionGroup:group];
+    RevenantAutomaticChoice *choice = [[RevenantAutomaticChoice alloc] initWithItem:item group:group];
+    [item revenant_replaceAutomaticChoiceInGroup:group with:choice];
+    dispatch_async(dispatch_get_main_queue(), ^{ [choice start]; });
 }
 
 @implementation AVPlayerItem (RevenantAutomaticSelection7)
 
 - (void)revenant_selectMediaOptionAutomaticallyInMediaSelectionGroup:(AVMediaSelectionGroup *)group
 {
-    if (RevenantSystemSelectsAutomatically)
-        [self revenant_selectMediaOptionAutomaticallyInMediaSelectionGroup:group];
-    else
+    if (!RevenantSystemSelectsAutomatically) {
         RevenantSelectAutomatically(self, group);
+        return;
+    }
+    [self revenant_selectMediaOptionAutomaticallyInMediaSelectionGroup:group];
     [self revenant_selectionDidChange];
 }
 

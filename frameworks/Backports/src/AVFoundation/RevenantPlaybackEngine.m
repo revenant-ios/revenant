@@ -293,6 +293,7 @@ static BOOL RevenantOffers(NSArray *jobs, NSUInteger generation, CMTime frameTim
     AVVideoComposition *_composition;
     AVVideoComposition *_requested;
     NSUInteger _generation;
+    NSUInteger _adoption;
     AVPlayerItemVideoOutput *_source;
     BOOL _sourceAttached;
     id _compositor;
@@ -378,23 +379,24 @@ static BOOL RevenantOffers(NSArray *jobs, NSUInteger generation, CMTime frameTim
     AVAsset *asset = item.asset;
     [_lock lock];
     _requested = composition;
-    NSUInteger generation = ++_generation;
+    _generation++;
+    NSUInteger adoption = ++_adoption;
     [_lock unlock];
     __weak RevenantPlaybackEngine *weakSelf = self;
     [asset loadValuesAsynchronouslyForKeys:@[@"tracks", @"duration"] completionHandler:^{
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
             RevenantPlaybackPlan *plan = RevenantPlanFor(composition, asset);
             dispatch_async(dispatch_get_main_queue(), ^{
-                [weakSelf adopt:plan generation:generation];
+                [weakSelf adopt:plan adoption:adoption];
             });
         });
     }];
 }
 
-- (void)adopt:(RevenantPlaybackPlan *)plan generation:(NSUInteger)generation
+- (void)adopt:(RevenantPlaybackPlan *)plan adoption:(NSUInteger)adoption
 {
     [_lock lock];
-    BOOL current = generation == _generation;
+    BOOL current = adoption == _adoption;
     [_lock unlock];
     if (!current)
         return;
@@ -494,6 +496,7 @@ static BOOL RevenantOffers(NSArray *jobs, NSUInteger generation, CMTime frameTim
     [self stopLink];
     [_lock lock];
     [self cancelPendingLocked];
+    _adoption++;
     _requested = nil;
     _compositor = nil;
     _composition = nil;
