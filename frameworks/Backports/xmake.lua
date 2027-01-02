@@ -685,6 +685,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("written_methods")
         add_tests("libsystem_simd")
         add_tests("cf_mutable_cast")
+        add_tests("cf_validated_format")
         add_tests("gesture_failure")
         add_tests("popover_controller_background_color")
         add_tests("uitextfield_alignment")
