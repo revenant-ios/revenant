@@ -21,6 +21,17 @@ static BOOL revenant_convert_pixel(CGColorConversionInfoRef info, const uint8_t 
     return CGColorConversionInfoConvertData(info, 1, 1, out, revenant_rgba8, in, revenant_rgba8, NULL);
 }
 
+static BOOL revenant_components_near(CGColorRef colour, const CGFloat *expected, size_t count, CGFloat tolerance)
+{
+    if (!colour || CGColorGetNumberOfComponents(colour) != count)
+        return NO;
+    const CGFloat *components = CGColorGetComponents(colour);
+    for (size_t i = 0; i < count; i++)
+        if (fabs(components[i] - expected[i]) > tolerance)
+            return NO;
+    return YES;
+}
+
 REVENANT_CASE(colour_conversion)
 {
     CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -73,6 +84,51 @@ REVENANT_CASE(colour_conversion)
     CGColorRef matchedGray = CGColorCreateCopyByMatchingToColorSpace(gray, kCGRenderingIntentDefault, red8, NULL);
     revenant_check(@"matching to generic gray 2.2 gives a gray colour", matchedGray != NULL && CGColorGetNumberOfComponents(matchedGray) == 2,
                    negative, @"NULL or not gray");
+
+    CGColorSpaceRef deviceRGB = CGColorSpaceCreateDeviceRGB();
+    CGColorSpaceRef deviceGray = CGColorSpaceCreateDeviceGray();
+    CGColorSpaceRef deviceCMYK = CGColorSpaceCreateDeviceCMYK();
+    const CGFloat deviceColour[4] = {1, .5, 0, 1}, deviceToP3[4] = {.9359, .5273, .1983, 1}, grey[2] = {.5, 1}, cmyk[5] = {1, .5, 0, 0, 1};
+    const CGFloat cmykToSRGB[4] = {0, .0098, .0726, 1}, srgbToCMYK[6] = {.0007, .5450, .8715, .0021, 1};
+    CGColorRef deviceColourRef = CGColorCreate(deviceRGB, deviceColour);
+    CGColorRef matchedSame = CGColorCreateCopyByMatchingToColorSpace(srgb, kCGRenderingIntentDefault, deviceColourRef, NULL);
+    CGColorRef matchedP3 = CGColorCreateCopyByMatchingToColorSpace(p3, kCGRenderingIntentDefault, deviceColourRef, NULL);
+    revenant_check(@"a device RGB colour matches to sRGB as the same colour", revenant_components_near(matchedSame, deviceColour, 4, .002), negative,
+                   @"differs");
+    revenant_check(@"a device RGB colour matches to Display P3 as the Apple value", revenant_components_near(matchedP3, deviceToP3, 4, .002), negative,
+                   @"differs");
+    CGColorRef greyColour = CGColorCreate(deviceGray, grey);
+    CGColorRef matchedGrey = CGColorCreateCopyByMatchingToColorSpace(srgb, kCGRenderingIntentDefault, greyColour, NULL);
+    const CGFloat greyToSRGB[2] = {.5, 1};
+    revenant_check(@"a device grey .5 matches to sRGB as .5", revenant_components_near(matchedGrey, greyToSRGB, 2, .002), negative, @"differs");
+    CGColorRef cmykColour = CGColorCreate(deviceCMYK, cmyk);
+    CGColorRef matchedCMYK = CGColorCreateCopyByMatchingToColorSpace(srgb, kCGRenderingIntentDefault, cmykColour, NULL);
+    revenant_check(@"a device CMYK colour matches to sRGB as the Apple value", revenant_components_near(matchedCMYK, cmykToSRGB, 4, .002), negative,
+                   @"differs");
+    CGColorRef srgbColour = CGColorCreate(srgb, deviceColour);
+    CGColorRef matchedToCMYK = CGColorCreateCopyByMatchingToColorSpace(deviceCMYK, kCGRenderingIntentDefault, srgbColour, NULL);
+    revenant_check(@"an sRGB colour matches to device CMYK as the Apple value", revenant_components_near(matchedToCMYK, srgbToCMYK, 5, .002), negative,
+                   @"differs");
+    CGColorRef matchedToDevice = CGColorCreateCopyByMatchingToColorSpace(deviceRGB, kCGRenderingIntentDefault, srgbColour, NULL);
+    revenant_check(@"an sRGB colour matches to device RGB as the same colour", revenant_components_near(matchedToDevice, deviceColour, 4, .002), negative,
+                   @"differs");
+    CGColorSpaceRef pattern = CGColorSpaceCreatePattern(NULL);
+    CGColorRef matchedPattern = CGColorCreateCopyByMatchingToColorSpace(pattern, kCGRenderingIntentDefault, deviceColourRef, NULL);
+    revenant_check(@"a pattern destination matches to nothing", matchedPattern == NULL, negative, @"not NULL");
+    CGColorSpaceRelease(pattern);
+    CGColorRelease(deviceColourRef);
+    CGColorRelease(matchedSame);
+    CGColorRelease(matchedP3);
+    CGColorRelease(greyColour);
+    CGColorRelease(matchedGrey);
+    CGColorRelease(cmykColour);
+    CGColorRelease(matchedCMYK);
+    CGColorRelease(srgbColour);
+    CGColorRelease(matchedToCMYK);
+    CGColorRelease(matchedToDevice);
+    CGColorSpaceRelease(deviceRGB);
+    CGColorSpaceRelease(deviceGray);
+    CGColorSpaceRelease(deviceCMYK);
 
     const NSUInteger width = 1280, height = 720;
     const size_t rowBytes = width * 4;
