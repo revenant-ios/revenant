@@ -12,6 +12,7 @@
 @property (nonatomic, copy) NSData *body;
 @property (nonatomic, copy) NSString *filePath;
 @property (nonatomic, assign) BOOL closesWithoutAnswer;
+@property (nonatomic, assign) NSTimeInterval secondsPerChunk;
 + (instancetype)responseWithStatus:(NSInteger)status body:(NSData *)body;
 + (instancetype)responseThatClosesWithoutAnswer;
 + (instancetype)responseWithJSON:(id)json;
