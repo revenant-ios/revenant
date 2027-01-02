@@ -110,7 +110,7 @@
 
 - (id<MTLDevice>)device
 {
-    return nil;
+    return [RevenantMetalDevice shared];
 }
 
 - (uint64_t)signaledValue

@@ -35,4 +35,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) int32_t * __nonnull const * __nullable int32ChannelData;
 @end
 
+@interface AVAudioCompressedBuffer : RevenantAudioBuffer
+- (nullable instancetype)initWithFormat:(AVAudioFormat *)format packetCapacity:(AVAudioPacketCount)packetCapacity maximumPacketSize:(NSInteger)maximumPacketSize;
+@property (nonatomic, readonly) AVAudioPacketCount packetCapacity;
+@property (nonatomic) AVAudioPacketCount packetCount;
+@property (nonatomic, readonly) NSInteger maximumPacketSize;
+@property (nonatomic, readonly) void *data;
+@property (nonatomic, readonly) uint32_t byteCapacity;
+@property (nonatomic) uint32_t byteLength;
+@property (nonatomic, readonly, nullable) AudioStreamPacketDescription *packetDescriptions;
+@end
+
 NS_ASSUME_NONNULL_END

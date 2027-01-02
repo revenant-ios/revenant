@@ -16,6 +16,11 @@ Not carried: Apple's Swift declarations on the operations, on `CKDatabase` and `
 `CKSyncEngine`. Their Objective-C declarations are visible. Every difference the digester reports is listed with its reason in
 `frameworks/Backports/tests/CloudKit/api-gaps.txt`, which `tests/toolchain/cloudkit_test.lua` checks.
 
+`CKRecord` adopts `CKRecordKeyValueSetting` in a class extension in `CKRecords8.m`, not in a category. A category that only adopts a
+protocol is not emitted by the lowered `libCloudKitBackports.dylib` (it has no `__objc_catlist` entry), so on iOS 6.1.3
+`conformsToProtocol:` answered NO for the record while the protocol and its subscripts existed. The class extension is merged into the
+class at compile time, and `protocol_ck_key_value_setting` passes on the iOS 6.1.3 emulator.
+
 ## The behaviour of the classes
 
 The classes are compared with the macOS CloudKit framework by one program, `frameworks/Backports/tests/runtime/cases/cloudkit_record.m`.
