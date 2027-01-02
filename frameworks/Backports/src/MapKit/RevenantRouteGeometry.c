@@ -12,7 +12,7 @@ static int RevenantPolylineValue(const unsigned char **cursor, long *value)
         if (**cursor == 0)
             return 0;
         chunk = *(*cursor)++ - 63;
-        if (chunk < 0 || chunk > 63)
+        if (chunk < 0 || chunk > 63 || shift > 25)
             return 0;
         result |= (long)(chunk & 0x1f) << shift;
         shift += 5;

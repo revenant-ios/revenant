@@ -41,6 +41,7 @@ int main(int argc, char **argv)
             exact = fabs(decoded[i].latitude - expected[i][0]) < 1e-6 && fabs(decoded[i].longitude - expected[i][1]) < 1e-6;
         revenant_check(exact, "the decoded points are the ones the encoding names", @"a point differs");
         revenant_check(RevenantPolylineDecode("_p~", NULL, 0) == 0, "a truncated encoding is refused", @"it decoded");
+        revenant_check(RevenantPolylineDecode("~~~~~~~~~~~~~~~~~~~~?~~~~~~~~~~~~~~~~~~~~?", NULL, 0) == 0, "a number longer than a coordinate is refused", @"it decoded");
 
         CLLocationCoordinate2D north[3] = {{52.50, 13.40}, {52.60, 13.40}, {52.70, 13.40}};
         double appleNorth = revenant_apple_length(north, 3);
