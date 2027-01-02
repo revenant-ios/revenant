@@ -227,6 +227,10 @@ The invitation's timeout bounds the whole exchange on the browser side: the conn
 reply, and the encryption handshake. When it runs out, the peer is reported as not connected. An invitation to a peer the
 browser has not found is ignored.
 
+`foundPeer` comes once for a peer until `lostPeer`. Bonjour may report more addresses for a service, or the same service on a
+second interface; the browser then keeps the newer service for the next invitation and tells the app nothing. A service that
+leaves while its address is still being looked up is not reported.
+
 The advertiser holds an invitation until the app answers, and for at most 60 seconds: after that the connection is closed,
 and a later answer is ignored. A held invitation counts against the listener's 32 pending connections.
 
@@ -309,6 +313,9 @@ then the invitation waits.
   - `large`: a message and a resource of more than 1 MiB arrive unchanged, in both directions.
   - `resource-refused`: the sender of a resource that did not arrive whole is told, and its completion handler gets an error.
   - `vanished`: a peer that goes silent is reported as not connected, and a quiet peer that is still there stays connected.
+  - `found-once`: a second address and a second interface give no second `foundPeer`, a peer that leaves and comes back is
+    lost and found once each, and a service that leaves while it resolves is not reported.
+- The Bonjour tests use a service type that is new in each run, so two runs on one network do not see each other's peers.
 
 ## Verified, and where
 

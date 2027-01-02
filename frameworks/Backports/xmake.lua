@@ -431,6 +431,7 @@ else
         avfoundation_content_information = "avfoundation_content_information_test.lua",
         avfoundation_legible_output = "avfoundation_legible_output_test.lua",
         avfoundation_legible_tracks = "avfoundation_legible_tracks_test.lua",
+        avfoundation_legible_read = "avfoundation_legible_read_test.lua",
         baseline_offset = "baseline_offset_oracle_test.lua",
         clock = "clock_uptime_test.lua",
         compression = "compression_roundtrip_test.lua",
@@ -557,6 +558,7 @@ local RUNTIME_DIRECT = {
     "SocialBackports",
     "SystemBackports",
     "UIKitBackports",
+    "UserNotificationsBackports",
     "VideoSubscriberAccountBackports",
     "VideoToolboxBackports",
     "WatchConnectivityBackports"
@@ -585,7 +587,7 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         else
             add_deps("RevenantSystemProbe", table.unpack(RUNTIME_DIRECT))
         end
-        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenGLES", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData", "CoreLocation")
+        add_frameworks("Foundation", "UIKit", "CoreGraphics", "CoreText", "QuartzCore", "OpenGLES", "OpenAL", "AudioToolbox", "AssetsLibrary", "Security", "AVFoundation", "CoreMedia", "CoreVideo", "VideoToolbox", "ImageIO", "AddressBook", "AddressBookUI", "CoreData", "CoreLocation", "PassKit")
         add_syslinks("objc", "sqlite3")
     target_end()
 
@@ -736,6 +738,9 @@ if is_plat("iphoneos") and get_config("tests") == "device" and not SELECTED then
         add_tests("photos_live_photo_view")
         add_tests("healthkit_activity_ring")
         add_tests("coreaudiokit_screens")
+        add_tests("passkit_wallet")
+        add_tests("user_notifications_delivered")
+        add_tests("passkit_chain_hierarchy")
         on_test(function (target, opt)
             local case = path.filename(opt.name)
             local failures = import("driver", {rootdir = RUNTIME, anonymous = true}).failures(case, target)
