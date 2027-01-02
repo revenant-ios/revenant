@@ -132,6 +132,8 @@ static NSMutableArray *deliveries;
 
 - (void)legibleOutput:(AVPlayerItemLegibleOutput *)output didOutputAttributedStrings:(NSArray *)strings nativeSampleBuffers:(NSArray *)samples forItemTime:(CMTime)itemTime
 {
+    if (CMTimeGetSeconds(itemTime) == 0)
+        return;
     NSAttributedString *attributed = [strings firstObject];
     NSString *text = attributed.string;
     [deliveries addObject:[NSString stringWithFormat:@"%.3f count %lu length %lu text %@", CMTimeGetSeconds(itemTime), (unsigned long)strings.count,
