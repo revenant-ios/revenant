@@ -64,6 +64,16 @@ static NSString *read_output(NSString *suffix)
     return [NSString stringWithContentsOfFile:[REQUESTS stringByAppendingPathComponent:[last stringByAppendingString:suffix]] encoding:NSUTF8StringEncoding error:NULL];
 }
 
+static NSString *deletable_of(NSString *listing, NSString *identifier)
+{
+    for (NSString *line in [listing componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+        NSArray *columns = [line componentsSeparatedByString:@"\t"];
+        if ([columns count] >= 4 && [[columns objectAtIndex:0] isEqualToString:identifier])
+            return [columns objectAtIndex:3];
+    }
+    return nil;
+}
+
 static BOOL answered(NSString *result, NSString *text)
 {
     return result && [result rangeOfString:text].location != NSNotFound;
@@ -115,6 +125,8 @@ static void drive(void)
     run(@"kind=apps\n");
     NSString *before_delete = read_output(@".apps");
     check(before_delete && [before_delete rangeOfString:TARGET].location != NSNotFound, @"apps lists the target before its delete");
+    check([@"yes" isEqualToString:deletable_of(before_delete, TARGET)], @"apps marks the installed target as deletable");
+    check([@"no" isEqualToString:deletable_of(before_delete, SYSTEM_APP)], @"apps marks MobileSafari as not deletable");
 
     NSString *launched = run([NSString stringWithFormat:@"kind=launch\nidentifier=%@\n", TARGET]);
     check(answered(launched, @"status=ok"), @"launch starts the target application");

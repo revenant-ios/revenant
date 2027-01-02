@@ -1,4 +1,5 @@
 #import "RevenantSpriteKit.h"
+#import "RevenantSKPhysics.h"
 #if !TARGET_OS_IPHONE
 #import <AppKit/AppKit.h>
 #endif
@@ -35,6 +36,12 @@ static RevenantSKColor *RevenantSKTextureDefaultColor(void)
 - (CGSize)size
 {
     return CGSizeMake(_size.width * self.xScale, _size.height * self.yScale);
+}
+
+- (CGRect)frame
+{
+    CGRect rect = CGRectMake(-_anchorPoint.x * _size.width, -_anchorPoint.y * _size.height, _size.width, _size.height);
+    return CGRectApplyAffineTransform(rect, RevenantSKLocalTransform(self));
 }
 
 - (void)setSize:(CGSize)size

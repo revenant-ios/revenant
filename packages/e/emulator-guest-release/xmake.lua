@@ -4,6 +4,7 @@ package("emulator-guest-release")
     set_license("MIT")
 
     add_urls("https://github.com/revenant-ios/revenant/releases/download/emulator-guest-$(version)/emulator-guest-$(version)-armv7.tar.gz")
+    add_versions("1.0.3", "fadddfc6a496f9f12dc0429f93c3214f906e45a131f90a13f7e76df1f8070a1f")
     add_versions("1.0.2", "2f980946758b446e788e1b17ea2a4fc17af0134daeb63dceed0991468a67e8cb")
     add_versions("1.0.1", "c2dd896bf130400c0bc345c3d64469012030c15191eb4e62fa53e4728fc0e8fe")
 

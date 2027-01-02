@@ -378,6 +378,185 @@ known yet, so the mode stays unimplemented.
 
 Not compared: `removeLastKeyframe` on an empty sequence (the backport does nothing; the framework was not measured).
 
+## Camera: SKCameraNode and SKScene.camera
+
+`SKCameraNode` is a node. `SKScene.camera` (weak) draws the scene through it when the camera is in the scene's tree; a
+camera that is set but not added has no effect on drawing and containment, as the framework does. The geometry is in
+`frameworks/Backports/src/SpriteKit/SKCamera8.m` (host-compilable), the class in `SpriteKitCamera7.m`, and the
+conversions in `SpriteKitScene7.m`.
+
+Measured on the macOS framework (`frameworks/Backports/tests/SpriteKit/camera_main.m`, compared by
+`spritekit_camera_test.lua`):
+
+- The camera's position is the point at the view's centre. The visible area is the scene's size times the camera's
+  `xScale` and `yScale`, turned by its `zRotation`. The scene's anchor point has no effect while a camera is set.
+- Drawing follows the same rule: `spritekit_render` has 12 camera scenes (position, zoom, zoom out, a rotation of 45
+  degrees, a non-uniform scale with a quarter turn, a HUD child, anchor 0.5 with the camera at the origin, aspect fill and
+  aspect fit in a 3 to 1 view, a camera under a rotated and moved parent, and a camera outside the tree). All agree pixel
+  by pixel (0 levels), except the aspect fit scene, below.
+- A child of the camera is a HUD: it stays at its own size and position on the screen whatever the camera's scale or
+  rotation is.
+- `containsNode:` is true when the node's own frame, as a quad through its transform, overlaps the camera's visible
+  quad (the two are oriented rectangles; the test is on their edges). A node outside the scene's tree, a camera, a node
+  with no size (a plain `SKNode`, whose frame is empty), and a sprite of zero width or height are not contained. Hidden
+  nodes and nodes of alpha 0 are contained. The visible area is the scene's size, not the view's: an aspect fit view of
+  200 by 100 does not change the answer.
+- `containedNodeSet` is the set of nodes of the scene's tree that `containsNode:` accepts, at any depth, the camera's own
+  children included.
+- `convertPointToView:` and `convertPointFromView:` apply the same transform as drawing, the camera included. The
+  framework's view on the Mac has its origin at the bottom left. On iOS the view is a UIKit view, with its origin at the
+  top left; the check for that is in `spritekit_camera` on the emulator.
+- `SKSpriteNode.frame` is now the bounding box of the sprite's quad in its parent's space (before, it was the position
+  with no size, so `calculateAccumulatedFrame` and `intersectsNode:` saw no sprite). The framework gives a 10 point sprite at
+  45 degrees, centred on (−6, −6), the frame origin −13.07 and size 14.14; `spritekit_camera` checks that value on the
+  emulator, since the host cannot compile the sprite class.
+
+Differences measured:
+
+- The framework's visible rectangle is a little larger than the scene's: at scale 1 its left and bottom edges lie 0.019
+  points inside the scene's, and its right and top edges 0.060 points outside. The backport uses the exact rectangle, so
+  a node within those margins of an edge is contained by the framework and not by the backport, or the other way round.
+  At a camera scale of 2 the margins are 0.009 and 0.030. On a camera rotated 0.3 radians, scale 1.5, the left edge
+  differs by 0.014. The comparison allows 0.07 for these edges (the largest measured difference).
+- The aspect fit scene at a rotation of 0.3 radians has one pixel of 90000 that differs by 255 levels: the backport draws
+  a blue box's edge pixel that the framework leaves black, where the box edge is 0.02 pixels from the pixel centre in the
+  backport's geometry. Moving the sample position of the harness by up to 0.45 pixels does not change it, so it is an edge
+  difference, not a sampling tie. The scene family has the measured limit (largest 255, mean 0.01) in
+  `spritekit_render_test.lua`; the other camera scenes agree exactly.
+- Labels and shapes have an empty frame in the backport, so `containsNode:` is false for them and they are not in
+  `containedNodeSet`. The framework's label and shape frames (their text and path bounds) are not implemented.
+- Not checked: a camera whose scale is zero or negative, and a camera in a scene whose size is zero.
+
+## Crop: SKCropNode
+
+A crop node with a mask shows its children only where the mask is. The mask itself is not visible. The rule, measured on the macOS framework (`spritekit_render`, 14 crop scenes):
+
+- The mask's rendered alpha is a threshold: a pixel shows the children when its alpha is above 0.05 (the cut-off lies
+  between 0.05 and 0.051, so the stored alpha byte must be 13 or more). A mask colour of alpha 0.04 hides the children,
+  0.06 shows them; a texture with an alpha ramp shows from the same level. The mask's own `alpha` multiplies into its
+  rendered alpha before the threshold: a mask at alpha 0.5 shows its children in full, and a mask at alpha 0 hides them.
+- The crop node's own `alpha` has no effect on its children, at 0.03, 0.07, 0.2 and 0.5 (measured). A parent's alpha
+  does apply: a parent at 0.5 gives a white child of 127.
+- A crop with a mask is a drawing unit at the crop's `zPosition`: its children are sorted among themselves, and a sibling
+  at a higher z than the crop is drawn over all of them, even a child at a z of 3 (measured with a sibling at z 1).
+- A crop with no mask (`maskNode` nil) draws its children as an ordinary node: they sort with the rest of the scene by
+  their own z (measured: a child at z 3 inside a nil-mask crop is above a sibling at z 1).
+- A hidden mask, or a mask at alpha 0, hides all its children. Nested crops show the intersection of their masks. A mask
+  with several children is the union of them. The mask is in the crop's space, so a moved or rotated crop moves its mask
+  and its children together. Under a camera the mask is scaled with the rest of the scene.
+
+How the backport draws it (`SKGL8.m`): a crop with a mask is one group in the draw list, at the crop's z. The renderer
+draws a group one of two ways, chosen once per frame, and only for frames that have a group:
+
+- Stencil, when the GL has a stencil to use. The framebuffer needs 8 stencil bits, or it needs no depth buffer and the
+  GL must advertise `GL_OES_packed_depth_stencil`; then the renderer attaches a packed depth-stencil renderbuffer of the
+  framebuffer's size for that frame, clears its stencil, and detaches it at the end (discarding it when the GL has
+  `GL_EXT_discard_framebuffer`). Nesting level `n` owns stencil bit `n`. The mask is drawn with a program that discards
+  the fragments whose alpha is 0.05 or less, and sets bit `n` only where bits `0` to `n - 1` are already set, so nested
+  masks intersect and a union of mask children is the union of their bits. The children are then drawn straight onto
+  the framebuffer where bits `0` to `n` are set, with no copy, so their blend modes act on the screen as they do in
+  SpriteKit. Bit `n` is cleared in the group's bounding box when the group starts.
+- Offscreen passes, when the GL has no stencil (the iOS 6.1.3 emulator, and the framebuffers that carry their own depth
+  buffer). The mask is drawn into a texture, alpha over clear. When every child of the group uses the alpha blend mode,
+  the children are drawn with the same alpha mode into a second texture cleared to transparent, and that texture is
+  composited over the parent with the alpha mode wherever the mask's alpha is above 0.05. Colours are premultiplied in
+  this renderer, so that is the same colour as drawing the children onto the parent, and it needs no copy of the
+  background. When a child uses another blend mode, the background under the group is copied into the texture first,
+  the children are drawn over the copy, and the copy is drawn back over the parent where the mask shows. A pass saves
+  the framebuffer and the viewport it starts from and restores them when it composites; the textures are kept per
+  nesting level and deleted in `dealloc`. On this path a group whose bounding box is larger than `GL_MAX_TEXTURE_SIZE`
+  is not drawn. The composite runs in its own program, so the ordinary program has no `discard` and keeps its speed.
+- The pass textures are the next power of two when the GL advertises none of `GL_OES_texture_npot`,
+  `GL_IMG_texture_npot` or `GL_APPLE_texture_2D_limited_npot`; the composite then samples the used part only. The
+  iPhone 4S advertises none of them, so its passes are power-of-two too.
+
+Nesting is 8 levels deep on both paths; a ninth is not drawn. The renderer leaves the renderbuffer binding it found, and
+`SKView` binds its own renderbuffer before it presents, so a frame with a crop presents the view's buffer.
+
+The groups are kept in the draw list with their buffers between frames, and a reused group starts empty. The draw list
+keeps the group being filled by index, not by pointer, because a nested crop may grow the group array. The host
+`spritekit_crop_asan` test builds 40 crops nested 3 deep twice under AddressSanitizer.
+
+A sprite's colour is read with `getRed:green:blue:alpha:`, and a grey colour such as `whiteColor` can fail that call, so
+the renderer then reads `getWhite:alpha:`. Colour bytes are truncated (`value * 255`), not rounded: a parent of alpha 0.5
+gives a child of 127 and a parent of 0.05 gives a mask that hides its children, which is what SpriteKit shows on the Mac.
+
+A mask's alpha is multiplied by the alpha of its parents before the threshold. Measured on macOS with SpriteKit: a white
+child under a mask in a parent of alpha 0.05 is hidden (centre pixel 0), and in a parent of alpha 0.5 it is 127. The
+backport gives 0 and 127 (`spritekit_render`, the two `crop under a parent of alpha` scenes).
+
+The renderer does not clear the colour buffer; the view does, with its background colour, before each frame, and the
+renderer sets no clear colour of its own. A pass clears its texture with transparent black.
+
+The framebuffer of the iPhone 4S is a PowerVR SGX 543 with GL ES 2.0 (`IMGSGX543`, renderer `PowerVR SGX 543`). It
+advertises `GL_OES_packed_depth_stencil` and a complete `GL_DEPTH24_STENCIL8_OES` framebuffer, and it refuses
+`GL_STENCIL_INDEX8` (`GL_INVALID_ENUM`; no `GL_OES_stencil8`). It advertises no NPOT texture extension.
+
+Measured on the iPhone 4S with `SpriteKitCropPhone` (below), 120 frames after 10 warm-up, each frame cleared, drawn and
+waited for on the GPU. Milliseconds per frame, from two runs each, the range given:
+
+| scene | `origin/main` | this change |
+| --- | --- | --- |
+| four sprites, no crop, framebuffer with a stencil attached for the frame (no group, so no stencil work) | 2.38 | 2.40 (2.40 to 2.40) |
+| the same, in a framebuffer with a packed depth-stencil buffer | 4.14 | 4.16 (4.14 to 4.17) |
+| one mask and one child, stencil attached by the renderer | (not a crop on `origin/main`) | 4.33 to 4.35 |
+| one mask and one child, offscreen passes (a depth buffer makes the renderer use them) | (not a crop on `origin/main`) | 6.23 |
+
+The no-crop scene is unchanged within about 1%, which is the run-to-run spread of these numbers. The first version of
+the offscreen passes copied the background for every group and used power-of-two textures without the NPOT extension;
+an earlier version of the phone check measured it at 85 ms per frame for the same crop. The stencil change saves that
+copy for every alpha group.
+
+The phone check is `frameworks/Backports/tests/SpriteKit/crop_phone_main.m`, the target `SpriteKitCropPhone`
+(`set_group("device")`, built with the `revenant::apple-ios` rule, which links with the pinned ld64 and runs on the
+phone; the Xcode linker's output crashes there). It runs six scenes in three framebuffers: the offscreen passes, a
+framebuffer the renderer attaches the stencil to, and a framebuffer with its own packed buffer. The scenes are one mask
+with a child; one mask with a translucent child; nested crops with a translucent child after the inner crop; one mask
+with Add, Multiply, Subtract and Screen children (the copying path); nested crops with a translucent sibling; and three
+nested crops with a plain sibling. It requires the stencil output to differ from the offscreen output by at most one
+level in every channel, and the scenes to be lit. The measured difference is 0 levels in all six scenes, in both
+stencil framebuffers. It also draws frames through an `SKView` on the phone and requires that every frame binds the
+view's own renderbuffer for presentation; that check failed on the commit before the renderbuffer fix (frame 0 bound
+the depth-stencil buffer) and passes now. It is not run by `xmake test`; build it with
+`xmake build -P . SpriteKitCropPhone`, copy the binary to the phone with `xmake l frameworks/SwiftUI/tools/device.lua
+copy`, and run it with `xmake device run`, under the phone lock.
+
+The emulator's GL (`--graphics software`) has no packed depth-stencil, no stencil and no NPOT extension, so
+`spritekit_crop` runs the offscreen passes there, and it passes. On this emulator `glCopyTexSubImage2D` copies nothing
+(the copied texture stays black, with no error; filed as revenant-ios/emulator#21), and `glGetFloatv(GL_COLOR_CLEAR_VALUE)`
+and the framebuffer attachment queries fail. The renderer treats a failed attachment query as unknown, so it takes the
+offscreen path and attaches nothing. The emulator case does not run a group with a non-alpha child blend mode, because
+those copy the background.
+
+The host comparison below runs the CPU rasteriser of the same draw list (`render_main.m`), which checks the mask rule,
+the order of the groups and the parent alpha, and its negative control (a crop drawn without its mask) must differ.
+
+Compared with `SKRenderer` (`spritekit_render`, the crop scenes):
+
+| scenes | largest difference | mean difference | limit (largest, mean) |
+| --- | --- | --- | --- |
+| opaque mask, nil mask, nested, two-sprite union, hidden and transparent masks, z unit, alpha, rotated and moved, under a camera, threshold 0.04 and 0.06, texture ramp, parent of alpha 0.5 and 0.05 | 0 | 0 | 2, 2 |
+| label mask (`Hg`, 120 points, one 400 point child) | 255 | 0.82 | 255, 1 |
+| shape mask (an ellipse, one 400 point child) | 255 | 0.22 | 255, 1 |
+
+The label and shape differences are the raster's edge pixels: an edge pixel whose alpha lies at the threshold is drawn
+in one renderer and not the other, which is a full 255 in the crop. 386 of 120000 values for the label and 175 for the
+shape. The limits in `spritekit_render_test.lua` are these measured values.
+
+Open, not done:
+
+- Blend modes other than alpha on the offscreen path copy the background, and the emulator copies nothing (#21), so
+  the emulator case does not check them. The phone check does (Add, Multiply, Subtract and Screen, 0 levels).
+- The copying path costs a full copy of the group's region per group on a GL without stencil. That cost is not measured
+  on a device without stencil; the iPhone 3GS and 4 may be such devices, and their GL was not measured.
+- The premultiplied layer path costs about 2.7 ms over the children on the iPhone 4S, the stencil 2.0 ms; both were
+  measured with one crop size only.
+- A crop inside a mask. The backport does not draw a crop inside a mask; the framework's behaviour is not measured.
+- Nesting deeper than 8, and a group whose bounding box is larger than the texture limit on the offscreen path.
+- The framework's own limit on nesting, and whether its masks are computed at the view's resolution.
+- The phone check is a build target with a documented run, not a test in the `xmake test` run, and the view check reads
+  the bound renderbuffer, not the pixels on the screen.
+
 ## Drawing: batches and the OpenGL ES 2 layer
 
 The view draws the scene each frame in two steps. `frameworks/Backports/src/SpriteKit/SKRender8.m` (plain C and

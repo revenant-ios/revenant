@@ -105,6 +105,13 @@
 
 - (void)netServiceBrowser:(NSNetServiceBrowser *)browser didRemoveService:(NSNetService *)service moreComing:(BOOL)moreComing
 {
+    for (NSNetService *resolving in [_resolving copy]) {
+        if ([resolving isEqual:service]) {
+            resolving.delegate = nil;
+            [resolving stop];
+            [_resolving removeObject:resolving];
+        }
+    }
     NSString *identifier = nil;
     for (NSString *key in _found) {
         if ([[(RevenantMCFoundPeer *)_found[key] service] isEqual:service]) {
@@ -140,6 +147,11 @@
         return;
     }
     if ([identifier isEqualToString:_myPeerID.revenantIdentifier]) {
+        return;
+    }
+    RevenantMCFoundPeer *known = _found[identifier];
+    if (known != nil) {
+        known.service = service;
         return;
     }
     NSMutableDictionary *info = [NSMutableDictionary dictionary];

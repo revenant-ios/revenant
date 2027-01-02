@@ -153,6 +153,12 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [AVFoundation: QR codes on iOS 6](reference/backports/AVFoundation/README.md) | the metadata output's QR path, what the iOS 6.0 cache shows, and what is not checked on a device |
 | [AVSampleBufferDisplayLayer: the pixel formats it draws](reference/backports/AVFoundation/SampleBufferDisplayLayerFormats.md) | the formats the display layer draws on iOS 6, the CPU conversion of 420v and 420f, the YCbCrMatrix values it accepts (601, 709, absent means 709 as VTPixelTransferSession measures) and refuses, and what the case checks |
 | [AVSampleBufferDisplayLayer: the class iOS 6 already has](reference/backports/AVFoundation/SampleBufferDisplayLayerSystemClass.md) | the system class's members and instance variables in the 6.0 and 6.1.3 inventories and the iOS 6.1 runtime headers, what the SDK has that it lacks, and what is not checked |
+| [AVAudioConverter on iOS 6](reference/backports/AVFoundation/AudioConverter.md) | the properties that were stored and never used, what Apple does with each on macOS, the TPDF dither, the encoder buffer, and the oracle test |
+| [MTLSharedEvent and MTLFunction on iOS 6](reference/backports/Metal/SharedEvent.md) | the event's device, which now names the one device, and the argument encoder that is still nil |
+| [UIDropSession.localDragSession on iOS 6](reference/backports/UIKit/DragSession.md) | the live drop session answers its drag session, and the two classes that answer nil are dead code |
+| [UIAccessibilityRequestGuidedAccessSession on iOS 6](reference/backports/UIKit/GuidedAccess.md) | NO is the answer Apple documents for an unsupervised device, and what still differs |
+| [NEHotspotConfigurationManager on iOS 6](reference/backports/NetworkExtension/HotspotConfiguration.md) | the documented failure path for each call, and the error code that is not verified |
+| [NSUserActivity.eligibleForSearch on iOS 6](reference/backports/Foundation/UserActivity.md) | the flag is stored and read by nothing, what the SDK says it indexes, and why it is not yet wired |
 | [Photos on iOS 6](reference/backports/Photos/README.md) | the AssetsLibrary-backed PhotoKit surface, cache bound, and unsupported operations |
 | [MediaPlayer on iOS 6: the remote command center](reference/backports/MediaPlayer/README.md) | which remote control events reach which command, what iOS 6 never sends, and what the probe on a jailbroken iOS 6 device shows |
 | [StoreKit on iOS 6: manage subscriptions](reference/backports/StoreKit/README.md) | the overlay over the SDK's module, why the call opens the Settings pane, and what is not checked |
@@ -163,6 +169,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [UserNotifications: attachments on iOS 6](reference/backports/UserNotifications/Attachments.md) | what `UNNotificationAttachment` validates and keeps, and what iOS 6 does not show |
 | [UserNotifications: delegate on iOS 6](reference/backports/UserNotifications/Delegate.md) | which delegate calls a local notification makes, what each presentation option does on iOS 6, and the default delegate that lowers the protocol |
 | [UserNotifications: authorization on iOS 6](reference/backports/UserNotifications/Authorization.md) | how the status is read from the enabled remote notification types, how a request waits for the prompt, and the limits |
+| [UserNotifications: delivered notifications on iOS 6](reference/backports/UserNotifications/Delivered.md) | what the class records as delivered, how the list and the removals work, and what iOS 6 cannot show |
 | [ActivityKit](reference/backports/ActivityKit/README.md) | the package `revenant@activitykit` |
 | [ActivityKit: availability](reference/backports/ActivityKit/ActivityKit/Availability.md) | the availability of Live Activities, and what the module answers where there is none |
 | [ActivityKit: reuse](reference/backports/ActivityKit/ActivityKit/Reuse.md) | what ActivityKit was compared against, and why |
@@ -207,6 +214,7 @@ The toolchain is its own repository, [revenant-ios/toolchain](https://github.com
 | [SpriteKit on iOS 6](reference/backports/SpriteKit/README.md) | SKAction (follow-path, colour, resize, textures, timing), the frame order, the constraints, both checked against the framework; the sound, physics and reach actions that report once; and the Box2D physics plan |
 | [MultipeerConnectivity on iOS 6](reference/backports/MultipeerConnectivity/README.md) | MCPeerID's name rules and identity compared with the macOS framework, the protocol with its limits, the mesh's security, resources and streams, the session, protocol and hostile-input checks on the host, the session and UI cases on the emulator, and what is not verified |
 | [PassKit](reference/backports/PassKit/README.md) | the `capability3DS`, `capabilityEMV`, `capabilityCredit` and `capabilityDebit` aliases of `PKMerchantCapability` |
+| [PassKit: Wallet on iOS 6](reference/backports/PassKit/Wallet.md) | `canAddPasses`, `initWithPasses:`, `addPasses:withCompletionHandler:`, `passesOfType:`, and the no-NFC answers of `PKPassLibrary` and `PKPass` |
 | [RealityFoundation: SceneKit](reference/backports/RealityFoundation/SceneKit.md) | RealityFoundation and RealityKit over the SceneKit library of the backports |
 | [RealityFoundation: host comparison](reference/backports/RealityFoundation/host-comparison.md) | the clients compared with Apple's RealityKit on the Mac, what the check fixed, and what is still different or not compared |
 | [SafariServices](reference/backports/SafariServices/README.md) | `SSReadingList` on top of Safari's Reading List, checked on a jailbroken iOS 6 device |
