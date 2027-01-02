@@ -45,13 +45,10 @@
             [metadatas addObject:metadata.shareURL.absoluteString];
         }
     }
-    __unsafe_unretained CKAcceptSharesOperation *weakSelf = self;
+    CKAcceptSharesOperation *retainedSelf = self;
     [self runMethod:@"POST" path:@"shares/accept" body:@{@"shareURLs": metadatas}
        completion:^(id answer, NSError *error) {
-        CKAcceptSharesOperation *strongSelf = weakSelf;
-        if (!strongSelf) {
-            return;
-        }
+        CKAcceptSharesOperation *strongSelf = retainedSelf;
         if (error) {
             if (strongSelf.acceptSharesCompletionBlock) {
                 strongSelf.acceptSharesCompletionBlock(error);
