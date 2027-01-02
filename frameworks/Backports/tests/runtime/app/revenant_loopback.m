@@ -21,12 +21,21 @@
 @synthesize status = _status;
 @synthesize body = _body;
 @synthesize filePath = _filePath;
+@synthesize closesWithoutAnswer = _closesWithoutAnswer;
 
 + (instancetype)responseWithStatus:(NSInteger)status body:(NSData *)body
 {
     RevenantLoopbackResponse *response = [[self alloc] init];
     response.status = status;
     response.body = body ?: [NSData data];
+    return response;
+}
+
++ (instancetype)responseThatClosesWithoutAnswer
+{
+    RevenantLoopbackResponse *response = [[self alloc] init];
+    response.closesWithoutAnswer = YES;
+    response.body = [NSData data];
     return response;
 }
 
@@ -139,6 +148,10 @@
     int client = descriptor.intValue;
     RevenantLoopbackRequest *request = [self readRequestFrom:client];
     RevenantLoopbackResponse *response = request ? _handler(request) : nil;
+    if (response.closesWithoutAnswer) {
+        close(client);
+        return;
+    }
     if (!response) {
         response = [RevenantLoopbackResponse responseWithStatus:404 body:nil];
     }
